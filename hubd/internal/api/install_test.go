@@ -490,3 +490,37 @@ func TestBinaryHandlerRejectsUnknownFile(t *testing.T) {
 		}
 	}
 }
+
+// A curl that talks to the hub must be able to give up. A stalled transfer —
+// response headers delivered, body never flowing — otherwise hangs the installer
+// indefinitely, and because agentmon_update.sh loops over hosts, one stalled
+// download parks the entire fleet sweep with no output and no diagnostic.
+// Observed live: /dl/agent-linux-amd64 delivering 200 + Content-Length and then
+// zero body bytes.
+func TestInstallScriptBoundsHubRequests(t *testing.T) {
+	d := InstallDeps{HubURL: "https://hub.example.lan"}
+	r := httptest.NewRequest("GET", "/install.sh", nil)
+	w := httptest.NewRecorder()
+	d.ScriptHandler()(w, r)
+
+	found := 0
+	for _, line := range strings.Split(w.Body.String(), "\n") {
+		s := strings.TrimSpace(line)
+		if !strings.Contains(s, "curl ") || !strings.Contains(s, "$HUB_URL") {
+			continue
+		}
+		found++
+		if !strings.Contains(s, "--connect-timeout") {
+			t.Errorf("hub curl lacks --connect-timeout: %s", s)
+		}
+		if !strings.Contains(s, "--max-time") && !strings.Contains(s, "--speed-time") {
+			t.Errorf("hub curl lacks a stall/duration bound: %s", s)
+		}
+		if !strings.Contains(s, "--retry") {
+			t.Errorf("hub curl lacks --retry: %s", s)
+		}
+	}
+	if found == 0 {
+		t.Fatal("no hub-facing curl lines found; test is not exercising anything")
+	}
+}

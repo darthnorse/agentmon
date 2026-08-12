@@ -46,7 +46,16 @@ download_and_verify() {
   TMP="$(mktemp)"
   trap 'rm -f "$TMP"' EXIT
   echo "Downloading agent ($ARCH)..."
-  curl -fsSL "$HUB_URL/dl/agent-linux-$ARCH" -o "$TMP"
+  # --speed-limit/--speed-time is the load-bearing pair, not --max-time: the observed
+  # failure is a transfer that gets 200 + Content-Length and then delivers zero body
+  # bytes forever. Aborting after 30s below 10KB/s kills that stall quickly while
+  # still tolerating a genuinely slow link (this binary has been measured taking 12s
+  # on a bad path). --max-time is only a backstop for a transfer that crawls without
+  # ever tripping the speed floor. curl retries timeouts, so --retry covers a stall
+  # that is intermittent — which is exactly how it presented in the fleet.
+  curl -fsSL --connect-timeout 10 --speed-limit 10240 --speed-time 30 \
+    --max-time 600 --retry 3 --retry-delay 2 \
+    "$HUB_URL/dl/agent-linux-$ARCH" -o "$TMP"
   local got
   got="$(sha256sum "$TMP" | cut -d' ' -f1)"
   [ "$got" = "$SHA256_EXPECT" ] || die "checksum mismatch (got $got, want $SHA256_EXPECT)"
@@ -57,7 +66,9 @@ smoke_test() {
   echo "Smoke-testing the agent..."
   local ok="0"
   for _ in 1 2 3 4 5; do
-    if curl -fsS "http://127.0.0.1:$AGENT_PORT/healthz" >/dev/null 2>&1; then ok="1"; break; fi
+    # Bounded per attempt: without it a hung loopback read makes this 5-iteration
+    # loop unbounded in wall-clock, which is the same failure class as the download.
+    if curl -fsS --connect-timeout 2 --max-time 5 "http://127.0.0.1:$AGENT_PORT/healthz" >/dev/null 2>&1; then ok="1"; break; fi
     sleep 1
   done
   [ "$ok" = "1" ] || die "agent did not become healthy; check: journalctl -u agentmon-agent"
@@ -446,7 +457,7 @@ install -m 0755 "$TMP" /usr/local/bin/agentmon-agent
 
 echo "Enrolling..."
 REQ="$(printf '{"hostname":"%s","os":"linux","arch":"%s","agentVersion":"installed","target":{"osUser":"%s","socket":"%s","label":"default"}}' "$HOST" "$ARCH" "$RUN_USER" "$SOCKET")"
-RESP="$(curl -fsS -X POST -H 'Content-Type: application/json' -d "$REQ" "$HUB_URL/api/v1/enroll")" || die "enroll request failed"
+RESP="$(curl -fsS --connect-timeout 10 --max-time 60 --retry 3 --retry-delay 2 -X POST -H 'Content-Type: application/json' -d "$REQ" "$HUB_URL/api/v1/enroll")" || die "enroll request failed"
 
 # `|| true` keeps a missing field (or a SIGPIPE from grep|head under pipefail)
 # from aborting via set -e before the explicit guard below can report it.
