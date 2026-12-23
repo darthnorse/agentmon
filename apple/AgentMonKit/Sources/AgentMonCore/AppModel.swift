@@ -109,7 +109,7 @@ import Observation
         let fleet = Fleet(client: client)
         fleet.onUnauthorized = { [weak self] in self?.signedOut() }
         self.fleet = fleet
-        workspace = Workspace(fleet: fleet, states: states, settings: settings) { [unowned self] in
+        workspace = Workspace(client: client, fleet: fleet, states: states, settings: settings) { [unowned self] in
             makeSession($0, client: client, fleet: fleet)
         } onSeen: { [weak self] in
             self?.markSeen($0)

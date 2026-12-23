@@ -27,6 +27,8 @@ public enum Arrangement: Sendable {
     /// The tile the grid is scrolled to.
     public var gridPosition: PaneRef?
     public var drafts: [PaneRef: Draft] = [:]
+    /// Files whose path will be typed into the terminal.
+    public private(set) var typedFiles: [PaneRef: [Attachment]] = [:]
 
     public var presentation = Presentation.narrowHome {
         didSet { if presentation != oldValue { update() } }
@@ -50,6 +52,7 @@ public enum Arrangement: Sendable {
     @ObservationIgnored private var recent: [PaneRef]
     @ObservationIgnored private var activeInGrid: PaneRef?
     @ObservationIgnored private var sessions: [PaneRef: TerminalSession] = [:]
+    @ObservationIgnored private let client: HubClient
     @ObservationIgnored private let fleet: Fleet
     @ObservationIgnored private let states: SessionStates
     @ObservationIgnored private let settings: Settings
@@ -60,9 +63,10 @@ public enum Arrangement: Sendable {
 
     /// - Parameter onSeen: A session's result has been seen.
     public init(
-        fleet: Fleet, states: SessionStates, settings: Settings,
+        client: HubClient, fleet: Fleet, states: SessionStates, settings: Settings,
         makeSession: @escaping (PaneRef) -> TerminalSession, onSeen: @escaping (SessionKey) -> Void
     ) {
+        self.client = client
         self.fleet = fleet
         self.states = states
         self.settings = settings
@@ -98,7 +102,7 @@ public enum Arrangement: Sendable {
         // tmux starts its numbering over, so a new session can have an old id.
         if sessions[ref]?.phase == .ended {
             discard(ref)
-            drafts[ref] = nil
+            drafts.removeValue(forKey: ref)?.attachments.forEach { $0.cancel() }
         }
         if !open.contains(ref) {
             open.append(ref)
@@ -148,6 +152,44 @@ public enum Arrangement: Sendable {
     public func activateNeighbour(_ offset: Int) {
         guard let active, let index = open.firstIndex(of: active) else { return }
         selectTile(index + 1 + offset)
+    }
+
+    // MARK: Writing to a session
+
+    /// - Parameter typed: Whether the paths go straight into the terminal instead of
+    ///   into the message being written.
+    public func attach(_ files: [IncomingFile], to ref: PaneRef, typed: Bool) {
+        for file in files {
+            let upload: Attachment.Upload = { [client] file, name, progress in
+                try await client.upload(file: file, name: name, serverID: ref.serverID, progress: progress).path
+            }
+            if typed {
+                typedFiles[ref, default: []].append(Attachment(file, upload: upload) { [weak self] attachment, path in
+                    guard let self else { return }
+                    let session = session(for: ref)
+                    guard session.takesText else { throw AttachmentError.notConnected }
+                    session.sendText(path + " ", submit: false)
+                    remove(attachment, from: ref)
+                })
+            } else {
+                drafts[ref, default: Draft()].attachments.append(Attachment(file, upload: upload))
+            }
+        }
+    }
+
+    public func remove(_ attachment: Attachment, from ref: PaneRef) {
+        attachment.cancel()
+        drafts[ref]?.attachments.removeAll { $0 === attachment }
+        typedFiles[ref]?.removeAll { $0 === attachment }
+        if typedFiles[ref]?.isEmpty == true { typedFiles[ref] = nil }
+    }
+
+    /// Sends the message being written, which stays if it can't be sent now.
+    public func sendDraft(_ ref: PaneRef) {
+        let session = session(for: ref)
+        guard let message = drafts[ref]?.message, session.takesText else { return }
+        session.sendText(message, submit: true)
+        drafts[ref] = nil
     }
 
     // MARK: Layout

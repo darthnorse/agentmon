@@ -100,6 +100,8 @@ import Observation
 
     // MARK: Input
 
+    public var takesText: Bool { phase == .live && role.takesInput }
+
     public func press(_ key: TerminalKey) {
         send([bytes(for: key, applicationCursor: surface?.applicationCursor ?? false)])
     }

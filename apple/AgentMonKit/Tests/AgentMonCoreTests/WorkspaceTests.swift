@@ -28,8 +28,9 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
                 [{"id":"s1","name":"one","labels":[],"enabled":true},{"id":"s2","name":"two","labels":[],"enabled":true}]
                 """#))
             hub.set("servers/s1/sessions", listing((1...6).map { ("session\($0)", "%\($0)") }))
-            fleet = Fleet(client: try hub.client())
-            workspace = Workspace(fleet: fleet, states: states, settings: settings) { [weak self] ref in
+            let client = try hub.client()
+            fleet = Fleet(client: client)
+            workspace = Workspace(client: client, fleet: fleet, states: states, settings: settings) { [weak self] ref in
                 let connection = RecordingConnection()
                 self?.connections[ref] = connection
                 return TerminalSession(ref: ref, connection: connection, snapshot: { Data() }, refresh: {}, onState: { _ in })
