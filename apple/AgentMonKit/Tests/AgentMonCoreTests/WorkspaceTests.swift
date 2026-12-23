@@ -93,6 +93,7 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
         await it.fleet.refresh()
         #expect(it.workspace.session(for: ref(1, server: "s2")).phase == .connecting)
         #expect(it.workspace.session(for: ref(1)).phase == .connecting)
+        #expect(it.workspace.drafts.isEmpty)
         #expect(it.workspace.session(for: ref(9)).phase == .ended)
         #expect(it.workspace.open.count == 3)
     }
@@ -285,15 +286,6 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
         #expect(it.settings.openPanes == [ref(1), ref(2)])
     }
 
-    @Test func nothingConnectsInTheBackground() throws {
-        let it = try Fixture()
-        it.workspace.suspend()
-        it.open(1)
-        #expect(it.connections[ref(1)]?.log == [])
-        it.workspace.resume()
-        #expect(it.connections[ref(1)]?.log == ["open"])
-    }
-
     @Test func anIdUsedAgainOpensTheNewSession() async throws {
         let it = try Fixture()
         await it.fleet.refresh()
@@ -301,10 +293,12 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
         it.hub.set("servers/s1/sessions", .json("[]"))
         await it.fleet.refresh()
         #expect(it.workspace.session(for: ref(1)).phase == .ended)
+        it.workspace.drafts[ref(1)] = Draft(text: "for the old one")
         it.hub.set("servers/s1/sessions", listing([("again", "%1")]))
         await it.fleet.refresh()
         it.open(1)
         #expect(it.workspace.session(for: ref(1)).phase == .connecting)
+        #expect(it.workspace.drafts.isEmpty)
         #expect(it.connections[ref(1)]?.log == ["open"])
     }
 }

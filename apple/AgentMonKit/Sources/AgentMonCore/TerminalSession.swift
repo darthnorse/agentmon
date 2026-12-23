@@ -47,9 +47,9 @@ import Observation
     @ObservationIgnored public var surface: (any TerminalSurface)? {
         didSet {
             if let shownSize { surface?.setGrid(shownSize) }
-            if missedOutput {
+            if missedOutput, isOpen {
                 missedOutput = false
-                repaint()
+                connection.reconnect()
             }
         }
     }

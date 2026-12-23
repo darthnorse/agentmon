@@ -121,7 +121,7 @@ import Observation
             onUnauthorized: { [weak self] in self?.signedOut() })
         phase = .ready
         workspace?.isInFront = isInFront
-        if isSuspended { workspace?.suspend() } else { connect() }
+        if !isSuspended { connect() }
 
         let network = NWPathMonitor()
         network.pathUpdateHandler = { [weak self] path in
@@ -197,6 +197,7 @@ import Observation
         if banner?.key == key { banner = nil }
         // Too new to have been listed yet, or the app has only just started.
         if let fleet, row(for: key) == nil {
+            // Returns without the sessions when a newer listing has overtaken it.
             if fleet.servers.isEmpty { await fleet.refresh() }
             await fleet.refresh(serverID: key.serverID)
         }
@@ -211,6 +212,8 @@ import Observation
         let session = try await manage {
             try await $0.createSession(serverID: serverID, name: name, cwd: given(folder), command: given(command))
         }
+        // The list may still hold an ended session of the same name.
+        await fleet?.refresh(serverID: serverID)
         await open(SessionKey(serverID: serverID, target: session.target, session: session.name))
     }
 
@@ -241,11 +244,13 @@ import Observation
     private func row(for key: SessionKey) -> SessionRow? { fleet?.rows.first { $0.key == key } }
 
     private func makeSession(_ ref: PaneRef, client: HubClient, fleet: Fleet) -> TerminalSession {
-        TerminalSession(
+        let session = TerminalSession(
             ref: ref, connection: makeConnection(ref, client),
             snapshot: { try await TerminalConnection.snapshot(of: ref, client: client) },
             refresh: { [weak fleet] in Task { await fleet?.refresh(serverID: ref.serverID) } },
             onState: { [weak self] in self?.receive(.change($0)) })
+        if isSuspended { session.suspend() }
+        return session
     }
 
     func receive(_ event: HubEvent) {

@@ -281,14 +281,15 @@ private let small = GridSize(cols: 50, rows: 40)
         #expect(it.connection.log == ["open", "resize 50x40"])
     }
 
-    @Test func outputNobodyDrawsIsFetchedLaterInstead() async throws {
+    @Test func outputNobodyDrawsIsAskedForAgain() {
         let it = Fixture()
         it.session.surface = nil
         it.emit(.open)
         it.output("one")
         it.session.surface = it.surface
-        try await eventually { it.surface.log == ["reset", "snapshot"] }
-        it.output("two")
-        #expect(it.surface.log == ["reset", "snapshot", "two"])
+        #expect(it.connection.log == ["open", "reconnect"])
+        it.emit(.open)
+        it.output("one two")
+        #expect(it.surface.log == ["reset", "one two"])
     }
 }

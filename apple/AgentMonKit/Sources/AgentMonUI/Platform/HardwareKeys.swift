@@ -73,25 +73,15 @@ func digit(macKeyCode: Int) -> Int? {
         }
     }
 
+    private let modifierPairs: [(UIKeyModifierFlags, EventModifiers)] = [
+        (.shift, .shift), (.control, .control), (.alternate, .option), (.command, .command),
+    ]
+
     extension UIKeyModifierFlags {
-        fileprivate var swiftUI: EventModifiers {
-            var modifiers: EventModifiers = []
-            if contains(.shift) { modifiers.insert(.shift) }
-            if contains(.control) { modifiers.insert(.control) }
-            if contains(.alternate) { modifiers.insert(.option) }
-            if contains(.command) { modifiers.insert(.command) }
-            return modifiers
-        }
+        fileprivate var swiftUI: EventModifiers { EventModifiers(modifierPairs.filter { contains($0.0) }.map(\.1)) }
     }
 
     extension EventModifiers {
-        var uiKit: UIKeyModifierFlags {
-            var flags: UIKeyModifierFlags = []
-            if contains(.shift) { flags.insert(.shift) }
-            if contains(.control) { flags.insert(.control) }
-            if contains(.option) { flags.insert(.alternate) }
-            if contains(.command) { flags.insert(.command) }
-            return flags
-        }
+        var uiKit: UIKeyModifierFlags { UIKeyModifierFlags(modifierPairs.filter { contains($0.1) }.map(\.0)) }
     }
 #endif

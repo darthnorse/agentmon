@@ -24,10 +24,7 @@ private let expired = StubURLProtocol.Reply.json(#"{"error":"unauthorized"}"#, s
             hub.set("auth/logout", .json("", status: 204))
             hub.set("events", .json("event: snapshot\ndata: []\n\n"))
             hub.set("servers", .json(#"[{"id":"s1","name":"one","labels":[],"enabled":true}]"#))
-            hub.set("servers/s1/sessions", .json(#"""
-                [{"name":"api","server":"s1","target":"default","cwd":"/","command":"claude","windows":[
-                  {"id":"@1","index":"0","name":"w","panes":[{"id":"%1","command":"claude","cwd":"/","width":80,"height":24}]}]}]
-                """#))
+            hub.set("servers/s1/sessions", listing([("api", "%1")]))
             app = AppModel(
                 settings: Settings(defaults), allowLocalHTTP: false, configuration: hub.configuration,
                 makeTokens: { _ in tokens },
@@ -116,6 +113,17 @@ private let expired = StubURLProtocol.Reply.json(#"{"error":"unauthorized"}"#, s
         it.app.settings.hubAddress = "https://other.example"
         try await it.app.signIn(address: it.hub.host, username: "dev", password: "p")
         #expect(it.app.settings.openPanes == [])
+    }
+
+    @Test func aSessionOpenedInTheBackgroundWaits() async throws {
+        let it = Fixture()
+        it.hub.set("servers/s1/sessions", listing([("api", "%1"), ("web", "%2")]))
+        try await it.openFirst()
+        it.app.enteredBackground()
+        it.app.workspace?.openSession(PaneRef(serverID: "s1", target: "default", paneID: "%2"))
+        #expect(it.connections.last?.log == [])
+        it.app.enteredForeground()
+        #expect(it.connections.last?.log == ["open"])
     }
 
     @Test func theListCountsAfterTheBackground() async throws {
@@ -232,10 +240,7 @@ private let expired = StubURLProtocol.Reply.json(#"{"error":"unauthorized"}"#, s
     @Test func theFocusFollowsARename() async throws {
         let it = Fixture()
         try await it.openFirst()
-        it.hub.set("servers/s1/sessions", .json(#"""
-            [{"name":"web","server":"s1","target":"default","cwd":"/","command":"claude","windows":[
-              {"id":"@1","index":"0","name":"w","panes":[{"id":"%1","command":"claude","cwd":"/"}]}]}]
-            """#))
+        it.hub.set("servers/s1/sessions", listing([("web", "%1")]))
         await it.app.fleet?.refresh()
         it.app.receive(.change(StateEventFrame(server: "s1", target: "default", session: "web", state: .done)))
         #expect(it.app.states.state(of: SessionKey(serverID: "s1", target: "default", session: "web"), listed: nil) == .idle)

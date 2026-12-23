@@ -68,6 +68,14 @@ extension AppModelTests {
             #expect(it.app.phase == .signedOut)
         }
 
+        @Test func aNameUsedAgainOpensTheNewSession() async throws {
+            let it = try await ready()
+            it.hub.set("POST servers/s1/sessions", .json(#"{"name":"api","server":"s1","target":"default","cwd":"/","command":"bash","windows":[]}"#, status: 201))
+            it.hub.set("servers/s1/sessions", listing([("api", "%8")]))
+            try await it.app.createSession(serverID: "s1", name: "api", folder: "", command: "")
+            #expect(it.app.workspace?.active?.paneID == "%8")
+        }
+
         @Test func aSessionGoneBeforeTheAnswerStillLosesItsTab() async throws {
             let it = try await ready()
             it.app.workspace?.openSession(testRef)

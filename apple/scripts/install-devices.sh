@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 [ $# -gt 0 ] || { echo "usage: $0 <device identifier>..." >&2; xcrun devicectl list devices | grep physical; exit 2; }
 failed=0
 for device in "$@"; do
-  log=.build/install-${device// /-}.log
+  log=.build/install-$device.log
   mkdir -p .build
   if timeout 500 xcodebuild build -quiet -project AgentMon/AgentMon.xcodeproj -scheme AgentMon \
       -destination "id=$device" -derivedDataPath .build/xcode-device -skipPackagePluginValidation \

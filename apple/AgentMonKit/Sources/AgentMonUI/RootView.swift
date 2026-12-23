@@ -26,6 +26,7 @@ public struct RootView: View {
                 await app.launch()
                 for await key in Notifications.shared.opened { await app.open(key) }
             }
+            .onChange(of: app.phase) { if app.phase == .signedOut { Notifications.shared.removeAll() } }
             .onChange(of: activeSession.map(ObjectIdentifier.init), initial: true) { router.session = activeSession }
     }
 

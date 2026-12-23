@@ -30,8 +30,12 @@ import UserNotifications
                 try? await center.add(request)
             }
         }
+
+        /// Another hub can have a session of the same name on a server with the same id.
+        func removeAll() { UNUserNotificationCenter.current().removeAllDeliveredNotifications() }
     #else
         func post(_ alert: SessionAlert) {}
+        func removeAll() {}
     #endif
 }
 

@@ -55,7 +55,8 @@ public actor HubClient {
         guard let cookie = cookies.first(where: { $0.name == Self.cookieName }) else {
             throw HubError.rejected(status: response.statusCode, message: Self.notUnderstood)
         }
-        setToken(cookie.value)
+        token = cookie.value
+        tokens.save(token)
         csrfToken = info.csrfToken
         return info
     }
@@ -72,10 +73,7 @@ public actor HubClient {
         // behind. Nor may it touch the store afterwards: by then there may be a
         // newer sign-in.
         tokens.save(nil)
-        defer {
-            token = nil
-            csrfToken = nil
-        }
+        defer { forgetToken() }
         try await post(["auth", "logout"], keepsToken: true)
     }
 
@@ -191,10 +189,9 @@ public actor HubClient {
         return (data, response)
     }
 
-    private func setToken(_ token: String?) {
-        self.token = token
-        tokens.save(token)
-        if token == nil { csrfToken = nil }
+    private func forgetToken() {
+        token = nil
+        csrfToken = nil
     }
 
     private func decode<Value: Decodable>(_ data: Data, _ response: HTTPURLResponse) throws -> Value {
@@ -221,8 +218,7 @@ public actor HubClient {
         case 401 where !keepsToken:
             // A late answer must not undo a newer sign-in to the same hub.
             if tokens.load() == token { tokens.save(nil) }
-            token = nil
-            csrfToken = nil
+            forgetToken()
             throw HubError.unauthorized
         case 429: throw HubError.tooManyAttempts
         case let status: throw HubError.rejected(status: status, message: Self.message(response, data))
