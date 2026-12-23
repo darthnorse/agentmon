@@ -29,7 +29,7 @@ The Claude app showed how much better a native app feels, but it does not suit w
 **Non-goals for this version**
 
 - Orchestrator, epics, usage and cost views, server approval, audit log, multi-user.
-- A chat view built from agent transcripts.
+- A chat view built from Claude and Codex conversation files. This is the agreed next project after this version, because it is the only way to give each device its own text width on one session. **[Owner]** Keep the message box, tabs, session list and uploads independent of the terminal view so it can reuse them.
 - Alerts while the iPhone or iPad app is closed. These need hub work and get their own design later.
 - Tap-to-copy for links and paths, and clipboard writes from terminal programs (brief §5.4 items 4 and 5).
 - Uploads in the web app, and downloading files from a host.
@@ -159,27 +159,28 @@ Pastes over 200 characters or with line breaks into the terminal ask first. Mess
 
 ### 7.2 Session size
 
-**Grid tiles resize the real sessions to fit. [Owner]** This replaces brief §2, §6.2 and definition-of-done item 4.
+**An iPhone and a Mac must be able to stay connected together without upsetting each other's sizing. [Owner]** A tmux session has one size at a time, so on a session open on both, one device sets the size and the other shows that size scaled. Different sessions never affect each other.
+
+**The rule, the same on every device:**
+
+1. **Nobody else is sizing the session**: a view that resizes (table below) fits the session to itself. This is how grid tiles resize real sessions. **[Owner]** It replaces brief §2, §6.2 and definition-of-done item 4.
+2. **Another device is sizing it**: opening it changes nothing. It is drawn at its real size, scaled to the view's width, with pinch to zoom on iPhone and iPad. A small **Fit to this iPhone / iPad / Mac** button appears on it. **[Owner: the Mac keeps its size]**
+3. **Fit** borrows the size: reconnect that terminal, then send this device's size. The other device now shows the borrowed size scaled, with its own Fit button.
+4. **Leaving gives it back**: closing the session, switching to another tab, or putting the iPhone or iPad app in the background ends the connection that holds the size. tmux then returns to the other device's latest size.
 
 | View | Resizes the real session? |
 |---|---|
-| Grid tile, maximized, large Focus session, iPhone session | Yes |
-| Home preview, Focus rail | Never |
+| Grid tile, maximized, large Focus session, iPhone session on screen | Yes, by the rule above |
+| iPhone tabs not on screen, home preview, Focus rail | Never |
 | Any pane in a tmux window split into several panes | Never, because the panes would fight over one window size **[Call]** |
 
-Views that do not resize are drawn at the session's real size and scaled to fit.
+A tab that leaves the screen therefore closes its connection if it had sent a size, and may reconnect without one to stay warm.
 
-A size is sent only because the user did something on this device: opened a session, changed the layout or window size, or opened the iPhone or iPad app (all visible terminals). **Automatic reconnects never send a size.** tmux keeps the last size when a device disconnects, so nothing is lost, and a Mac left running does not take sessions from the iPhone after a network blip. **[Call]**
+**Keeping it correct.** The app refreshes sizes (§8.1) every 5 seconds while in the foreground and applies rule 1 or 2 again. This also covers dropped connections: a reconnect sends no size until the refresh shows nobody else is sizing the session. While another device holds the size, this one still sends its own size changes; tmux ignores them until the size is given back, then uses the latest.
 
-Resizes wait until layout has settled. The on-screen keyboard never resizes a session. Instead the content moves up so the active terminal's last lines stay visible. That offset is computed from the current keyboard height and is zero when the keyboard is gone, so it cannot get stuck.
+Measured on tmux 3.8 with the hub's settings: a connection that never sent a size does not affect others; Fit wins and leaving restores the other device's latest size; an already connected device cannot win by resizing or typing, only by reconnecting; after a drop the size stays with whoever still has one. The hosts may run another version (the code notes 3.5a), so repeat this on one in phase 1.
 
-**Several devices on one session.** Measured on tmux 3.8 with the hub's settings: the most recently connected device that has sent a size controls it. A device that was already connected cannot take the size back by resizing or typing, only by reconnecting. Connections that never send a size do not interfere. The hosts may run another version (the code notes 3.5a), so repeat this test on one. The resulting rule:
-
-1. The app refreshes session sizes every 5 seconds while in the foreground.
-2. If a session's real size differs from what this device asked for, another device has it. Draw it at its real size, scaled to fit.
-3. When the user taps, types into or maximizes that session, or brings the Mac app forward with it active, reconnect it once to take the size back.
-
-There is no automatic fighting: a device only takes the size because its user acted.
+**The keyboard.** Resizes wait until layout has settled, and the on-screen keyboard never resizes a session. Instead the content moves up so the active terminal's last lines stay visible. That offset is computed from the current keyboard height and is zero when the keyboard is gone, so it cannot get stuck.
 
 ### 7.3 Connections
 
@@ -219,9 +220,11 @@ The hub holds back the web app's phone notifications while the user has any live
 
 All four are additive. Old agents and the web app keep working.
 
-### 8.1 Pane size
+### 8.1 Session size and who is setting it
 
-Add optional `width` and `height` in cells to `shared.Pane`, filled from tmux's `pane_width` and `pane_height` in agent discovery, and mirrored in `contracts.ts`. Without them (an agent that has not been updated), previews and rail items show name and status without terminal content, and the take-back rule in §7.2 is off.
+Add optional `width` and `height` in cells to `shared.Pane`, filled from tmux's `pane_width` and `pane_height` in agent discovery, and mirrored in `contracts.ts`. Without them (an agent that has not been updated), previews and rail items show name and status without terminal content, and the app behaves as if no other device is sizing the session.
+
+Add an optional `sizedBy` count to `shared.Session`: how many attached clients are setting its size. It counts the agent's own terminal connections that have sent a size, plus ordinary tmux clients such as an SSH terminal. The agent tracks its own connections rather than reading them from tmux, which lists a control client that never sent a size as 80 columns wide. A device subtracts itself when it has sent a size.
 
 ### 8.2 Uploads
 
@@ -255,7 +258,7 @@ The web app does not ask for it, so its behaviour is unchanged. An old agent ign
 
 Each phase ends usable, with tests passing and both platforms building.
 
-1. **Core and one terminal.** Sign in, session list, live status, and one solid terminal with full typing on iPhone, iPad and Mac. The keyboard problems are proven fixed here, on the owner's devices, before anything is built on top. Includes pane size and restore on connect (§8.1, §8.3).
+1. **Core and one terminal.** Sign in, session list, live status, and one solid terminal with full typing on iPhone, iPad and Mac. The keyboard problems are proven fixed here, on the owner's devices, before anything is built on top. Includes session size and restore on connect (§8.1, §8.3).
 2. **Many sessions.** Grid, maximize, Focus, sidebar, tabs, home previews, Duo folding, size rules, alerts (§8.4), session management.
 3. **Files.** Server endpoint, then the app.
 4. **Code-block copy.**
@@ -267,7 +270,7 @@ Each phase ends usable, with tests passing and both platforms building.
 
 - **Core**: unit tests for everything without UI, using the web tests' cases for key bytes, status rules, grid arithmetic and backoff.
 - **Connections**: tests against a local fake hub, covering reconnects, large snapshots, sign-out and old-agent answers.
-- **Server**: Go tests for each upload rule in §8.2, pane size, restore on connect and the background stream, plus `make test` and the web checks.
+- **Server**: Go tests for each upload rule in §8.2, session size reporting, restore on connect and the background stream, plus `make test` and the web checks.
 - **Simulators**: iPhone, Duo folded and unfolded, iPad, and the Mac app, including 20 rounds of opening and closing the keyboard.
 - **By the owner on real devices**: the list below.
 
@@ -276,7 +279,7 @@ Each phase ends usable, with tests passing and both platforms building.
 1. iPhone, both orientations, and the Duo folded and unfolded: tapping a terminal or the message box always shows the keyboard with the key row. Esc, Tab, ⇧Tab, arrows, Ctrl-C and newline work in Claude Code.
 2. iPad: opening and closing the keyboard 20 times in grid and maximized views never leaves the layout shifted.
 3. iPad and Mac with a hardware keyboard: Esc interrupts Claude, Shift+Return adds a line, Ctrl-C works, Option+1–9 picks a tile, Cmd+C and Cmd+V copy and paste.
-4. Grid tiles fit their sessions. Previews and rail items never change a session's size. After another device takes a session's size, tapping it here takes it back. A network drop on one device never changes a size another device set.
+4. With the Mac grid open, opening one of its sessions on the iPhone does not change it on the Mac. Fit to this iPhone does, and leaving the session or the app gives the Mac its size back within a few seconds. Previews, rail items, tabs off screen and network drops never change a size another device set. With only one device connected, sessions fit it.
 5. After 10 minutes in the background, visible terminals are current within about 2 seconds of returning.
 6. A session that starts needing input shows it within a few seconds, with an alert if it is not active.
 7. Selecting and copying text works on a Claude Code screen.
