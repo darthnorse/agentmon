@@ -18,16 +18,20 @@ import (
 // Adapter speaks to one program. It calls the Conversation as things happen,
 // and the status follows what the program reports, not what was sent to it.
 //
-// Its methods are called one at a time, and must not wait for a turn to end.
-// The text of an error is shown to the user.
+// Its methods are called one at a time, so they must not wait for a turn to
+// end, and writing to the program must have a time limit: while one blocks,
+// nobody can stop or quit. The text of an error is shown to the user.
 type Adapter interface {
 	// Start starts the program: a new conversation, or a resumed one when
 	// Start.ID is set. It is called again on the same Adapter after Close,
-	// with the conversation's current id, folder, model and mode.
+	// with the conversation's current id, folder, model and mode. It puts the
+	// items of the history under the ids they had, and sets the status. User's
+	// items that are unread after that are given to Send again.
 	Start(Start) error
-	// Send puts the user's item under this id before it returns, unread until
-	// the program has read it. That item is how a repeated send is recognised,
-	// so after an error there must be none.
+	// Send puts the user's item under this id, unread, and then writes to the
+	// program: the other way round, the item could replace the one that a quick
+	// report has just marked as read. If the write fails, Send takes the item
+	// back with Remove, as a repeated send is recognised by its item.
 	Send(id, text string) error
 	// Answer answers a waiting request and calls Resolve for it before it
 	// returns. The choice "refuse" means that the user sent a message instead;
@@ -68,15 +72,20 @@ type server struct {
 	// acting is held from checking what the conversation is doing until the
 	// adapter has acted on it, across all connections.
 	acting sync.Mutex
+	over   bool // guarded by acting: the adapter must not be called again
 }
 
 // Serve accepts connections on a unix socket until ctx ends, and then removes
-// the socket. Every request is upgraded to a WebSocket.
+// the socket. Every request is upgraded to a WebSocket. Once Serve returns it
+// makes no more calls to the adapter; closing it is left to the caller.
 func Serve(ctx context.Context, path string, c *Conversation, a Adapter) error {
 	if len(path) > maxSocketPath {
 		return fmt.Errorf("socket path is longer than %d bytes: %s", maxSocketPath, path)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	if err := os.Chmod(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
 	socket, err := net.Listen("unix", path)
@@ -88,6 +97,11 @@ func Serve(ctx context.Context, path string, c *Conversation, a Adapter) error {
 		return err
 	}
 	s := &server{c: c, a: a}
+	defer func() {
+		s.acting.Lock()
+		defer s.acting.Unlock()
+		s.over = true
+	}()
 	web := &http.Server{
 		Handler:     http.HandlerFunc(s.connect),
 		BaseContext: func(net.Listener) context.Context { return ctx },
@@ -161,6 +175,9 @@ func (s *server) handle(l *listener, m FromApp) {
 }
 
 func (s *server) act(l *listener, m FromApp) error {
+	if s.over {
+		return errEnded
+	}
 	switch m.T {
 	case "send":
 		return s.send(l, m.ID, m.Text)
@@ -234,14 +251,29 @@ func (s *server) restart() error {
 	if err := s.a.Start(Start{ID: now.ID, Folder: now.Folder, Model: now.Model, Mode: now.Mode}); err != nil {
 		s.c.Update(func(state *State) { state.EndedBecause = err.Error() })
 		s.c.SetStatus(StatusEnded)
+		return nil
 	}
-	return nil
+	return s.sendUnread()
+}
+
+// sendUnread sends what the program had not read when it ended. A message that
+// fails again stays in the list for the next start.
+func (s *server) sendUnread() error {
+	var failed error
+	for _, item := range s.c.unread() {
+		if err := s.a.Send(item.ID, item.Text); err != nil {
+			s.c.Put(item)
+			failed = err
+		}
+	}
+	return failed
 }
 
 func (s *server) quit(l *listener, stop bool) error {
 	if !stop && s.c.busy() {
 		return errBusy
 	}
+	s.over = true
 	s.a.Close()
 	if s.c.State().Status == StatusWorking {
 		// Ending while working would count a turn, which alerts the user.

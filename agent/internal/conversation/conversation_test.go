@@ -207,6 +207,35 @@ func TestLongOutputIsCutUntilOpened(t *testing.T) {
 	}
 }
 
+func TestLongDiffsAreCutInStepsButNotInRequests(t *testing.T) {
+	c := New("claude", time.Now)
+	long := "+" + strings.Repeat("é", 5000)
+	changes := []Change{{Path: "a", Diff: long}, {Path: "b", Diff: "+short"}}
+	l := c.listen()
+	l.take()
+
+	c.Put(Item{ID: "edit", Kind: "step", Step: &Step{Verb: "edit", Changes: changes}})
+	step := only(t, l).Item.Step
+	if n := len(step.Changes[0].Diff); n > 4096 || n < 4090 || !step.Cut {
+		t.Errorf("listed %d bytes, cut %v", n, step.Cut)
+	}
+	if strings.ContainsRune(step.Changes[0].Diff, utf8.RuneError) {
+		t.Error("the cut broke a character")
+	}
+	if step.Changes[1].Diff != "+short" {
+		t.Errorf("the short diff is %q", step.Changes[1].Diff)
+	}
+	c.open(l, "edit")
+	if s := only(t, l).Item.Step; s.Changes[0].Diff != long || s.Cut {
+		t.Errorf("full has %d bytes, cut %v", len(s.Changes[0].Diff), s.Cut)
+	}
+
+	c.Put(Item{ID: "ask", Kind: "request", Request: &Request{Ask: "edit", Changes: changes}})
+	if r := only(t, l).Item.Request; r.Changes[0].Diff != long {
+		t.Errorf("the request has %d bytes", len(r.Changes[0].Diff))
+	}
+}
+
 func TestOutputIsKeptUpToOneMebibyte(t *testing.T) {
 	c := New("claude", time.Now)
 	c.Put(Item{ID: "run", Kind: "step", Step: &Step{Output: strings.Repeat("x", 1<<20+500)}})
@@ -422,6 +451,26 @@ func TestOnlyTheFirstOutcomeCounts(t *testing.T) {
 	}
 	if w := c.Waiting(); len(w) != 1 || w[0].ID != "b" {
 		t.Errorf("waiting = %+v", w)
+	}
+}
+
+func TestRemovingAnItemStartsListenersAfresh(t *testing.T) {
+	c := New("claude", time.Now)
+	fill(c, 1, 150)
+	l := c.listen()
+	l.take()
+
+	c.Remove("nope")
+	c.Remove("149")
+	m := only(t, l)
+	if m.T != "state" || ids(m.Items) != "50..150 (100)" || m.Earlier == nil || !*m.Earlier {
+		t.Errorf("got %s %s %v", m.T, ids(m.Items), m.Earlier)
+	}
+	c.Put(Item{ID: "150", Kind: "text", Text: "changed"})
+	c.Put(Item{ID: "149", Kind: "text", Text: "again"})
+	l.take()
+	if items := only(t, c.listen()).Items; items[98].Text != "changed" || items[99].Text != "again" || len(items) != 100 {
+		t.Errorf("the list ends with %+v", items[len(items)-2:])
 	}
 }
 

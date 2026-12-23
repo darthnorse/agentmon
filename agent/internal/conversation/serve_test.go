@@ -22,6 +22,8 @@ type fakeAdapter struct {
 	mu       sync.Mutex
 	calls    []string
 	fail     error
+	failing  string // only calls that start with this fail
+	history  []Item
 	closing  time.Duration
 	hasEnded bool
 }
@@ -29,8 +31,12 @@ type fakeAdapter struct {
 func (f *fakeAdapter) note(format string, args ...any) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.calls = append(f.calls, fmt.Sprintf(format, args...))
-	return f.fail
+	call := fmt.Sprintf(format, args...)
+	f.calls = append(f.calls, call)
+	if strings.HasPrefix(call, f.failing) {
+		return f.fail
+	}
+	return nil
 }
 
 func (f *fakeAdapter) noted() []string {
@@ -55,16 +61,20 @@ func (f *fakeAdapter) Start(s Start) error {
 	if err := f.note("start %s %s %s %s", s.ID, s.Folder, s.Model, s.Mode); err != nil {
 		return err
 	}
+	for _, item := range f.history {
+		f.c.Put(item)
+	}
 	f.c.SetStatus(StatusIdle)
 	return nil
 }
 
 func (f *fakeAdapter) Send(id, text string) error {
-	if err := f.note("send %s %s", id, text); err != nil {
-		return err
-	}
 	f.c.Put(Item{ID: id, Kind: "user", Text: text, Unread: true})
-	return nil
+	err := f.note("send %s %s", id, text)
+	if err != nil {
+		f.c.Remove(id)
+	}
+	return err
 }
 
 func (f *fakeAdapter) Answer(id string, a Answer) error {
@@ -109,7 +119,13 @@ func eventually(t *testing.T, what string, ok func() bool) {
 
 func serve(t *testing.T, c *Conversation) (*fakeAdapter, string) {
 	t.Helper()
-	a, path := &fakeAdapter{c: c}, socketPath(t)
+	path := socketPath(t)
+	return serveAt(t, path, c), path
+}
+
+func serveAt(t *testing.T, path string, c *Conversation) *fakeAdapter {
+	t.Helper()
+	a := &fakeAdapter{c: c}
 	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan error, 1)
 	go func() { served <- Serve(ctx, path, c, a) }()
@@ -126,7 +142,7 @@ func serve(t *testing.T, c *Conversation) (*fakeAdapter, string) {
 		info, err := os.Stat(path)
 		return err == nil && info.Mode().Perm() == 0o600
 	})
-	return a, path
+	return a
 }
 
 func dial(t *testing.T, path string) *websocket.Conn {
@@ -237,7 +253,7 @@ func TestASendThatFailsIsRefusedAndCanBeRepeated(t *testing.T) {
 
 	a.failWith(errors.New("broken pipe"))
 	say(t, conn, FromApp{T: "send", ID: "m1", Text: "hello"})
-	if m := next(t, conn); m.T != "refused" || m.ID != "m1" || m.Reason != "broken pipe" {
+	if m := nextOf(t, conn, "refused"); m.ID != "m1" || m.Reason != "broken pipe" {
 		t.Errorf("got %+v", m)
 	}
 	a.failWith(nil)
@@ -470,6 +486,13 @@ func TestQuitAnswersOnceTheProgramHasGone(t *testing.T) {
 			if m := next(t, conn); m.T != "refused" || m.ID != "m1" {
 				t.Errorf("a later send gave %+v", m)
 			}
+			other := connect(t, path)
+			for _, kind := range []string{"restart", "quit", "stop", "model", "mode"} {
+				say(t, other, FromApp{T: kind})
+				if m := next(t, other); m.T != "refused" {
+					t.Errorf("a later %s gave %+v", kind, m)
+				}
+			}
 			wantCalls(t, a, "close")
 		})
 	}
@@ -510,6 +533,91 @@ func TestStartAgain(t *testing.T) {
 			t.Errorf("state = %+v", s)
 		}
 	})
+}
+
+func TestAMessageTheProgramNeverReadIsSentAgainAfterARestart(t *testing.T) {
+	c := New("claude", time.Now)
+	a, path := serve(t, c)
+	conn := connect(t, path)
+	say(t, conn, FromApp{T: "send", ID: "m1", Text: "one"})
+	say(t, conn, FromApp{T: "send", ID: "m2", Text: "two"})
+	settle(t, conn)
+
+	c.SetStatus(StatusEnded)
+	say(t, conn, FromApp{T: "restart"})
+	say(t, conn, FromApp{T: "send", ID: "m1", Text: "one"})
+	settle(t, conn)
+	want := []string{"send m1 one", "send m2 two", "close", "start    ", "send m1 one", "send m2 two"}
+	wantCalls(t, a, want...)
+
+	c.SetStatus(StatusEnded)
+	a.mu.Lock()
+	a.history = []Item{{ID: "m1", Kind: "user", Text: "one"}}
+	a.mu.Unlock()
+	say(t, conn, FromApp{T: "restart"})
+	settle(t, conn)
+	want = append(want, "close", "start    ", "send m2 two")
+	wantCalls(t, a, want...)
+
+	c.Put(Item{ID: "m2", Kind: "user", Text: "two"})
+	say(t, conn, FromApp{T: "quit"})
+	nextOf(t, conn, "quit")
+}
+
+func TestAMessageThatFailsAgainWaitsForTheNextStart(t *testing.T) {
+	c := New("claude", time.Now)
+	c.Put(Item{ID: "m1", Kind: "user", Text: "one", Unread: true})
+	c.SetStatus(StatusEnded)
+	a, path := serve(t, c)
+	conn := connect(t, path)
+
+	a.failing = "send"
+	a.failWith(errors.New("broken pipe"))
+	say(t, conn, FromApp{T: "restart"})
+	if m := nextOf(t, conn, "refused"); m.Reason != "broken pipe" {
+		t.Errorf("got %+v", m)
+	}
+	c.SetStatus(StatusEnded)
+	a.failWith(nil)
+	say(t, conn, FromApp{T: "restart"})
+	settle(t, conn)
+	wantCalls(t, a, "close", "start    ", "send m1 one", "close", "start    ", "send m1 one")
+}
+
+func TestServeReturnsOnlyWhenTheAdapterIsLeftAlone(t *testing.T) {
+	c := New("claude", time.Now)
+	a, path := &fakeAdapter{c: c, closing: 200 * time.Millisecond}, socketPath(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	served := make(chan error, 1)
+	go func() { served <- Serve(ctx, path, c, a) }()
+	eventually(t, "the socket", func() bool {
+		info, err := os.Stat(path)
+		return err == nil && info.Mode().Perm() == 0o600
+	})
+	conn := connect(t, path)
+	say(t, conn, FromApp{T: "restart"})
+	eventually(t, "Close to be called", func() bool { return len(a.noted()) == 1 })
+	cancel()
+	if err := <-served; err != nil {
+		t.Error(err)
+	}
+	wantCalls(t, a, "close", "start    ")
+}
+
+func TestAnExistingFolderBecomesPrivate(t *testing.T) {
+	path := socketPath(t)
+	if err := os.Mkdir(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	serveAt(t, path, New("claude", time.Now))
+	info, err := os.Stat(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o700 {
+		t.Errorf("the folder is %o", got)
+	}
 }
 
 func TestTheSocketIsPrivate(t *testing.T) {

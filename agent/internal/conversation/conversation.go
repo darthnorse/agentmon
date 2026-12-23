@@ -2,15 +2,16 @@ package conversation
 
 import (
 	"encoding/json"
+	"slices"
 	"sync"
 	"time"
 	"unicode/utf8"
 )
 
 const (
-	pageSize     = 100
-	listedOutput = 4 << 10
-	keptOutput   = 1 << 20
+	pageSize    = 100
+	listedBytes = 4 << 10
+	keptOutput  = 1 << 20
 )
 
 // Conversation is the list of items and the status, and tells every listener
@@ -22,9 +23,9 @@ type Conversation struct {
 
 	mu        sync.Mutex
 	state     State
-	items     []Item // never removed or reordered, so an index stays valid
-	index     map[string]int
-	text      []TextMessage // not sent yet, one per item
+	items     []Item
+	index     map[string]int // by item id
+	text      []TextMessage  // not sent yet, one per item
 	textTimer bool
 	listeners map[*listener]struct{}
 }
@@ -70,6 +71,25 @@ func (c *Conversation) Put(item Item) {
 		c.items = append(c.items, item)
 	}
 	c.tellItem(i)
+}
+
+// Remove takes back an item, such as a message that could not be sent.
+func (c *Conversation) Remove(id string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	i, known := c.index[id]
+	if !known {
+		return
+	}
+	c.flushText()
+	c.items = slices.Delete(c.items, i, i+1)
+	delete(c.index, id)
+	for ; i < len(c.items); i++ {
+		c.index[c.items[i].ID] = i
+	}
+	for l := range c.listeners {
+		c.tellEverything(l)
+	}
 }
 
 // Append adds to the text of an item that has been Put.
@@ -203,12 +223,19 @@ func (c *Conversation) busy() bool {
 	case StatusEnded:
 		return false
 	}
+	return slices.ContainsFunc(c.items, func(item Item) bool { return item.Unread })
+}
+
+func (c *Conversation) unread() []Item {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []Item
 	for _, item := range c.items {
 		if item.Unread {
-			return true
+			out = append(out, item)
 		}
 	}
-	return false
+	return out
 }
 
 // listen returns a listener whose first message is the whole state.
@@ -216,6 +243,13 @@ func (c *Conversation) listen() *listener {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.flushText()
+	l := &listener{c: c, wake: make(chan struct{}, 1)}
+	c.tellEverything(l)
+	c.listeners[l] = struct{}{}
+	return l
+}
+
+func (c *Conversation) tellEverything(l *listener) {
 	first := max(0, len(c.items)-pageSize)
 	for i := range first {
 		if c.items[i].waits() {
@@ -223,11 +257,9 @@ func (c *Conversation) listen() *listener {
 			break
 		}
 	}
-	l := &listener{c: c, first: first, wake: make(chan struct{}, 1)}
+	l.first = first
 	earlier := first > 0
 	l.tell(StateMessage{T: "state", State: c.listedState(), Items: listed(c.items[first:]), Earlier: &earlier})
-	c.listeners[l] = struct{}{}
-	return l
 }
 
 func (c *Conversation) leave(l *listener) {
@@ -338,12 +370,18 @@ func (item Item) waits() bool {
 }
 
 func (item Item) listed() Item {
-	if item.Step != nil && len(item.Step.Output) > listedOutput {
-		step := *item.Step
-		step.Output = cut(step.Output, listedOutput)
-		step.Cut = true
-		item.Step = &step
+	if item.Step == nil {
+		return item
 	}
+	step := *item.Step
+	step.Output = cut(step.Output, listedBytes)
+	step.Cut = len(step.Output) < len(item.Step.Output)
+	step.Changes = slices.Clone(step.Changes)
+	for i, change := range step.Changes {
+		step.Changes[i].Diff = cut(change.Diff, listedBytes)
+		step.Cut = step.Cut || len(step.Changes[i].Diff) < len(change.Diff)
+	}
+	item.Step = &step
 	return item
 }
 

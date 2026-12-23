@@ -29,7 +29,7 @@ type Step struct {
 	State   string   `json:"state"` // running, done, failed
 	Output  string   `json:"output,omitempty"`
 	Changes []Change `json:"changes,omitempty"`
-	Cut     bool     `json:"cut,omitempty"` // ask with "open" for all of it
+	Cut     bool     `json:"cut,omitempty"` // output or a diff; ask with "open" for all of it
 }
 
 type Change struct {
@@ -103,8 +103,9 @@ type State struct {
 	Commands     []Command `json:"commands"`
 }
 
-// StateMessage has Items and Earlier only when it is the first message on a
-// connection. Absent means unchanged.
+// StateMessage has Items and Earlier when it is the first message on a
+// connection, and after an item was removed: they replace what the app has.
+// Absent means unchanged.
 type StateMessage struct {
 	T string `json:"t"`
 	State
