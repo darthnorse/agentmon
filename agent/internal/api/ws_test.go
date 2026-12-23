@@ -67,6 +67,11 @@ func buildHandler(t *testing.T, fake *fakePane) http.Handler {
 // observe exactly when the scrollback snapshot runs relative to attach.
 func buildHandlerCapture(t *testing.T, fake *fakePane, capture func(context.Context, string, string, int) ([]byte, error)) http.Handler {
 	t.Helper()
+	return buildHandlerWith(t, fake, capture, func(*PaneIO) {})
+}
+
+func buildHandlerWith(t *testing.T, fake *fakePane, capture func(context.Context, string, string, int) ([]byte, error), configure func(*PaneIO)) http.Handler {
+	t.Helper()
 	cfg := testTarget()
 	h := &PaneIO{
 		Cfg:      cfg,
@@ -81,6 +86,7 @@ func buildHandlerCapture(t *testing.T, fake *fakePane, capture func(context.Cont
 		NewClient: func(ctx context.Context, socket, session, pane string) (PaneConn, error) { return fake, nil },
 		Tune:      func(ctx context.Context, socket, session string) {},
 	}
+	configure(h)
 	// A ServeMux is required so {paneId} path values are populated; the handler
 	// reads r.PathValue("paneId"). A bare handler would see an empty pane id.
 	mux := http.NewServeMux()
@@ -352,5 +358,61 @@ func TestSnapshotAttachTimeoutFallsBack(t *testing.T) {
 	}
 	if string(msg) != "SCROLLBACK" {
 		t.Fatalf("first frame = %q, want SCROLLBACK", msg)
+	}
+}
+
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		if ok() {
+			return
+		}
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+func dialWithSizers(t *testing.T, sizers *Sizers) (*fakePane, *websocket.Conn) {
+	t.Helper()
+	fake := newFakePane()
+	snapshot := func(context.Context, string, string, int) ([]byte, error) { return []byte("S"), nil }
+	srv := httptest.NewServer(buildHandlerWith(t, fake, snapshot, func(h *PaneIO) { h.Sizers = sizers }))
+	t.Cleanup(srv.Close)
+	conn, _, err := dial(t, srv, "rw")
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	_, _, _ = conn.ReadMessage()
+	return fake, conn
+}
+
+func TestPaneWSCountsSizerOnceUntilClosed(t *testing.T) {
+	sizers := NewSizers()
+	count := func() int { return sizers.Count("default", []string{"%3"}) }
+	fake, conn := dialWithSizers(t, sizers)
+	if count() != 0 {
+		t.Fatalf("count before any resize = %d, want 0", count())
+	}
+	for _, cols := range []int{100, 120} {
+		_ = conn.WriteJSON(shared.ResizeFrame{Type: "resize", Cols: cols, Rows: 40})
+		<-fake.resizes
+	}
+	_ = conn.WriteMessage(websocket.BinaryMessage, []byte("x"))
+	<-fake.inputs
+	if count() != 1 {
+		t.Fatalf("count after two resizes = %d, want 1", count())
+	}
+	_ = conn.Close()
+	eventually(t, "the sizer to be released", func() bool { return count() == 0 })
+}
+
+func TestPaneWSIgnoresInvalidResizeForSizer(t *testing.T) {
+	sizers := NewSizers()
+	fake, conn := dialWithSizers(t, sizers)
+	_ = conn.WriteJSON(shared.ResizeFrame{Type: "resize", Cols: 0, Rows: 40})
+	_ = conn.WriteMessage(websocket.BinaryMessage, []byte("x"))
+	<-fake.inputs
+	if got := sizers.Count("default", []string{"%3"}); got != 0 {
+		t.Fatalf("count = %d, want 0", got)
 	}
 }

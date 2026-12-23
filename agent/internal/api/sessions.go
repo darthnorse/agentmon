@@ -44,7 +44,8 @@ type Discoverer func(ctx context.Context, opts tmux.DiscoverOpts) (tmux.Discover
 // (empty → default); discovery runs through the injected Discoverer.
 // m is the state machine used to stamp each session's rolled-up state;
 // a nil machine leaves every session with StateUnknown (hooks disabled).
-func SessionsHandler(cfg config.Config, discover Discoverer, m *state.Machine) http.HandlerFunc {
+// sizers adds the agent's own size-imposing connections to each session's SizedBy.
+func SessionsHandler(cfg config.Config, discover Discoverer, m *state.Machine, sizers *Sizers) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		t, ok := cfg.ResolveTarget(r.URL.Query().Get("target"))
 		if !ok {
@@ -72,6 +73,9 @@ func SessionsHandler(cfg config.Config, discover Discoverer, m *state.Machine) h
 			m.Reconcile(t.Label, discoveredPaneIDs(sessions), discoveryStartedAt)
 		}
 		stampState(m, t.Label, sessions)
+		for i := range sessions {
+			sessions[i].SizedBy += sizers.Count(t.Label, sessionPaneIDs(sessions[i]))
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(shared.SessionList{Sessions: sessions})
 	}

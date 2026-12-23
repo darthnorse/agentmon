@@ -118,3 +118,30 @@ func TestExecRunnerEmptyWhenNoServer(t *testing.T) {
 		t.Fatalf("want empty, got %+v", got)
 	}
 }
+
+func TestExecRunnerReportsSizeAndOrdinaryClientsOnly(t *testing.T) {
+	requireTmux(t)
+	killTestServer()
+	t.Cleanup(killTestServer)
+	if out, err := exec.Command("tmux", "-L", testSocket, "new-session", "-d", "-s", "proj", "-x", "100", "-y", "30").CombinedOutput(); err != nil {
+		t.Fatalf("new-session: %v: %s", err, out)
+	}
+	cc, err := NewControlClient(context.Background(), testSocket, "proj", "%0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cc.Close()
+	<-cc.AttachedChan()
+
+	got, err := Discover(context.Background(), ExecRunner, DiscoverOpts{SocketName: testSocket})
+	if err != nil || len(got) != 1 {
+		t.Fatalf("Discover: %+v, %v", got, err)
+	}
+	pane := got[0].Windows[0].Panes[0]
+	if pane.Width != 100 || pane.Height != 30 {
+		t.Fatalf("size = %dx%d, want 100x30", pane.Width, pane.Height)
+	}
+	if got[0].SizedBy != 0 {
+		t.Fatalf("sizedBy = %d, want 0 for a control-mode client", got[0].SizedBy)
+	}
+}

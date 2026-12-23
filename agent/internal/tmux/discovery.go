@@ -3,6 +3,7 @@ package tmux
 import (
 	"context"
 	"log"
+	"strconv"
 	"strings"
 
 	"agentmon/shared"
@@ -43,12 +44,13 @@ type Discovery struct {
 }
 
 // paneFmt lists, per pane, the owning window's id/index/name/active flag and the
-// pane's id/command/cwd/active flag — enough to rebuild the window→pane tree and
+// pane's id/command/cwd/active flag/size — enough to rebuild the window→pane tree and
 // pick the session's active pane from a single `list-panes -s` call.
 const paneFmt = "#{window_id}" + fieldSep + "#{window_index}" + fieldSep +
 	"#{window_name}" + fieldSep + "#{window_active}" + fieldSep +
 	"#{pane_id}" + fieldSep + "#{pane_current_command}" + fieldSep +
-	"#{pane_current_path}" + fieldSep + "#{pane_active}"
+	"#{pane_current_path}" + fieldSep + "#{pane_active}" + fieldSep +
+	"#{pane_width}" + fieldSep + "#{pane_height}"
 
 // Discover returns the live session tree for one target. A target whose tmux
 // server is not running yields an empty (non-nil) slice, not an error.
@@ -71,6 +73,7 @@ func DiscoverDetailed(ctx context.Context, run Runner, opts DiscoverOpts) (Disco
 		return Discovery{}, err
 	}
 
+	sizedBy := ordinaryClients(ctx, run, base)
 	sessions := []shared.Session{}
 	partial := false
 	for _, line := range nonEmptyLines(sessOut) {
@@ -97,9 +100,29 @@ func DiscoverDetailed(ctx context.Context, run Runner, opts DiscoverOpts) (Disco
 			Cwd:     cwd,
 			Command: command,
 			Windows: windows,
+			SizedBy: sizedBy[sid],
 		})
 	}
 	return Discovery{Sessions: sessions, Partial: partial}, nil
+}
+
+// ordinaryClients counts non-control-mode clients (e.g. an SSH terminal) per
+// session id. Control-mode clients are left out because tmux lists one that never
+// sent a size as 80 columns wide; the api layer counts those it owns itself.
+func ordinaryClients(ctx context.Context, run Runner, base []string) map[string]int {
+	counts := map[string]int{}
+	out, err := run(ctx, with(base, "list-clients", "-F",
+		"#{session_id}"+fieldSep+"#{client_control_mode}")...)
+	if err != nil {
+		log.Printf("discovery: list-clients failed, sizedBy will be incomplete: %v", err)
+		return counts
+	}
+	for _, line := range nonEmptyLines(out) {
+		if f, err := splitFields(line, 2); err == nil && f[1] != "1" {
+			counts[f[0]]++
+		}
+	}
+	return counts
 }
 
 // discoverPanes runs one `list-panes -s` for the session and assembles its
@@ -112,7 +135,7 @@ func discoverPanes(ctx context.Context, run Runner, base []string, sessionID str
 	}
 	pos := map[string]int{} // window_id → index in windows
 	for _, line := range nonEmptyLines(out) {
-		f, err := splitFields(line, 8)
+		f, err := splitFields(line, 10)
 		if err != nil {
 			// Skip (but log) a single malformed pane record rather than dropping the
 			// whole session — see the session-loop rationale above.
@@ -122,13 +145,15 @@ func discoverPanes(ctx context.Context, run Runner, base []string, sessionID str
 		}
 		wid, windex, wname, wactive := f[0], f[1], unescapeName(f[2]), f[3]
 		pid, pcmd, pcwd, pactive := f[4], f[5], f[6], f[7]
+		width, _ := strconv.Atoi(f[8])
+		height, _ := strconv.Atoi(f[9])
 		i, seen := pos[wid]
 		if !seen {
 			i = len(windows)
 			pos[wid] = i
 			windows = append(windows, shared.Window{ID: wid, Index: windex, Name: wname})
 		}
-		windows[i].Panes = append(windows[i].Panes, shared.Pane{ID: pid, Command: pcmd, Cwd: pcwd})
+		windows[i].Panes = append(windows[i].Panes, shared.Pane{ID: pid, Command: pcmd, Cwd: pcwd, Width: width, Height: height})
 		if wactive == "1" && pactive == "1" {
 			sessCwd, sessCommand = pcwd, pcmd
 		}

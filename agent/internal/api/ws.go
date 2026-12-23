@@ -46,6 +46,7 @@ type PaneIO struct {
 	Capture   func(ctx context.Context, socket, pane string, lines int) ([]byte, error)
 	NewClient func(ctx context.Context, socket, session, pane string) (PaneConn, error)
 	Tune      func(ctx context.Context, socket, session string)
+	Sizers    *Sizers // nil → not tracked
 }
 
 func (h *PaneIO) Handler() http.HandlerFunc {
@@ -141,7 +142,16 @@ func (h *PaneIO) Handler() http.HandlerFunc {
 		go writePump(ctx, cancel, conn, cc)
 
 		// 3) reader: binary input (rw only) + JSON control (resize).
-		readPump(cancel, conn, cc, dir.Mode)
+		sizing := false
+		readPump(cancel, conn, cc, dir.Mode, func() {
+			if h.Sizers != nil && !sizing {
+				sizing = true
+				h.Sizers.Add(target.Label, paneID)
+			}
+		})
+		if sizing {
+			h.Sizers.Remove(target.Label, paneID)
+		}
 	}
 }
 
@@ -186,7 +196,7 @@ func writePump(ctx context.Context, cancel context.CancelFunc, conn *websocket.C
 	}
 }
 
-func readPump(cancel context.CancelFunc, conn *websocket.Conn, cc PaneConn, mode string) {
+func readPump(cancel context.CancelFunc, conn *websocket.Conn, cc PaneConn, mode string, resized func()) {
 	conn.SetReadLimit(1 << 20)
 	for {
 		mt, data, err := conn.ReadMessage()
@@ -206,7 +216,9 @@ func readPump(cancel context.CancelFunc, conn *websocket.Conn, cc PaneConn, mode
 		case websocket.TextMessage:
 			var f shared.ResizeFrame
 			if json.Unmarshal(data, &f) == nil && f.Type == shared.FrameResize {
-				_ = cc.Resize(f.Cols, f.Rows)
+				if err := cc.Resize(f.Cols, f.Rows); err == nil && f.Cols > 0 && f.Rows > 0 {
+					resized()
+				}
 			}
 		}
 	}

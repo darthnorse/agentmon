@@ -47,6 +47,8 @@ type Session struct {
 	Command string   `json:"command"`
 	State   State    `json:"state"` // rolled up from this session's panes; "unknown" if no hook seen
 	Windows []Window `json:"windows"`
+	// SizedBy counts the attached clients currently imposing a size on the session.
+	SizedBy int `json:"sizedBy,omitempty"`
 }
 
 type Window struct {
@@ -60,6 +62,8 @@ type Pane struct {
 	ID      string `json:"id"`
 	Command string `json:"command"`
 	Cwd     string `json:"cwd"`
+	Width   int    `json:"width,omitempty"`
+	Height  int    `json:"height,omitempty"`
 }
 
 // CreateSessionRequest is the body of POST /sessions (agent) and

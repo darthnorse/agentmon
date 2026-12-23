@@ -99,10 +99,12 @@ func main() {
 	}
 	captureUsage := usage.NewCapturer(paneInfo)
 
+	sizers := api.NewSizers()
+
 	_, tmuxErr := exec.LookPath("tmux")
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", api.HealthHandler(cfg.ServerID, version, tmuxErr == nil))
-	mux.Handle("GET /sessions", api.RequireBearer(cfg.HubToken, api.SessionsHandler(cfg, discover, machine)))
+	mux.Handle("GET /sessions", api.RequireBearer(cfg.HubToken, api.SessionsHandler(cfg, discover, machine, sizers)))
 	mux.Handle("POST /sessions", api.RequireBearer(cfg.HubToken, api.CreateSessionHandler(cfg, createSession)))
 	mux.Handle("POST /sessions/rename", api.RequireBearer(cfg.HubToken, api.RenameSessionHandler(cfg, renameSession)))
 	mux.Handle("POST /sessions/kill", api.RequireBearer(cfg.HubToken, api.KillSessionHandler(cfg, killSession, captureUsage)))
@@ -118,7 +120,8 @@ func main() {
 		NewClient: func(ctx context.Context, socket, session, pane string) (api.PaneConn, error) {
 			return tmux.NewControlClient(ctx, socket, session, pane)
 		},
-		Tune: tmux.TuneSession,
+		Tune:   tmux.TuneSession,
+		Sizers: sizers,
 	}
 	mux.Handle("GET /panes/{paneId}/io", api.RequireBearer(cfg.HubToken, paneIO.Handler()))
 
