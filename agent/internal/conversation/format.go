@@ -47,6 +47,7 @@ type Request struct {
 	Choices   []Choice   `json:"choices,omitempty"`
 	Questions []Question `json:"questions,omitempty"`
 	Outcome   string     `json:"outcome,omitempty"` // empty while waiting; else a choice id, "answered", "refused" or "cancelled"
+	Answers   [][]string `json:"answers,omitempty"` // with "answered": what was picked or typed, one list for each question
 }
 
 type Choice struct {

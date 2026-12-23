@@ -34,8 +34,9 @@ type Adapter interface {
 	// back with Remove, as a repeated send is recognised by its item.
 	Send(id, text string) error
 	// Answer answers a waiting request and calls Resolve for it before it
-	// returns. The choice "refuse" means that the user sent a message instead;
-	// the program has been given that message already.
+	// returns, for questions with the answers that the program got. The choice
+	// "refuse" means that the user sent a message instead; the program has been
+	// given that message already.
 	Answer(id string, a Answer) error
 	// Stop interrupts the turn. The caller cancels the waiting requests.
 	Stop() error

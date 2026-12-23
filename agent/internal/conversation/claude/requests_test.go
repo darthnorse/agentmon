@@ -22,6 +22,8 @@ func asking(t *testing.T, lines ...string) *app {
 
 const turnBegins = `{"type":"system","subtype":"init"}`
 
+const why = `{"type":"control_request","request_id":"r2","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","tool_use_id":"t2","input":{"questions":[{"question":"Why?"}]}}}`
+
 func bash(id, command string) string {
 	return fmt.Sprintf(`{"type":"control_request","request_id":%q,"request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":%q},"tool_use_id":"t-%s"}}`, id, command, id)
 }
@@ -88,6 +90,13 @@ func (a *app) untilRefused(want ...string) {
 	a.until("the refusal", func() bool { return slices.Equal(a.refused, want) })
 }
 
+func (a *app) shownJSON() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	data, _ := json.Marshal(a.items)
+	return string(data)
+}
+
 func standinWithLog(t *testing.T, s conversation.Start) *app {
 	t.Helper()
 	t.Setenv("STANDIN_LOG", t.TempDir())
@@ -132,9 +141,12 @@ func TestACommandWaitsForItsAnswer(t *testing.T) {
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("request\n%+v\nwant\n%+v", got, want)
 			}
-			a.answer(id, choice)
+			a.answer(id, choice, []string{"not a question"})
 			a.untilOutcome(id, choice)
 			a.untilStatus("idle", "working", "waiting", "working")
+			if strings.Contains(a.shownJSON(), "not a question") {
+				t.Errorf("shows %s", a.shownJSON())
+			}
 			a.checkAnswers(answerTo("r1", response))
 		})
 	}
@@ -215,22 +227,52 @@ func TestTwoRequestsAtOnce(t *testing.T) {
 }
 
 func TestADangerousCommandWhileSkippingAllChecks(t *testing.T) {
-	a := standinWithLog(t, conversation.Start{Mode: "bypassPermissions"})
-	a.say("danger")
-	id, got := a.request()
-	if mode := a.now().Mode; mode != "bypassPermissions" || got.Command != "rm -rf *" || got.Text != "Empty the folder" ||
-		got.Warning != "Dangerous rm operation on working directory or its ancestor: rm -rf *" ||
-		!slices.Equal(labels(got.Choices), []string{"allow: Allow", "deny: Don't allow"}) {
-		t.Errorf("mode %s, request %+v", mode, got)
+	for _, c := range []struct{ recording, command, text, warning string }{
+		{"danger", "rm -rf *", "Empty the folder", "Dangerous rm operation on working directory or its ancestor: rm -rf *"},
+		{"danger-combined", "echo start; rm -rf * | cat", "Print start, then delete all files",
+			"Dangerous rm operation on working directory or its ancestor: /work/*"},
+	} {
+		t.Run(c.recording, func(t *testing.T) {
+			a := standinWithLog(t, conversation.Start{Mode: "bypassPermissions"})
+			a.say(c.recording)
+			id, got := a.request()
+			if mode := a.now().Mode; mode != "bypassPermissions" || got.Command != c.command || got.Text != c.text || got.Warning != c.warning ||
+				!slices.Equal(labels(got.Choices), []string{"allow: Allow", "deny: Don't allow"}) {
+				t.Errorf("mode %s, request %+v", mode, got)
+			}
+			a.tell(conversation.FromApp{T: "mode", Value: "default"})
+			a.until("the change of mode", func() bool { return a.state.Mode == "default" })
+			a.checkAnswers()
+			a.answer(id, "deny")
+			a.untilOutcome(id, "deny")
+			a.until("the end", func() bool { return a.state.Status == "done" })
+			if got := a.told("control_response", 1); len(got) != 1 || !strings.Contains(got[0], `"behavior":"deny"`) {
+				t.Errorf("Claude got %q", got)
+			}
+		})
 	}
-	a.tell(conversation.FromApp{T: "mode", Value: "default"})
-	a.until("the change of mode", func() bool { return a.state.Mode == "default" })
-	a.checkAnswers()
-	a.answer(id, "deny")
-	a.untilOutcome(id, "deny")
-	a.until("the end", func() bool { return a.state.Status == "done" })
-	if got := a.told("control_response", 1); len(got) != 1 || !strings.Contains(got[0], `"behavior":"deny"`) {
-		t.Errorf("Claude got %q", got)
+}
+
+func TestADangerousRequestCanOnlyBeAllowedOnce(t *testing.T) {
+	const suggestions = `"permission_suggestions":[{"type":"setMode","mode":"acceptEdits","destination":"session"}]`
+	const noReason = "Claude Code warns that this may be dangerous."
+	for _, c := range []struct{ marks, warning string }{
+		{`"decision_reason_type":"safetyCheck","decision_reason":"It is a sensitive file"`, "It is a sensitive file"},
+		{`"decision_reason_type":"safetyCheck"`, noReason},
+		{`"classifier_approvable":true`, noReason},
+		{`"classifier_approvable":null`, noReason},
+	} {
+		t.Run(c.marks, func(t *testing.T) {
+			a := asking(t, turnBegins, `{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Edit","input":{"file_path":"/work/a","old_string":"1","new_string":"2"},`+c.marks+`,`+suggestions+`}}`)
+			id, got := a.request()
+			if got.Warning != c.warning || got.Text != "" || !slices.Equal(labels(got.Choices), []string{"allow: Allow", "deny: Don't allow"}) {
+				t.Errorf("request %+v", got)
+			}
+			a.answer(id, "always")
+			a.answer(id, "edits")
+			a.untilRefused(errNoChoice.Error(), errNoChoice.Error())
+			a.checkAnswers()
+		})
 	}
 }
 
@@ -272,8 +314,20 @@ func TestWhatARequestShows(t *testing.T) {
 			"edit|Claude wants to write a file|||/work/a.md @@ -0,0 +1,2 @@\n+one\n+two\n"},
 		{"Write", `{"file_path":"/work/a.md","content":""}`,
 			"edit|Claude wants to write a file||The file will be empty.|/work/a.md @@ -0,0 +0,0 @@\n"},
+		{"Edit", `{"file_path":"/work/a.md","old_string":"1","new_string":"2","replace_all":"yes","New_string":"3"}`,
+			"edit|Claude wants to change a file||" + `{"New_string":"3","replace_all":"yes"}` + "|/work/a.md @@ -1,1 +1,1 @@\n-1\n+2\n"},
+		{"Edit", `{"file_path":"/work/a.md","old_string":"1","new_string":"2","replace_all":false}`,
+			"edit|Claude wants to change a file|||/work/a.md @@ -1,1 +1,1 @@\n-1\n+2\n"},
+		{"Edit", `{"file_path":"/work/a.md","old_string":"1","new_string":null}`,
+			"tool|Claude wants to use Edit|{\n  \"file_path\": \"/work/a.md\",\n  \"old_string\": \"1\",\n  \"new_string\": null\n}||"},
+		{"Write", `{"file_path":"/work/a.md","content":"1","mode":"0777"}`,
+			"edit|Claude wants to write a file||" + `{"mode":"0777"}` + "|/work/a.md @@ -0,0 +1,1 @@\n+1\n"},
+		{"Write", `{"file_path":"/work/a.md","content":["1"]}`,
+			"tool|Claude wants to use Write|{\n  \"file_path\": \"/work/a.md\",\n  \"content\": [\n    \"1\"\n  ]\n}||"},
 		{"Bash", `{"command":"rm -rf /data","Command":"ls","timeout":5,"dangerouslyDisableSandbox":true}`,
 			"command|Claude wants to run a command|rm -rf /data|" + `{"Command":"ls","dangerouslyDisableSandbox":true}|`},
+		{"Bash", `{"command":""}`, "tool|Claude wants to use Bash|{\n  \"command\": \"\"\n}||"},
+		{"Write", `{"file_path":"","content":""}`, "tool|Claude wants to use Write|{\n  \"file_path\": \"\",\n  \"content\": \"\"\n}||"},
 		{"Bash", `{"command":["ls"]}`, "tool|Claude wants to use Bash|{\n  \"command\": [\n    \"ls\"\n  ]\n}||"},
 		{"mcp__files__send", `{"to":"<b>","url":"https://example.com"}`,
 			"tool|Claude wants to use mcp__files__send|{\n  \"to\": \"<b>\",\n  \"url\": \"https://example.com\"\n}||"},
@@ -326,12 +380,20 @@ func TestQuestions(t *testing.T) {
 	}
 	a.check("user questions", "request Claude has questions []")
 
-	a.answer(id, "allow")
+	a.answer(id, "")
 	a.answer(id, "", []string{"Blue"})
 	a.answer(id, "", []string{"Blue"}, []string{})
-	a.untilRefused(slices.Repeat([]string{errNotAnswered.Error()}, 3)...)
+	a.answer(id, "", []string{"Blue"}, []string{"", ""})
+	a.answer(id, "", []string{"Blue"}, []string{"Home", " "})
+	a.answer(id, "allow", []string{"Blue"}, []string{"Home"})
+	a.untilRefused(append(slices.Repeat([]string{errNotAnswered.Error()}, 5), errNoChoice.Error())...)
 	a.answer(id, "", []string{"Blue"}, []string{"Home", "Menu"})
 	a.until("the end", func() bool { return a.state.Status == "done" })
+	a.mu.Lock()
+	if got := a.items[1].Request.Answers; !reflect.DeepEqual(got, [][]string{{"Blue"}, {"Home", "Menu"}}) {
+		t.Errorf("answers %v", got)
+	}
+	a.mu.Unlock()
 	a.check("user questions", "request Claude has questions [answered]", "text Thank you, I have your answers.")
 
 	var told struct {
@@ -397,7 +459,7 @@ func TestAPlan(t *testing.T) {
 func TestAMessageRefusesWhatWaits(t *testing.T) {
 	refusal := `{"behavior":"deny","message":"The user sent a message instead."}`
 	a := asking(t, turnBegins, bash("r1", "ls"),
-		`{"type":"control_request","request_id":"r2","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","tool_use_id":"t2","input":{"questions":[{"question":"Why?"}]}}}`,
+		why,
 		`{"type":"control_request","request_id":"r3","request":{"subtype":"can_use_tool","tool_name":"ExitPlanMode","tool_use_id":"t3","input":{"plan":"Do it"}}}`)
 	a.until("all three", func() bool { return len(a.items) == 3 })
 	a.say("Use pwd")
@@ -464,12 +526,12 @@ func TestCloseCancelsWhatWaits(t *testing.T) {
 }
 
 func TestAnAnswerThatClaudeDoesNotGet(t *testing.T) {
-	a := open(t, script(t, "read initialize; exec </dev/null; cat <<'E'\n"+turnBegins+"\n"+bash("r1", "ls")+"\nE\nexec sleep 60"), conversation.Start{})
+	a := open(t, script(t, "read initialize; exec </dev/null; cat <<'E'\n"+turnBegins+"\n"+why+"\nE\nexec sleep 60"), conversation.Start{})
 	id, _ := a.request()
-	a.answer(id, "allow")
+	a.answer(id, "", []string{"Because"})
 	a.untilRefused(errNotRunning.Error())
-	if waiting, _ := a.request(); waiting != id {
-		t.Errorf("%s waits", waiting)
+	if waiting, got := a.request(); waiting != id || got.Answers != nil {
+		t.Errorf("%s waits with %+v", waiting, got)
 	}
 }
 
@@ -491,10 +553,20 @@ func TestSomethingUnknown(t *testing.T) {
 	a.until("the next answer", func() bool { return a.state.Status == "done" })
 }
 
-func TestAQuestionThatCannotBeRead(t *testing.T) {
-	a := asking(t, turnBegins, `{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":"none"}}}`)
-	a.until("waiting", func() bool { return a.state.Status == "waiting" })
-	a.check("notice Claude asked for something this version of AgentMon doesn't know. (offers terminal)")
+func TestAQuestionOrPlanThatCannotBeRead(t *testing.T) {
+	for _, c := range []struct{ tool, input string }{
+		{questionTool, `{"questions":"none"}`},
+		{planTool, `{}`},
+		{planTool, `{"plan":["Do it"]}`},
+		{planTool, `{"plan":" "}`},
+	} {
+		a := asking(t, turnBegins, `{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"`+c.tool+`","tool_use_id":"t1","input":`+c.input+`}}`)
+		a.until("waiting", func() bool { return a.state.Status == "waiting" })
+		a.check("notice Claude asked for something this version of AgentMon doesn't know. (offers terminal)")
+		a.answer("request/r1", "edits")
+		a.untilRefused(errNotWaiting.Error())
+		a.checkAnswers()
+	}
 }
 
 func TestWhatCanBeChosen(t *testing.T) {

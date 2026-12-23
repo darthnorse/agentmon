@@ -2,6 +2,7 @@ package claude
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,7 +21,10 @@ const (
 	planTool     = "ExitPlanMode"
 )
 
-const doesNotKnow = "Claude asked for something this version of AgentMon doesn't know."
+const (
+	doesNotKnow = "Claude asked for something this version of AgentMon doesn't know."
+	noReason    = "Claude Code warns that this may be dangerous."
+)
 
 // Shown to the user as they are.
 var (
@@ -42,6 +46,7 @@ type request struct {
 	ReasonType  string            `json:"decision_reason_type"`
 	Suggestions []json.RawMessage `json:"permission_suggestions"`
 	NoRule      bool              `json:"suppress_always_allow_rule"`
+	Approvable  json.RawMessage   `json:"classifier_approvable"`
 
 	id   string
 	card *conversation.Request // nil if this version does not know what it asks
@@ -85,12 +90,12 @@ func (r *run) withdrawn(id string) {
 	}
 }
 
-func (r *run) settle(item, outcome string) {
+func (r *run) settle(item, outcome string, answers ...[]string) {
 	if _, waiting := r.asked[item]; !waiting {
 		return
 	}
 	delete(r.asked, item)
-	r.c.Resolve(item, outcome)
+	r.c.Resolve(item, outcome, answers...)
 	r.showStatus()
 }
 
@@ -124,13 +129,18 @@ func (r *run) answer(item string, a conversation.Answer, patience time.Duration)
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.settle(item, outcome)
+	if outcome == "answered" {
+		r.settle(item, outcome, a.Answers...)
+	} else {
+		r.settle(item, outcome)
+	}
 	return nil
 }
 
-// stop also refuses what waits. Claude itself withdraws only the requests of the
-// turn, and a helper in the background would wait for ever with one that is
-// shown as cancelled.
+// stop also refuses what waits, and Claude ignores a refusal of what it has
+// withdrawn itself. Whether it withdraws the request of a helper in the
+// background was not tried. If it does not, that helper would wait for ever with
+// one that is shown as cancelled.
 func (r *run) stop(patience time.Duration) error {
 	if err := r.interrupt(patience); err != nil {
 		return err
@@ -149,8 +159,9 @@ func (r *run) stop(patience time.Duration) error {
 	return nil
 }
 
-// respond leaves out the tool's id. With it, Claude runs a tool whose request it
-// has already withdrawn when an answer comes too late.
+// respond leaves out the tool's id. Texts in Claude's program file suggest that
+// with it, an allow that comes too late still runs a tool whose request Claude
+// has withdrawn. That was not tried.
 func (r *run) respond(q request, answer map[string]any, patience time.Duration) error {
 	response := map[string]any{"subtype": "success", "request_id": q.id, "response": answer}
 	if q.card == nil {
@@ -263,26 +274,50 @@ func (r *run) initialize(patience time.Duration) {
 	r.write(patience, map[string]any{"type": "control_request", "request_id": id, "request": map[string]any{"subtype": "initialize"}})
 }
 
+// dangerous is true for what Claude warns about. A command of several parts has
+// another reason type, but only dangerous requests have the second mark at all.
+func (q *request) dangerous() bool {
+	return q.ReasonType == "safetyCheck" || q.Approvable != nil
+}
+
 // describe is nil for what cannot be shown and answered.
 func (q *request) describe() *conversation.Request {
 	if q.Subtype != "can_use_tool" {
 		return nil
 	}
+	card := q.describeTool()
+	if card != nil && q.dangerous() {
+		card.Warning = cmp.Or(q.Reason, noReason)
+	}
+	return card
+}
+
+func (q *request) describeTool() *conversation.Request {
 	// Not a struct, for which names in capitals would count too: the user could
 	// be shown another command than the one that Claude runs.
 	var in map[string]json.RawMessage
 	json.Unmarshal(q.Input, &in)
-	text := func(name string) (value string) {
-		json.Unmarshal(in[name], &value)
-		return value
+	// texts is nil unless all of these fields are there and are text.
+	texts := func(names ...string) []string {
+		values := make([]string, len(names))
+		for i, name := range names {
+			if !bytes.HasPrefix(in[name], []byte(`"`)) || json.Unmarshal(in[name], &values[i]) != nil {
+				return nil
+			}
+		}
+		return values
 	}
 	switch q.Tool {
 	case questionTool:
 		return describeQuestions(in["questions"])
 	case planTool:
+		plan := texts("plan")
+		if plan == nil || strings.TrimSpace(plan[0]) == "" {
+			return nil
+		}
 		return &conversation.Request{
 			Ask: "plan", Title: "Claude has a plan",
-			Text: paragraphs(text("plan"), others(in, "plan", "planFilePath")),
+			Text: paragraphs(plan[0], others(in, "plan", "planFilePath")),
 			Choices: []conversation.Choice{
 				{ID: "edits", Label: "Yes, and allow edits"},
 				{ID: "ask", Label: "Yes, and ask before each edit"},
@@ -293,30 +328,40 @@ func (q *request) describe() *conversation.Request {
 
 	card := &conversation.Request{}
 	var notes string
-	switch path := text("file_path"); {
-	case q.Tool == "Bash" && text("command") != "":
-		card.Ask, card.Title, card.Command = "command", "Claude wants to run a command", text("command")
+	command := texts("command")
+	edit := texts("file_path", "old_string", "new_string")
+	write := texts("file_path", "content")
+	switch {
+	case q.Tool == "Bash" && command != nil && command[0] != "":
+		card.Ask, card.Title, card.Command = "command", "Claude wants to run a command", command[0]
 		notes = others(in, "command", "description", "timeout")
-	case q.Tool == "Edit" && path != "":
+	case q.Tool == "Edit" && edit != nil && edit[0] != "":
 		card.Ask, card.Title = "edit", "Claude wants to change a file"
-		card.Changes = []conversation.Change{{Path: path, Diff: replacement(text("old_string"), text("new_string"))}}
-		if string(in["replace_all"]) == "true" {
+		card.Changes = []conversation.Change{{Path: edit[0], Diff: replacement(edit[1], edit[2])}}
+		shown := []string{"file_path", "old_string", "new_string"}
+		switch string(in["replace_all"]) {
+		case "true":
 			notes = "Everywhere in the file."
+			shown = append(shown, "replace_all")
+		case "false":
+			shown = append(shown, "replace_all")
 		}
-	case q.Tool == "Write" && path != "":
+		notes = paragraphs(notes, others(in, shown...))
+	case q.Tool == "Write" && write != nil && write[0] != "":
 		card.Ask, card.Title = "edit", "Claude wants to write a file"
-		card.Changes = []conversation.Change{{Path: path, Diff: replacement("", text("content"))}}
-		if text("content") == "" {
+		card.Changes = []conversation.Change{{Path: write[0], Diff: replacement("", write[1])}}
+		if write[1] == "" {
 			notes = "The file will be empty."
 		}
+		notes = paragraphs(notes, others(in, "file_path", "content"))
 	default:
 		var input bytes.Buffer
 		json.Indent(&input, q.Input, "", "  ")
 		card.Ask, card.Title, card.Command = "tool", "Claude wants to use "+q.Tool, input.String()
 	}
 	reason := q.Reason
-	if q.ReasonType == "safetyCheck" {
-		card.Warning, reason = reason, ""
+	if q.dangerous() {
+		reason = "" // it is the warning
 	}
 	card.Text = paragraphs(q.Description, reason, notes)
 	card.Choices = []conversation.Choice{{ID: "allow", Label: "Allow"}}
@@ -349,7 +394,7 @@ func describeQuestions(list json.RawMessage) *conversation.Request {
 // wider is the button for Claude's first suggestion. It is nil when its label
 // could not say how far the suggestion reaches.
 func (q *request) wider() *conversation.Choice {
-	if q.NoRule || len(q.Suggestions) == 0 {
+	if q.dangerous() || q.NoRule || len(q.Suggestions) == 0 {
 		return nil
 	}
 	var s struct {
@@ -411,6 +456,9 @@ func (q *request) answer(a conversation.Answer) (answer map[string]any, outcome 
 		return nil, "", errNoChoice
 	}
 	if q.Tool == questionTool {
+		if a.Choice != "" {
+			return nil, "", errNoChoice
+		}
 		input, err := q.answered(a.Answers)
 		return allow(input), "answered", err
 	}
@@ -441,11 +489,11 @@ func (q *request) answered(answers [][]string) (json.RawMessage, error) {
 	}
 	byText := map[string]string{}
 	for i, answer := range answers {
-		text := strings.Join(answer, ", ")
-		if text == "" {
+		empty := func(text string) bool { return strings.TrimSpace(text) == "" }
+		if len(answer) == 0 || slices.ContainsFunc(answer, empty) {
 			return nil, errNotAnswered
 		}
-		byText[q.card.Questions[i].Text] = text
+		byText[q.card.Questions[i].Text] = strings.Join(answer, ", ")
 	}
 	var input map[string]json.RawMessage
 	if err := json.Unmarshal(q.Input, &input); err != nil {

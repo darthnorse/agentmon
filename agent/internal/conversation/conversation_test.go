@@ -3,6 +3,7 @@ package conversation
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -451,6 +452,19 @@ func TestOnlyTheFirstOutcomeCounts(t *testing.T) {
 	}
 	if w := c.Waiting(); len(w) != 1 || w[0].ID != "b" {
 		t.Errorf("waiting = %+v", w)
+	}
+}
+
+func TestAnswersComeWithTheOutcome(t *testing.T) {
+	c := New("claude", time.Now)
+	c.Put(command("a"))
+	l := c.listen()
+	l.take()
+
+	c.Resolve("a", "answered", []string{"Blue"}, []string{"Home", "Menu"})
+	want := [][]string{{"Blue"}, {"Home", "Menu"}}
+	if m := only(t, l); m.Item.Request.Outcome != "answered" || !reflect.DeepEqual(m.Item.Request.Answers, want) {
+		t.Errorf("got %+v", m.Item.Request)
 	}
 }
 

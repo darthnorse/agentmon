@@ -189,22 +189,23 @@ func (c *Conversation) State() State {
 	return c.state
 }
 
-// Resolve gives a waiting request its outcome. The first one stays.
-func (c *Conversation) Resolve(id, outcome string) {
+// Resolve gives a waiting request its outcome, and with "answered" the answers to
+// its questions. The first outcome stays.
+func (c *Conversation) Resolve(id, outcome string, answers ...[]string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if i, known := c.index[id]; known {
 		c.flushText()
-		c.resolve(i, outcome)
+		c.resolve(i, outcome, answers...)
 	}
 }
 
-func (c *Conversation) resolve(i int, outcome string) {
+func (c *Conversation) resolve(i int, outcome string, answers ...[]string) {
 	if !c.items[i].waits() {
 		return
 	}
 	request := *c.items[i].Request
-	request.Outcome = outcome
+	request.Outcome, request.Answers = outcome, answers
 	c.items[i].Request = &request
 	c.tellItem(i)
 }
