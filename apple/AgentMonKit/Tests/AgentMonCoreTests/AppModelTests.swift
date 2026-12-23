@@ -21,7 +21,8 @@ private let expired = StubURLProtocol.Reply.json(#"{"error":"unauthorized"}"#, s
             hub.set("me", .json(me))
             hub.set("seen", .json("", status: 204))
             hub.set("auth/logout", .json("", status: 204))
-            hub.set("events", .json("event: snapshot\ndata: []\n\n"))
+            // Says nothing while a test runs. Each answer would clear every status.
+            hub.set("events", StubURLProtocol.Reply(body: "", delay: 60))
             hub.set("servers", .json(#"[{"id":"s1","name":"one","labels":[],"enabled":true}]"#))
             hub.set("servers/s1/sessions", listing([("api", "%1")]))
             app = AppModel(
