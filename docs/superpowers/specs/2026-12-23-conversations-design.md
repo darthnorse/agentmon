@@ -1,6 +1,6 @@
 # Conversations: native Claude and Codex in the grid
 
-Status: waiting for the owner's approval.
+Status: approved by the owner on 2026-12-23.
 
 Sources: the conversation with the owner on 2026-12-23, the mockups (https://claude.ai/artifact/N5i1bxBAbUfCzRqeuGRA8R; private to the owner; version B was chosen), and a throwaway test described in §4. This builds on `2026-12-22-native-app-design.md` ("the app design"). **Where the two differ, this document wins.**
 
