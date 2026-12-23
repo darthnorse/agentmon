@@ -1,0 +1,90 @@
+import UIKit
+import XCTest
+
+@MainActor final class AttachTests: XCTestCase {
+    private let app = XCUIApplication()
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+        app.launchSignedIn()
+        app.openSession()
+    }
+
+    private func path(in text: String) -> String? {
+        text.split(whereSeparator: \.isWhitespace).last { $0.contains("/.agentmon/uploads/") }.map(String.init)
+    }
+
+    func testAPhotoGoesWithTheMessage() throws {
+        app.message.tap()
+        app.typeText("look")
+        let before = Hub.received.count
+        app.buttons["Add a file"].tap()
+        app.buttons["Photos"].tap()
+        let photo = app.scrollViews.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'")).firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 15))
+        photo.tap()
+        let add = app.buttons.matching(NSPredicate(format: "label IN {'Add', 'Done'}")).firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+        let ready = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'On devhost, ready to send'")).firstMatch
+        XCTAssertTrue(ready.waitForExistence(timeout: 20))
+        // The system's introduction to its keyboard, on a new simulator.
+        if app.buttons["Continue"].exists { app.buttons["Continue"].tap() }
+        app.buttons["Send"].tap()
+        XCTAssertTrue(waitUntil { Hub.received.last == 13 })
+        let sent = String(decoding: Hub.received[before...], as: UTF8.self)
+        XCTAssertTrue(sent.hasPrefix("look /"), sent)
+        let file = try XCTUnwrap(FileManager.default.contents(atPath: XCTUnwrap(path(in: sent))))
+        XCTAssertNotNil(UIImage(data: file))
+        XCTAssertFalse(ready.exists)
+    }
+
+    func testAnImagePastedIntoTheTerminalIsTypedAsItsPath() throws {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 200)).pngData {
+            UIColor.orange.setFill()
+            $0.fill(CGRect(x: 0, y: 0, width: 300, height: 200))
+        }
+        app.terminal.tap()
+        XCTAssertTrue(app.escapeKey.waitForExistence(timeout: 5))
+        UIPasteboard.general.setData(image, forPasteboardType: "public.png")
+        let before = Hub.received.count
+        app.buttons["Paste"].firstMatch.tap()
+        XCTAssertTrue(waitUntil(timeout: 10) { Hub.received.last == 32 })
+        let typed = String(decoding: Hub.received[before...], as: UTF8.self)
+        XCTAssertEqual(FileManager.default.contents(atPath: try XCTUnwrap(path(in: typed))), image)
+    }
+
+    func testACodeBlockIsCopied() {
+        XCTAssertFalse(app.buttons["Copy code block"].exists)
+        app.terminate()
+        app.launchSignedIn()
+        app.openSession(Hub.claude)
+        let copy = app.buttons["Copy code block"].firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        copy.tap()
+        XCTAssertTrue(app.buttons["Copied"].waitForExistence(timeout: 2))
+        app.terminal.tap()
+        XCTAssertTrue(app.escapeKey.waitForExistence(timeout: 5))
+        app.buttons["Paste"].firstMatch.tap()
+        XCTAssertTrue(waitUntil { Hub.received(by: Hub.claude) == Array("echo copied".utf8) })
+    }
+
+    /// Both ways the system lets an app read the clipboard without asking.
+    func testPastingText() {
+        app.terminal.tap()
+        XCTAssertTrue(app.escapeKey.waitForExistence(timeout: 5))
+        // An iPhone simulator takes no letters from a hardware keyboard.
+        if app.frame.width > 700 {
+            // Not the first hardware key, which may only put the on-screen keyboard away.
+            app.typeKey(".", modifierFlags: .command)
+            XCTAssertTrue(waitUntil { Hub.received.last == 0x1b })
+            UIPasteboard.general.string = "command"
+            app.typeKey("v", modifierFlags: .command)
+            XCTAssertTrue(waitUntil { Hub.received.suffix(7) == Array("command".utf8)[...] })
+        }
+        // Last, because the system's note about it takes the next key.
+        UIPasteboard.general.string = "button"
+        app.buttons["Paste"].firstMatch.tap()
+        XCTAssertTrue(waitUntil { Hub.received.suffix(6) == Array("button".utf8)[...] })
+    }
+}

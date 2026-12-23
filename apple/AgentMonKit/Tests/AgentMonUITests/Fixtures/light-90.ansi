@@ -1,0 +1,92 @@
+[0m
+[38;5;16m⏺ [39mHere is an untagged block:
+
+  [38;5;63mmake build
+  make install PREFIX=/opt/demo[39m                                                           
+
+  [38;5;63mretries [39mis inline code at the start of this line, and [38;5;63mtimeout [39mis in the middle.
+
+  [38;5;63mstandalone
+
+[39m  A Go function:                                         
+
+  [32m// Add returns the sum.
+  [34mfunc [39mAdd(a, b [2m[36mint[0m[33m) [2m[36mint [0m{                                                                
+          [34mif [39ma == [32m0 [39m{
+                  [34mreturn [39mb                                                                
+          }
+
+          [34mreturn [39ma + b
+  }                                                                                       
+
+  A Python one:
+
+  [34mdef [33mgreet[39m(name: [36mstr[39m) -> [36mstr[39m:
+      [31m"""Say hello."""
+      [34mreturn [31mf"Hello, [39m{name}!"                                                            
+
+  - A list item with a block:                                                             
+
+  {
+    [36m"name"[39m: [31m"demo"[39m,
+    [36m"ports"[39m: [[32m80[39m, [32m443[39m],                                                                   
+    [36m"debug"[39m: [34mfalse
+  [39m}                                                                                       
+
+  Some shell:
+
+  [34mfor [39mf [34min [39m*.txt; [34mdo
+    [36mecho [31m"[39m$f" | [36mtr [39ma-z A-Z                                                                
+  [34mdone
+
+[39m  ┌───────┬──────┐
+  │ Name  │ Size │                                                                        
+  ├───────┼──────┤
+  │ alpha │ 10   │                                                                        
+  ├───────┼──────┤                                       
+  │ beta  │ 20   │
+  └───────┴──────┘
+
+  A long line:
+
+  [38;5;63mcurl --silent --show-error --location --header "Accept: application/json" --output
+[39m  [38;5;63mresult.json https://example.com/api/v1/items?limit=100
+
+[39m  [2m▎ [0;3mA quote, not code.[0m                                                                    
+
+  That is all.                                           
+
+[38;5;240m✻ Cooked for 3s · done 2:05 AM
+
+[48;5;255m❯ [38;5;16mRead sample3.md and reply with its exact contents as your message, as normal markdown [39m  
+  [38;5;16mwithout an outer code fence.[39m                                                            
+
+[49m  [38;5;240mRead [1m1 [0m[38;5;240mfile (ctrl+o to expand)[39m                                                          
+
+[38;5;16m⏺ [39mInstall it first:
+
+  git status                                                                              
+  npm install demo
+
+  Then run it:                                                                            
+
+  kubectl get pods                                                                        
+
+  go [36mtest [39m./...
+
+  A script:
+
+  [34mimport [39mos
+
+  main()
+
+  [36mprint[39m(os.name)
+
+  It is done.
+
+[38;5;240m✻ Cooked for 1s · done 2:10 AM
+
+[38;5;245m──────────────────────────────────────────────────────────────────────────────────────────
+[39m❯ 
+[38;5;245m──────────────────────────────────────────────────────────────────────────────────────────
+[39m  [38;5;130m⏵⏵ auto mode on [38;5;240m(shift+tab to cycle)[39m                   

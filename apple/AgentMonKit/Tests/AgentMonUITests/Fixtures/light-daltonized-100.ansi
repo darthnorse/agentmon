@@ -1,0 +1,65 @@
+[0m
+[38;5;19m[49m⏺[38;5;240m [1m[39mBash[0m(bash colours.sh)                                                                             
+  [38;5;240m⎿  [32mok   [39mfirst check
+
+     [31mfail [39msecond check              
+     [38;5;240m… +2 lines (ctrl+o to expand)
+  ⎿  Allowed by auto mode
+
+[39m  [38;5;240mRead [1m1 [0m[38;5;240mfile (ctrl+o to expand)[39m    
+
+[38;5;16m⏺ [36mecho [39mfirst
+
+  1. Numbered item with a block:
+
+  [34mimport [39mos
+
+  main()                                                 
+
+  [36mprint[39m(os.name)
+
+     More text of the same item after the block.
+  2. Second item.                                                                                   
+     - Nested point                                      
+     - Another [38;5;27mnested [39mpoint
+
+  Two blocks in a row:                                                                              
+
+  [38;5;27malpha one[39m                                                                                         
+  [38;5;27malpha two[39m                                              
+
+  [38;5;27malpha three
+
+[39m  {[36m"beta"[39m: [32m2[39m}
+
+  [36mservice: [31mdemo
+  [36mreplicas: [32m2[39m                                                                                       
+
+  A long indented one:
+
+  [34mfunc [39mLong() [2m[36merror [0m{
+          [34mreturn [39mfmt.Errorf([31m"the demo service could not be reached after %d attempts, giving up[39m     
+  [31muntil the next scheduled run"[39m, attempts)
+  }                                                                                                 
+
+  plain tagged text                                                                                 
+  second line                                            
+
+  [31m-old value
+[39m  [32m+new value
+
+[39m  See [34m]8;id=lztw4c;https://example.com/docs\https://example.com/docs[39m]8;;\ and [1mbold [0mand [3mitalic [0mtext.
+
+  [1mA heading
+
+[0m  [38;5;27maveryveryverylongtokenwithoutanyspaces/averyveryverylongtokenwithoutanyspaces/averyveryverylongtok
+[39m  [38;5;27menwithoutanyspaces/end
+
+[39m  Done.                                                                                             
+
+[38;5;240m✻ Crunched for 4s · done 2:06 AM[39m                         
+
+[38;5;245m────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m❯ 
+[38;5;245m────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m  [38;5;130m⏵⏵ auto mode on [38;5;240m(shift+tab to cycle)[39m                   

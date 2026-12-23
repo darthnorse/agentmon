@@ -1,0 +1,101 @@
+import SwiftUI
+
+/// How far to move content up so its bottom clears the on-screen keyboard. Worked
+/// out from the two frames each time, so it can't be left over from an earlier
+/// keyboard. A floating keyboard covers whatever the user puts it over, and moves
+/// nothing.
+func keyboardLift(container: CGRect, keyboard: CGRect?) -> CGFloat {
+    guard let keyboard,
+        keyboard.minX <= container.minX, keyboard.maxX >= container.maxX, keyboard.maxY >= container.maxY
+    else { return 0 }
+    return min(max(0, container.maxY - keyboard.minY), container.height)
+}
+
+/// Tells its content how far to move up for the keyboard. The content keeps its
+/// size, so that showing the keyboard never resizes a session.
+struct KeyboardLifted<Content: View>: View {
+    @ViewBuilder let content: (CGFloat) -> Content
+    @State private var lift: CGFloat = 0
+
+    var body: some View {
+        #if os(macOS)
+            content(0)
+        #else
+            content(lift)
+                .background { KeyboardReader(lift: $lift) }
+                .clipped()
+                .ignoresSafeArea(.keyboard)
+        #endif
+    }
+}
+
+#if os(iOS)
+    import UIKit
+
+    private struct KeyboardReader: UIViewRepresentable {
+        @Binding var lift: CGFloat
+
+        func makeUIView(context: Context) -> ReaderView { ReaderView() }
+
+        func updateUIView(_ view: ReaderView, context: Context) {
+            view.onChange = { lift, animation in
+                withAnimation(animation) { self.lift = lift }
+            }
+        }
+    }
+
+    private final class ReaderView: UIView {
+        var onChange: ((CGFloat, Animation?) -> Void)?
+        private var keyboard: CGRect?
+        private var lift: CGFloat = 0
+
+        init() {
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+            let center = NotificationCenter.default
+            center.addObserver(
+                self, selector: #selector(changed), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+            center.addObserver(
+                self, selector: #selector(shown), name: UIResponder.keyboardDidShowNotification, object: nil)
+            center.addObserver(
+                self, selector: #selector(hidden), name: UIResponder.keyboardWillHideNotification, object: nil)
+        }
+
+        @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+        @objc private func changed(_ note: Notification) {
+            keyboard = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+            update(note)
+        }
+
+        /// Once a sheet over the app has closed, the keyboard comes back with a
+        /// frame that leaves out the key row on top of it.
+        @objc private func shown(_ note: Notification) {
+            guard let row = KeyboardBar.onScreen, let window = row.window else { return }
+            keyboard = keyboard?.union(window.screen.coordinateSpace.convert(row.bounds, from: row))
+            update(note)
+        }
+
+        @objc private func hidden(_ note: Notification) {
+            keyboard = nil
+            update(note)
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            update(nil)
+        }
+
+        private func update(_ note: Notification?) {
+            guard let window else { return }
+            let container = window.screen.coordinateSpace.convert(bounds, from: self)
+            let next = keyboardLift(container: container, keyboard: keyboard)
+            guard next != lift else { return }
+            lift = next
+            let duration = note?.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0
+            let onChange = onChange
+            // Layout may be running, when SwiftUI state can't be changed.
+            DispatchQueue.main.async { onChange?(next, duration > 0 ? .easeOut(duration: duration) : nil) }
+        }
+    }
+#endif

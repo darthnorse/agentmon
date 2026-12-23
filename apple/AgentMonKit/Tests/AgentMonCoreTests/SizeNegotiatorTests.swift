@@ -1,0 +1,166 @@
+import AgentMonCore
+import Foundation
+import Testing
+
+private let mac = GridSize(cols: 200, rows: 50)
+private let phone = GridSize(cols: 50, rows: 40)
+
+@Suite struct SizeNegotiatorTests {
+    /// Drives a negotiator along a timeline, one second per step.
+    private struct Timeline {
+        var sizes: SizeNegotiator
+        var now = Date(timeIntervalSince1970: 0)
+
+        init(wanted: GridSize?, pane: GridSize? = nil) {
+            sizes = SizeNegotiator(pane: pane)
+            sizes.mayResize = true
+            sizes.wanted = wanted
+            connect()
+        }
+
+        mutating func connect() {
+            now += 1
+            sizes.connected(now: now)
+        }
+
+        mutating func report(_ pane: GridSize?, sizedBy: Int) {
+            now += 1
+            sizes.reported(pane: pane, sizedBy: sizedBy, requestedAt: now)
+        }
+
+        mutating func send() -> GridSize? {
+            now += 1
+            return sizes.takeResize(now: now)
+        }
+    }
+
+    @Test func aloneFits() {
+        var line = Timeline(wanted: phone, pane: mac)
+        #expect(line.send() == nil)
+        #expect(line.sizes.shown == mac)
+        line.report(mac, sizedBy: 0)
+        #expect(line.send() == phone)
+        #expect(line.send() == nil)
+        line.report(phone, sizedBy: 1)
+        #expect(line.sizes.shown == phone)
+        #expect(!line.sizes.offersFit)
+    }
+
+    @Test func watcherNeverSends() {
+        var line = Timeline(wanted: phone)
+        line.sizes.mayResize = false
+        line.report(mac, sizedBy: 0)
+        #expect(line.send() == nil)
+        #expect(line.sizes.shown == mac)
+        line.report(mac, sizedBy: 1)
+        #expect(!line.sizes.offersFit)
+        line.sizes.fit()
+        line.connect()
+        #expect(line.send() == nil)
+    }
+
+    @Test func oldAgentFits() {
+        var line = Timeline(wanted: phone)
+        line.report(nil, sizedBy: 0)
+        #expect(line.send() == phone)
+        #expect(line.sizes.shown == phone)
+        #expect(!line.sizes.offersFit)
+    }
+
+    @Test func phoneOpensMacSession() {
+        var line = Timeline(wanted: phone)
+        line.report(mac, sizedBy: 1)
+        #expect(line.send() == nil)
+        #expect(line.sizes.shown == mac)
+        #expect(line.sizes.offersFit)
+    }
+
+    @Test func fitBorrows() {
+        var line = Timeline(wanted: phone)
+        line.report(mac, sizedBy: 1)
+        line.sizes.fit()
+        line.connect()
+        #expect(line.send() == phone)
+        #expect(line.sizes.shown == phone)
+        line.report(phone, sizedBy: 2)
+        #expect(line.sizes.shown == phone)
+        #expect(!line.sizes.offersFit)
+        #expect(line.send() == nil)
+    }
+
+    @Test func macKeepsSendingWhileBorrowed() {
+        var line = Timeline(wanted: mac)
+        line.report(mac, sizedBy: 0)
+        #expect(line.send() == mac)
+        line.report(phone, sizedBy: 2)
+        #expect(line.sizes.shown == phone)
+        #expect(line.sizes.offersFit)
+
+        let narrower = GridSize(cols: 180, rows: 50)
+        line.sizes.wanted = narrower
+        #expect(line.send() == narrower)
+        #expect(line.sizes.shown == phone)
+
+        line.report(narrower, sizedBy: 1)
+        #expect(line.sizes.shown == narrower)
+        #expect(!line.sizes.offersFit)
+    }
+
+    @Test func dropDoesNotSteal() {
+        var line = Timeline(wanted: phone)
+        line.report(mac, sizedBy: 1)
+        line.sizes.fit()
+        line.connect()
+        #expect(line.send() == phone)
+        line.connect()
+        #expect(line.send() == nil)
+        #expect(line.sizes.shown == phone)
+        line.report(mac, sizedBy: 1)
+        #expect(line.send() == nil)
+        #expect(line.sizes.offersFit)
+    }
+
+    @Test func ownGhostIsQuiet() {
+        var line = Timeline(wanted: phone)
+        line.report(mac, sizedBy: 0)
+        #expect(line.send() == phone)
+        line.connect()
+        line.report(phone, sizedBy: 1)
+        #expect(line.sizes.shown == phone)
+        #expect(!line.sizes.offersFit)
+        line.report(phone, sizedBy: 0)
+        #expect(line.send() == phone)
+    }
+
+    @Test func holderRotates() {
+        var line = Timeline(wanted: phone)
+        line.sizes.fit()
+        line.connect()
+        #expect(line.send() == phone)
+        line.report(phone, sizedBy: 2)
+        let sideways = GridSize(cols: 100, rows: 20)
+        line.sizes.wanted = sideways
+        #expect(line.send() == sideways)
+        #expect(line.sizes.shown == sideways)
+        #expect(!line.sizes.offersFit)
+    }
+
+    @Test func staleReportIgnored() {
+        var line = Timeline(wanted: phone)
+        line.report(mac, sizedBy: 0)
+        let requested = line.now
+        #expect(line.send() == phone)
+        line.sizes.reported(pane: mac, sizedBy: 1, requestedAt: requested)
+        #expect(line.sizes.shown == phone)
+        line.connect()
+        line.sizes.reported(pane: mac, sizedBy: 0, requestedAt: requested)
+        #expect(line.send() == nil)
+    }
+
+    @Test func nothingIsSentBeforeTheViewHasASize() {
+        var line = Timeline(wanted: nil)
+        line.report(mac, sizedBy: 0)
+        #expect(line.send() == nil)
+        #expect(line.sizes.shown == mac)
+    }
+}

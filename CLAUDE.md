@@ -7,6 +7,7 @@ Self-hosted fleet monitor + browser terminal for tmux-based agent sessions, plus
 - `agent/` — per-host agent: tmux bridge, lifecycle hooks, epic runner. Go.
 - `shared/` — types shared by hub + agent. Go.
 - `web/` — the SPA (React 18, TS, Vite, Tailwind, TanStack Query/Router, xterm).
+- `apple/` — the native iPhone, iPad and Mac app. `AgentMonKit` is the shared Swift package (`AgentMonCore` has no UI; `AgentMonUI` is SwiftUI); `AgentMon` is the Xcode project. Platform-specific code goes only in `AgentMonUI/Platform/` and the app target.
 - `go.work` ties the three Go modules. `spike-0.5/` is a scratch spike — ignore it.
 
 ## Build & test (the gate)
@@ -14,6 +15,7 @@ Self-hosted fleet monitor + browser terminal for tmux-based agent sessions, plus
   If `GOCACHE` is read-only, prefix `GOCACHE=/tmp/agentmon-go-cache`.
 - **Web:** `cd web && npm run typecheck && npm run test:run`.
   Add `npm run build` when you touch the service worker (`web/src/sw.ts`) or code it bundles.
+- **Apple:** `apple/scripts/check.sh` (sharing rule, package tests, Mac and iOS builds). `AGENTMON_PASSWORD=… apple/scripts/dev-hub.sh` starts a throwaway hub, agent and tmux server to run the app against. `apple/scripts/ui-test.sh` runs the UI tests on several simulators at once.
 - **Full artifact:** `make build` (embeds the SPA + cross-compiled agents into the hub binary).
 
 ## Review
@@ -21,7 +23,7 @@ Run `/multi-review --codex` at every logical checkpoint (a finished phase or sel
 
 ## Conventions
 - **Commits:** conventional prefixes (`feat(web):`, `fix(review):`, …). **Never** add a `Co-Authored-By:` / AI-attribution trailer.
-- **`web/src/lib/contracts.ts` hand-mirrors the Go `shared` types** — change one, change the other; a new field must traverse DB → API → contract → UI.
+- **`web/src/lib/contracts.ts` hand-mirrors the Go `shared` types** — change one, change the other; a new field must traverse DB → API → contract → UI. `apple/AgentMonKit/Sources/AgentMonCore/Models.swift` mirrors the fields the Apple app reads, `HubClient.swift` the limits in `shared/upload.go`, and `SessionRules.swift` (like `web/src/lib/session-name.ts`) the name rule in `shared/session.go`.
 - **Verdict JSON keys are CAPITALIZED:** the Go `Verdict` struct carries only yaml tags, so `json.Marshal` emits `Findings`/`Unresolved`/… — `parseVerdict` reads those, not lowercase.
 - **Platform requirements fail the gate closed:** `Decide` iterates
   `Project.Requirements` and escalates unless each id is reported `met` in the

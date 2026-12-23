@@ -1,0 +1,53 @@
+@testable import AgentMonCore
+import Foundation
+import Testing
+import TestSupport
+
+@MainActor @Suite struct SettingsTests {
+    private let defaults = UserDefaults(suiteName: UUID().uuidString)!
+
+    @Test func startsWithTheDefaults() {
+        let settings = Settings(defaults)
+        #expect(settings.fontSize == 13)
+        #expect(settings.usesLightTerminal == false)
+        #expect(settings.maxColumns == 3)
+        #expect(settings.alertOnDone == false)
+        #expect(settings.blockedFirst == false)
+        #expect(settings.codeBlockButtons == true)
+        #expect(settings.sidebarVisible == nil)
+        #expect(settings.openPanes == [])
+        #expect(settings.hubAddress == "")
+    }
+
+    @Test func remembersEverything() {
+        let settings = Settings(defaults)
+        settings.fontSize = 16
+        settings.usesLightTerminal = true
+        settings.maxColumns = 2
+        settings.alertOnDone = true
+        settings.blockedFirst = true
+        settings.codeBlockButtons = false
+        settings.sidebarVisible = false
+        settings.openPanes = [testRef]
+        settings.hubAddress = "https://hub.example"
+
+        let later = Settings(defaults)
+        #expect(later.fontSize == 16)
+        #expect(later.usesLightTerminal == true)
+        #expect(later.maxColumns == 2)
+        #expect(later.alertOnDone == true)
+        #expect(later.blockedFirst == true)
+        #expect(later.codeBlockButtons == false)
+        #expect(later.sidebarVisible == false)
+        #expect(later.openPanes == [testRef])
+        #expect(later.hubAddress == "https://hub.example")
+    }
+
+    @Test func changesAreObserved() async {
+        let settings = Settings(defaults)
+        await confirmation { changed in
+            withObservationTracking { _ = settings.maxColumns } onChange: { changed() }
+            settings.maxColumns = 2
+        }
+    }
+}

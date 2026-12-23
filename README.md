@@ -47,6 +47,8 @@ status *is* navigation, and the thing you most need is "which agent needs me, an
 - **Cross-session attention alerts.** When a *different* session goes `blocked`, you get an in-app
   toast + sound + vibrate while AgentMon is open, and a **Web-Push** notification when it's backgrounded or
   your phone is asleep (install it as a PWA first — required on iOS).
+- **Native app for iPhone, iPad and Mac** — the same sessions with a real keyboard, a grid, previews and
+  file sending. See [`apple/README.md`](apple/README.md).
 - **Installable PWA** — add it to your home screen for a full-screen mobile terminal and push notifications.
 - **Create, rename + kill sessions from the UI** — spin up a new project session on any server (see
   [`session_dirs`](#agent-agenttoml)), rename one inline from its terminal header or the session list, or
@@ -338,7 +340,7 @@ agentmon import-epics --dir docs/plan            # epic files → GitHub issues 
 ### Sending files to a session's host
 
 `POST /api/v1/servers/{id}/uploads?name=<file name>` with the raw file as the body stores it on that host and
-returns its absolute path, ready to paste into a prompt. The web UI does not use it yet.
+returns its absolute path, ready to paste into a prompt. The [native app](apple/README.md) uses it; the web UI does not yet.
 
 - Files land in `~/.agentmon/uploads/` of the user the agent runs as, never in a project directory.
 - The limit is 50 MB per file. Uploads older than 14 days are removed at the next upload.
@@ -581,6 +583,7 @@ Repo layout:
 | `agent/` | Per-server `agentmon-agent` (`agentmon/agent`) |
 | `hubd/` | Central `agentmon-hubd` control plane (`agentmon/hubd`); embeds the SPA |
 | `web/` | Vite + React + TypeScript SPA |
+| `apple/` | Native iPhone, iPad and Mac app ([its README](apple/README.md)) |
 | `deploy/` | Dockerfile, compose, Caddy + systemd examples |
 | `docs/superpowers/` | Phase specs + carryovers |
 | `agentmon-design.md` | The full design spec |
