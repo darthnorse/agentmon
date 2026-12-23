@@ -215,7 +215,7 @@ extension TerminalContainer {
         let around = max(0, screen.lowerBound - Self.codeReach)..<screen.upperBound + Self.codeReach
         guard let rows = view.terminalContentSnapshot(region: .rows(around))?.rows, let first = rows.first?.absoluteRow
         else { return [] }
-        return codeBlocks(in: rows.map(CellRow.init)).map { $0.moved(by: first) }
+        return codeBlocks(in: rows.map(CellRow.init), from: first)
     }
 
     /// How many rows above and below the screen a block may reach.

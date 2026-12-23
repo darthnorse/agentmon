@@ -6,19 +6,24 @@ extension CellRow {
     init(_ row: TerminalContentRowSnapshot) {
         self.init(
             cells: row.cells.map { cell in
-                let color: CellColor =
-                    switch cell.attribute.fg {
-                    case .ansi256(let code): .indexed(code)
-                    case .trueColor: .rgb
-                    default: .standard
-                    }
-                return Cell(
-                    text: cell.isBlank ? "" : cell.text, width: cell.width, foreground: color,
+                Cell(
+                    text: cell.isBlank ? "" : cell.text, width: cell.width, foreground: CellColor(cell.attribute.fg),
                     isStyled: !cell.attribute.style.isEmpty,
-                    isHidden: cell.attribute.style.contains(.invisible)
-                        || color != .standard && cell.attribute.fg == cell.attribute.bg)
+                    canBeHidden: cell.attribute.style.contains(.invisible)
+                        || CellColor(cell.attribute.bg) != .standard)
             },
             isWrapped: row.isWrapped)
+    }
+}
+
+extension CellColor {
+    fileprivate init(_ color: Attribute.Color) {
+        self =
+            switch color {
+            case .ansi256(let code): .indexed(code)
+            case .trueColor: .rgb
+            case .defaultColor, .defaultInvertedColor: .standard
+            }
     }
 }
 

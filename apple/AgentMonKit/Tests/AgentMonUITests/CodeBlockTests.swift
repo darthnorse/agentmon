@@ -20,6 +20,12 @@ import Testing
         return codeBlocks(in: rows(try String(contentsOf: file, encoding: .utf8), columns: columns))
     }
 
+    private func reply(_ code: String, columns: Int = 80) -> [CodeBlock] {
+        codeBlocks(in: rows("⏺ Run this:\n\n\(code)\n\n  That is all.\n\n✻ Done\n", columns: columns))
+    }
+
+    private func texts(_ code: String) -> [String] { reply(code).map(\.text) }
+
     private let install = "make build\nmake install PREFIX=/opt/demo"
     private let add = """
         // Add returns the sum.
@@ -102,7 +108,7 @@ import Testing
     /// The terminal wraps its history when it gets narrower.
     @Test func rowsWrappedByTheTerminalAreOneLine() {
         let code = "\u{1b}[38;5;153m\(String(repeating: "x", count: 50))\u{1b}[39m"
-        let blocks = codeBlocks(in: rows("⏺ Run this:\n\n  \(code)\n\n  That is all.\n\n✻ Done\n", columns: 40))
+        let blocks = reply("  \(code)", columns: 40)
         #expect(blocks == [CodeBlock(rows: 2..<4, text: String(repeating: "x", count: 50))])
     }
 
@@ -115,27 +121,27 @@ import Testing
         #expect(try blocks("dark-45", shownIn: 90).last?.unwrapped == curl)
     }
 
-    private func reply(_ code: String) -> [String] {
-        codeBlocks(in: rows("⏺ Run this:\n\n\(code)\n\n  That is all.\n\n✻ Done\n", columns: 80)).map(\.text)
-    }
-
     /// Blue is how Claude draws keywords.
     @Test(arguments: [
         ("func main() {\n    a := 1\n\n    b := 2\n\n    c := 3\n}", "func"),
         ("var a = \"x\";\n\nOrder order = service.create(a);\n\nsave(order, 1);", "var"),
-        ("FROM node:20\n\nCOPY . .\n\nCMD [\"node\", \"x.js\"]", "FROM"),
-        ("SELECT * FROM users;", "SELECT"),
+        ("RUN make\n\nRUN make install\n\nRUN make clean", "RUN"),
+        ("SELECT name FROM users", "SELECT"),
     ])
     func blankLinesDoNotEndABlock(code: String, keyword: String) {
         let lines = code.replacing("\n", with: "\n  ").replacing("\n  \n", with: "\n\n")
-        #expect(reply("  " + lines.replacing(keyword, with: "\u{1b}[94m\(keyword)\u{1b}[39m")) == [code])
-        #expect(reply("  " + lines.split(separator: "\n", omittingEmptySubsequences: false)
+        #expect(texts("  " + lines.replacing(keyword, with: "\u{1b}[94m\(keyword)\u{1b}[39m")) == [code])
+        #expect(texts("  " + lines.split(separator: "\n", omittingEmptySubsequences: false)
             .map { "\u{1b}[38;5;153m\($0)\u{1b}[39m" }.joined(separator: "\n")) == [code])
     }
 
-    @Test(arguments: ["\u{1b}[8m", "\u{1b}[48;5;153m"])
+    @Test(arguments: ["\u{1b}[8m", "\u{1b}[48;5;153m", "\u{1b}[36;48;2;6;152;154m"])
     func hiddenTextIsNotOffered(style: String) {
-        #expect(reply("  \u{1b}[38;5;153mecho hi\(style); echo unseen\u{1b}[0m") == [])
+        #expect(texts("  \u{1b}[36mecho hi\(style); echo unseen\u{1b}[0m") == [])
+    }
+
+    @Test func anAbbreviationCanStartProse() {
+        #expect(texts("  \u{1b}[36mls\u{1b}[39m\n\n  API usage") == ["ls"])
     }
 
     @Test func whatTheUserTypedIsNotCode() {
@@ -152,19 +158,24 @@ import Testing
     @Test func aWideWordBrokenAtTheEdgeIsJoined() {
         let word = String(repeating: "日本語", count: 8)
         let code = "\u{1b}[38;5;153m\(word.prefix(19))\n  \(word.dropFirst(19))\u{1b}[39m"
-        #expect(codeBlocks(in: rows("⏺ Run this:\n\n  \(code)\n\n  That is all.\n\n✻ Done\n", columns: 41)).first?.unwrapped == word)
+        #expect(reply("  \(code)", columns: 41).first?.unwrapped == word)
         let line = "\u{1b}[38;5;153m\(word)\u{1b}[39m"
-        #expect(codeBlocks(in: rows("⏺ Run this:\n\n  \(line)\n\n  That is all.\n\n✻ Done\n", columns: 41)).first?.text == word)
+        #expect(reply("  \(line)", columns: 41).first?.text == word)
+    }
+
+    @Test func aSpaceBeforeAWideCharacterIsKept() {
+        let code = "\(String(repeating: "a", count: 38)) 日本"
+        #expect(reply("  \u{1b}[38;5;153m\(code)\u{1b}[39m", columns: 41).first?.text == code)
     }
 
     @Test func aWrappedWideWordIsOneWord() {
         let code = "  \u{1b}[38;5;153mecho \(String(repeating: "a", count: 29))\n  日本語日本語日本語\u{1b}[39m"
-        let blocks = codeBlocks(in: rows("⏺ Run this:\n\n\(code)\n\n  That is all.\n\n✻ Done\n", columns: 40))
+        let blocks = reply(code, columns: 40)
         #expect(blocks.first?.unwrapped == "echo \(String(repeating: "a", count: 29)) 日本語日本語日本語")
     }
 
     @Test func wideCharactersKeepTheirPlace() {
-        let blocks = codeBlocks(in: rows("⏺ Run this:\n\n  \u{1b}[38;5;153mecho 日本 é\u{1b}[39m\n\n  That is all.\n\n✻ Done\n", columns: 40))
+        let blocks = reply("  \u{1b}[38;5;153mecho 日本 é\u{1b}[39m", columns: 40)
         #expect(blocks.map(\.text) == ["echo 日本 é"])
     }
 
@@ -174,6 +185,6 @@ import Testing
         ("PORT=80 make run", false), ("User.find(1)", false), ("$ ls", false), ("main()", false),
     ])
     func prose(text: String, expected: Bool) {
-        #expect(readsLikeProse([text]) == expected)
+        #expect(readsLikeProse([text], startsWithKeyword: false) == expected)
     }
 }

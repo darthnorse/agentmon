@@ -10,19 +10,24 @@ public struct Cell: Sendable {
     let foreground: CellColor
     /// Bold, dim, italic or underlined.
     let isStyled: Bool
-    let isHidden: Bool
+    /// Concealed, or on a background of its own, which could be the text's colour.
+    /// Claude draws code on the terminal's background.
+    let canBeHidden: Bool
+    private let isWritten: Bool
 
     /// - Parameter text: Empty for a cell nothing was written to.
     /// - Parameter width: 0 for the second half of a wide character.
-    public init(text: String, width: Int, foreground: CellColor, isStyled: Bool, isHidden: Bool) {
+    public init(text: String, width: Int, foreground: CellColor, isStyled: Bool, canBeHidden: Bool) {
         self.text = text.isEmpty ? " " : text
         self.width = width
         self.foreground = foreground
         self.isStyled = isStyled
-        self.isHidden = isHidden
+        self.canBeHidden = canBeHidden
+        isWritten = !text.isEmpty
     }
 
     var isBlank: Bool { text == " " && width > 0 }
+    var isEmpty: Bool { !isWritten && width > 0 }
 }
 
 public struct CellRow: Sendable {
@@ -42,10 +47,6 @@ public struct CodeBlock: Equatable, Sendable {
     /// The text without the line breaks Claude may have added to fit the width. It
     /// leaves no sign of having done so. Nil when no line is long enough for that.
     public var unwrapped: String?
-
-    public func moved(by rows: Int) -> CodeBlock {
-        CodeBlock(rows: self.rows.lowerBound + rows..<self.rows.upperBound + rows, text: text, unwrapped: unwrapped)
-    }
 }
 
 /// The blocks Claude Code drew from Markdown code fences. It marks them only by an
@@ -55,8 +56,10 @@ public struct CodeBlock: Equatable, Sendable {
 ///   it. Prose has no colours apart from inline code and links.
 ///
 /// Two blocks of the same kind with nothing between them look like one.
-public func codeBlocks(in rows: [CellRow]) -> [CodeBlock] {
-    let lines = lines(rows)
+///
+/// - Parameter first: The number of the first row.
+public func codeBlocks(in rows: [CellRow], from first: Int = 0) -> [CodeBlock] {
+    let lines = lines(rows, from: first)
     guard let last = lines.lastIndex(where: { !$0.isBlank }) else { return [] }
     var blocks: [CodeBlock] = []
     // Replies, tool calls and what the user typed each begin in the first column.
@@ -86,8 +89,9 @@ public func codeBlocks(in rows: [CellRow]) -> [CodeBlock] {
 }
 
 private let replyIndent = 2
-/// No screen is narrower than this.
-private let fewestColumns = 40
+/// Lines shorter than this are taken as they are. Nearly all code has a line that is
+/// the longest one around.
+private let shortestWrapped = 40
 /// Inline code in Claude's dark, light and light colour-blind themes.
 private let inlineCode: Set<CellColor> = [.indexed(153), .indexed(63), .indexed(27)]
 /// Links have them too, and so has inline code in Claude's 16-colour themes.
@@ -123,12 +127,13 @@ private struct Paragraph {
 
     /// Nil for anything that isn't code.
     var kind: Kind? {
-        if written.contains(where: \.element.isHidden) || lines.contains(where: { $0.text.hasPrefix("⎿") }) { return nil }
+        if written.contains(where: \.element.canBeHidden) || lines.contains(where: { $0.text.hasPrefix("⎿") }) { return nil }
         let colors = Set(written.map(\.element.foreground))
         if colors.count == 1, !colors.isDisjoint(with: inlineCode) { return .untagged }
         guard colors.isSubset(of: syntax.union([.standard])) else { return nil }
         if colors.isSubset(of: blues.union([.standard])) {
-            if readsLikeProse(lines.map(\.text)) { return nil }
+            let startsWithKeyword = written.first?.element.foreground != .standard
+            if readsLikeProse(lines.map(\.text), startsWithKeyword: startsWithKeyword) { return nil }
             if colors == [.standard], written.contains(where: \.element.isStyled) { return nil }
         }
         return .tagged
@@ -140,26 +145,26 @@ nonisolated(unsafe) private let listItem = /([-*>]|\d+[.)]) .*/
 nonisolated(unsafe) private let sentenceEnd = /[\p{L}\d)"'’`][.:!?]$/
 nonisolated(unsafe) private let codeSign = /[;{}=]|\w\(/
 
-func readsLikeProse(_ lines: [String]) -> Bool {
+func readsLikeProse(_ lines: [String], startsWithKeyword: Bool) -> Bool {
     guard let first = lines.first?.drop(while: \.isWhitespace), let start = first.first,
         let word = first.split(separator: " ").first, let last = lines.last
     else { return false }
     if !start.isASCII || first.wholeMatch(of: listItem) != nil { return true }
     if last.contains(sentenceEnd) { return true }
-    if word.count > 1 && word == word.uppercased() || lines.contains(where: { $0.contains(codeSign) }) { return false }
+    if startsWithKeyword || lines.contains(where: { $0.contains(codeSign) }) { return false }
     return start.isUppercase && word.allSatisfy { $0.isLetter || "'’,".contains($0) }
 }
 
-private func lines(_ rows: [CellRow]) -> [Line] {
+private func lines(_ rows: [CellRow], from first: Int) -> [Line] {
     var lines: [Line] = []
-    for (index, row) in rows.enumerated() {
-        if row.isWrapped, !lines.isEmpty {
+    for (index, row) in zip(first..., rows) {
+        if row.isWrapped, let last = lines.indices.last {
             // Left empty because a wide character didn't fit.
-            if row.cells.first?.width == 2, lines[lines.count - 1].cells.last?.isBlank == true {
-                lines[lines.count - 1].cells.removeLast()
+            if row.cells.first?.width == 2, lines[last].cells.last?.isEmpty == true {
+                lines[last].cells.removeLast()
             }
-            lines[lines.count - 1].cells += row.cells
-            lines[lines.count - 1].rows = lines[lines.count - 1].rows.lowerBound..<index + 1
+            lines[last].cells += row.cells
+            lines[last].rows = lines[last].rows.lowerBound..<index + 1
         } else {
             lines.append(Line(rows: index..<index + 1, cells: row.cells))
         }
@@ -189,7 +194,7 @@ private func wrapping(_ line: Line, _ next: Line, longest: Int) -> String? {
     guard !line.isBlank, !next.isBlank, next.indent == replyIndent else { return nil }
     // The screen may have been another size when it was written: narrower, if no
     // line is any longer, or wider, if the terminal itself has wrapped this one.
-    let columns = line.rows.count == 1 ? min(line.cells.count, max(longest, fewestColumns)) : line.end
+    let columns = line.rows.count == 1 ? min(line.cells.count, max(longest, shortestWrapped)) : line.end
     let word = next.cells[replyIndent...].firstIndex(where: \.isBlank) ?? next.end
     guard line.end + 1 + word - replyIndent > columns else { return nil }
     let lastWord = line.end - (line.cells[..<line.end].lastIndex(where: \.isBlank).map { $0 + 1 } ?? 0)
