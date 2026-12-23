@@ -6,20 +6,27 @@ enum AppCommand: Equatable {
     case esc, newline, selectTile(Int), copy, paste
 }
 
-/// The key presses the app acts on itself. Everything else, Ctrl+C included, is
-/// left to the terminal.
-///
+struct Shortcut {
+    let title: String
+    let key: String
+    let modifiers: EventModifiers
+    let command: AppCommand
+
+    /// Everything else, Ctrl+C included, is left to the terminal.
+    static let all = [
+        Shortcut(title: "Escape", key: ".", modifiers: .command, command: .esc),
+        Shortcut(title: "New Line", key: "\r", modifiers: .shift, command: .newline),
+        Shortcut(title: "Copy", key: "c", modifiers: .command, command: .copy),
+        Shortcut(title: "Paste", key: "v", modifiers: .command, command: .paste),
+    ]
+}
+
 /// - Parameter digit: The physical key in the digit row, so that Option+1 is the
 ///   same key on layouts where the row types something else.
 func appCommand(digit: Int?, characters: String, modifiers: EventModifiers) -> AppCommand? {
-    switch (modifiers.intersection([.shift, .control, .option, .command]), characters) {
-    case (.shift, "\r"): .newline
-    case (.command, "."): .esc
-    case (.command, "c"): .copy
-    case (.command, "v"): .paste
-    case (.option, _): digit.map(AppCommand.selectTile)
-    default: nil
-    }
+    let modifiers = modifiers.intersection([.shift, .control, .option, .command])
+    if modifiers == .option { return digit.map(AppCommand.selectTile) }
+    return Shortcut.all.first { $0.key == characters && $0.modifiers == modifiers }?.command
 }
 
 /// Sends the key row, hardware shortcuts and pastes to the active session.
@@ -36,7 +43,11 @@ func appCommand(digit: Int?, characters: String, modifiers: EventModifiers) -> A
 
     var session: TerminalSession?
     var pendingPaste: PendingPaste?
+    /// A link whose text may say one thing and lead to another.
+    var pendingLink: URL?
     @ObservationIgnored var onSelectTile: ((Int) -> Void)?
+    /// A terminal took the keyboard.
+    @ObservationIgnored var onActivate: ((PaneRef) -> Void)?
 
     func perform(_ command: AppCommand) {
         switch command {
@@ -66,6 +77,13 @@ func appCommand(digit: Int?, characters: String, modifiers: EventModifiers) -> A
         }
     }
 
+    /// - Parameter isHidden: The program chose the address, which needn't be the
+    ///   text on screen.
+    func follow(_ link: String, isHidden: Bool) {
+        guard let url = URL(string: link), ["http", "https"].contains(url.scheme?.lowercased()) else { return }
+        if isHidden { pendingLink = url } else { openInBrowser(url) }
+    }
+
     func confirmPaste() {
         guard let paste = pendingPaste else { return }
         pendingPaste = nil
@@ -74,13 +92,23 @@ func appCommand(digit: Int?, characters: String, modifiers: EventModifiers) -> A
 }
 
 extension View {
-    func pasteConfirmation(_ router: InputRouter) -> some View {
+    func confirmations(_ router: InputRouter) -> some View {
         alert(
             router.pendingPaste?.question ?? "",
             isPresented: Binding { router.pendingPaste != nil } set: { if !$0 { router.pendingPaste = nil } }
         ) {
             Button("Paste") { router.confirmPaste() }
             Button("Cancel", role: .cancel) {}
+        }
+        .alert(
+            "Open this link?",
+            isPresented: Binding { router.pendingLink != nil } set: { if !$0 { router.pendingLink = nil } },
+            presenting: router.pendingLink
+        ) { url in
+            Button("Open") { openInBrowser(url) }
+            Button("Cancel", role: .cancel) {}
+        } message: { url in
+            Text(url.absoluteString)
         }
     }
 }

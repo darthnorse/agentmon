@@ -3,9 +3,33 @@ import SwiftUI
 
 #if os(macOS)
     import AppKit
+#else
+    import UIKit
+#endif
+
+/// Pointers need less room than fingers.
+#if os(macOS)
+    let controlLength: CGFloat = 34
+    let listRowHeight: CGFloat = 32
+    /// Room for the window's own buttons.
+    let titleBarHeight: CGFloat = 52
+    let trafficLightsWidth: CGFloat = 72
+#else
+    let controlLength: CGFloat = 44
+    let listRowHeight: CGFloat = 44
+    let titleBarHeight: CGFloat = 0
+    let trafficLightsWidth: CGFloat = 0
 #endif
 
 extension View {
+    func underTitleBar() -> some View {
+        #if os(macOS)
+            ignoresSafeArea(.container, edges: .top)
+        #else
+            self
+        #endif
+    }
+
     /// For addresses and user names, which autocorrect would spoil.
     func plainText() -> some View {
         #if os(macOS)
@@ -25,6 +49,8 @@ private struct Lifecycle: ViewModifier {
     #if os(macOS)
         func body(content: Content) -> some View {
             content
+                // Launched in the background, it never resigns.
+                .onAppear { app.isInFront(NSApplication.shared.isActive) }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                     app.isInFront(true)
                 }
@@ -44,5 +70,13 @@ private struct Lifecycle: ViewModifier {
                 }
             }
         }
+    #endif
+}
+
+@MainActor func openInBrowser(_ url: URL) {
+    #if os(macOS)
+        NSWorkspace.shared.open(url)
+    #else
+        UIApplication.shared.open(url)
     #endif
 }

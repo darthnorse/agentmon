@@ -2,17 +2,19 @@ import AgentMonCore
 import SwiftUI
 
 public struct RootView: View {
-    @State private var app = AppModel()
+    @State private var app: AppModel
     @State private var router = InputRouter()
 
-    public init() {}
+    public init() { self.init(app: AppModel()) }
+
+    init(app: AppModel) { _app = State(initialValue: app) }
 
     public var body: some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Palette.background)
             .environment(router)
-            .pasteConfirmation(router)
+            .confirmations(router)
             .modifier(HardwareKeys(router: router))
             .followsLifecycle(of: app)
             .preferredColorScheme(.dark)
@@ -31,10 +33,24 @@ public struct RootView: View {
         case .mustChangePassword: ChangePasswordView(app: app)
         case .ready:
             if let workspace = app.workspace, let fleet = app.fleet {
-                if workspace.presentation == .narrowSession, let session = activeSession {
-                    SessionScreen(app: app, workspace: workspace, session: session).id(session.ref)
-                } else {
-                    SessionListView(app: app, fleet: fleet, workspace: workspace)
+                GeometryReader { space in
+                    Group {
+                        if isWide(space.size) {
+                            WideLayout(app: app, fleet: fleet, workspace: workspace, size: space.size)
+                        } else if workspace.presentation == .narrowSession, let active = workspace.active {
+                            SessionScreen(app: app, workspace: workspace, ref: active).id(active)
+                        } else {
+                            SessionListView(app: app, fleet: fleet, workspace: workspace)
+                        }
+                    }
+                    .onChange(of: isWide(space.size), initial: true) { _, isWide in
+                        workspace.fit(isWide: isWide)
+                    }
+                }
+                .ignoresSafeArea(.keyboard)
+                .onAppear {
+                    router.onActivate = { workspace.activate($0) }
+                    router.onSelectTile = { workspace.selectTile($0) }
                 }
             }
         }

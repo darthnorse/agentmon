@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.."
 out=$PWD/.build/ui-test
 rm -rf "$out" && mkdir -p "$out/keys"
 sessions=()
-for i in $(seq $#); do sessions+=("device$i"); done
+for i in $(seq $#); do sessions+=("device$i" "side$i"{a,b,c,d,e}); done
 
 export AGENTMON_PASSWORD=dev-password AGENTMON_KEYS=$out/keys AGENTMON_SESSIONS="${sessions[*]}"
 # shellcheck disable=SC2016 # expanded by the shell in the pane
@@ -28,10 +28,24 @@ until grep -q '^ready' "$out/hub.log"; do
   sleep 0.2
 done
 
+# Booted ones start their tests sooner, and a fresh install forgets the panes
+# of the last run's hub.
+bundle=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' \
+  .build/xcode-ui/Build/Products/Debug-iphonesimulator/AgentMon.app/Info.plist)
+booting=()
+for device in "$@"; do
+  (xcrun simctl boot "$device" 2>/dev/null || true
+    timeout 120 xcrun simctl bootstatus "$device" > /dev/null
+    xcrun simctl uninstall "$device" "$bundle") & booting+=($!)
+done
+wait "${booting[@]}"
+
+address=$(sed -n 's/^ready: \([^ ]*\).*/\1/p' "$out/hub.log")
+
 i=0
 for device in "$@"; do
   i=$((i + 1))
-  TEST_RUNNER_AGENTMON_PASSWORD=$AGENTMON_PASSWORD TEST_RUNNER_AGENTMON_KEYS=$AGENTMON_KEYS \
+  TEST_RUNNER_AGENTMON_HUB=$address TEST_RUNNER_AGENTMON_PASSWORD=$AGENTMON_PASSWORD TEST_RUNNER_AGENTMON_KEYS=$AGENTMON_KEYS \
     TEST_RUNNER_AGENTMON_SESSION=device$i \
     timeout 500 xcodebuild test-without-building "${project[@]}" \
     -destination "platform=iOS Simulator,name=$device,OS=latest" \

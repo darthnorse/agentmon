@@ -12,6 +12,29 @@ import SwiftUI
     typealias PlatformFont = UIFont
 #endif
 
+struct TerminalContainerView {
+    let session: TerminalSession
+    /// Not read: a new size has to lay the container out again.
+    let shownSize: GridSize?
+    let isActive: Bool
+    let fontSize: CGFloat
+    let theme: TerminalTheme
+    let router: InputRouter
+
+    @MainActor func update(_ container: TerminalContainer) {
+        let host = TerminalHost.host(for: session)
+        host.fontSize = fontSize
+        host.apply(theme)
+        host.router = router
+        container.show(host, session)
+
+        let becameActive = isActive && !container.isActive
+        container.isActive = isActive
+        // The view has no window until this update is over.
+        if becameActive, TerminalHost.followsActive { DispatchQueue.main.async { host.focus() } }
+    }
+}
+
 /// The terminal view behind one session, kept for as long as the session is open.
 /// Containers borrow it, so changing layout keeps its contents and scrollback.
 @MainActor final class TerminalHost: TerminalSurface {
@@ -48,8 +71,30 @@ import SwiftUI
         #if os(iOS)
             view.accessibilityIdentifier = "terminal"
         #endif
+        view.onFocus = { [weak self] in
+            if let self, let session = self.session { router?.onActivate?(session.ref) }
+        }
+        delegate.onLink = { [weak self] in self?.router?.follow($0.link, isHidden: $0.isExplicit) }
+        view.installColors(TerminalTheme.ansi.map {
+            SwiftTerm.Color(red8: UInt16($0 >> 16), green8: UInt16($0 >> 8 & 0xff), blue8: UInt16($0 & 0xff))
+        })
         apply(.dark)
         setGrid(grid)
+    }
+
+    /// Whether the keyboard moves along to the session made active. On iPhone and
+    /// iPad only when it was already typing into a terminal.
+    static var followsActive: Bool {
+        #if os(macOS)
+            true
+        #else
+            SessionTerminalView.typing != nil
+        #endif
+    }
+
+    static func lineHeight(_ fontSize: CGFloat) -> CGFloat {
+        let font = font(fontSize) as CTFont
+        return (CTFontGetAscent(font) + CTFontGetDescent(font) + CTFontGetLeading(font)).rounded(.up)
     }
 
     var fontSize = defaultFontSize {
@@ -112,6 +157,7 @@ import SwiftUI
 
 final class SessionTerminalView: TerminalView {
     private weak var router: InputRouter?
+    var onFocus: (() -> Void)?
 
     /// Mouse reports and answers to the program's questions both come through
     /// here; typed input does not. tmux already answers the questions, and with
@@ -139,6 +185,21 @@ final class SessionTerminalView: TerminalView {
 
         override func paste(_ sender: Any?) { router?.pasteClipboard() }
 
+        static private(set) weak var typing: SessionTerminalView?
+
+        override func becomeFirstResponder() -> Bool {
+            guard super.becomeFirstResponder() else { return false }
+            Self.typing = self
+            onFocus?()
+            return true
+        }
+
+        override func resignFirstResponder() -> Bool {
+            guard super.resignFirstResponder() else { return false }
+            if Self.typing === self { Self.typing = nil }
+            return true
+        }
+
         @objc var inlinePredictionType: UITextInlinePredictionType { .no }
 
         override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
@@ -151,13 +212,18 @@ final class SessionTerminalView: TerminalView {
 
         /// Listed for the overlay that appears while ⌘ is held.
         override var keyCommands: [UIKeyCommand]? {
-            [
-                UIKeyCommand(title: "Escape", action: #selector(sendEscape), input: ".", modifierFlags: .command),
-                UIKeyCommand(title: "Paste", action: #selector(paste(_:)), input: "v", modifierFlags: .command),
-            ] + (super.keyCommands ?? [])
+            Shortcut.all.map {
+                let command = UIKeyCommand(
+                    title: $0.title, action: #selector(performShortcut), input: $0.key,
+                    modifierFlags: $0.modifiers == .shift ? .shift : .command)
+                command.wantsPriorityOverSystemBehavior = true
+                return command
+            } + (super.keyCommands ?? [])
         }
 
-        @objc private func sendEscape() { router?.perform(.esc) }
+        @objc private func performShortcut(_ sender: UIKeyCommand) {
+            Shortcut.all.first { $0.key == sender.input }.map { router?.perform($0.command) }
+        }
     #endif
 }
 
@@ -169,19 +235,14 @@ extension RGB {
 
 @MainActor private final class Delegate: TerminalViewDelegate {
     private weak var session: TerminalSession?
+    var onLink: ((TerminalLinkRequest) -> Void)?
 
     init(_ session: TerminalSession) { self.session = session }
 
     func send(source: TerminalView, data: ArraySlice<UInt8>) { session?.write(Array(data)) }
 
-    /// The address comes from the program, so only web links open.
     func requestOpenLink(source: TerminalView, request: TerminalLinkRequest) {
-        guard let url = URL(string: request.link), ["http", "https"].contains(url.scheme?.lowercased()) else { return }
-        #if os(macOS)
-            NSWorkspace.shared.open(url)
-        #else
-            UIApplication.shared.open(url)
-        #endif
+        onLink?(request)
     }
 
     func bell(source: TerminalView) {}

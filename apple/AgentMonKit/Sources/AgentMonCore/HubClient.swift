@@ -68,8 +68,15 @@ public actor HubClient {
     }
 
     public func logout() async throws {
-        defer { setToken(nil) }
-        try await post(["auth", "logout"])
+        // Before the request, or quitting while it hangs would leave the sign-in
+        // behind. Nor may it touch the store afterwards: by then there may be a
+        // newer sign-in.
+        tokens.save(nil)
+        defer {
+            token = nil
+            csrfToken = nil
+        }
+        try await post(["auth", "logout"], keepsToken: true)
     }
 
     public func changePassword(current: String, new: String) async throws {
@@ -143,11 +150,6 @@ public actor HubClient {
         return request
     }
 
-    /// Called when a stream or terminal is refused as signed out.
-    public func forgetToken() {
-        setToken(nil)
-    }
-
     private func get<Value: Decodable>(_ path: [String]) async throws -> Value {
         let (data, response) = try await send(try request(path: path), body: nil)
         return try decode(data, response)
@@ -185,15 +187,7 @@ public actor HubClient {
         } catch let error as URLError {
             throw Self.failure(error)
         }
-        do {
-            try Self.check(response, data)
-        } catch HubError.unauthorized {
-            if keepsToken {
-                throw HubError.rejected(status: 401, message: Self.message(response, data))
-            }
-            setToken(nil)
-            throw HubError.unauthorized
-        }
+        try accept(response, data, keepsToken: keepsToken)
         return (data, response)
     }
 
@@ -219,12 +213,16 @@ public actor HubClient {
         error.code == .cancelled ? CancellationError() : HubError.unreachable
     }
 
-    static func check(_ response: HTTPURLResponse, _ data: Data) throws {
+    /// Throws unless the hub agreed. A refused sign-in is forgotten, except with
+    /// `keepsToken`, where a 401 is about the password in the request.
+    func accept(_ response: HTTPURLResponse, _ data: Data = Data(), keepsToken: Bool = false) throws {
         switch response.statusCode {
         case 200..<300: return
-        case 401: throw HubError.unauthorized
+        case 401 where !keepsToken:
+            setToken(nil)
+            throw HubError.unauthorized
         case 429: throw HubError.tooManyAttempts
-        case let status: throw HubError.rejected(status: status, message: message(response, data))
+        case let status: throw HubError.rejected(status: status, message: Self.message(response, data))
         }
     }
 

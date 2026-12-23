@@ -4,9 +4,9 @@ import SwiftUI
 #if os(macOS)
     /// The Mac types straight into the terminal.
     struct MessageBox: View {
-        let session: TerminalSession
+        let workspace: Workspace
+        let ref: PaneRef
         let name: String
-        @Binding var draft: Draft
 
         var body: some View { EmptyView() }
     }
@@ -14,15 +14,21 @@ import SwiftUI
     import UIKit
 
     struct MessageBox: View {
-        let session: TerminalSession
+        let workspace: Workspace
+        let ref: PaneRef
         let name: String
-        @Binding var draft: Draft
         @Environment(InputRouter.self) private var router
+
+        private var session: TerminalSession { workspace.session(for: ref) }
+        private var draft: Draft { workspace.drafts[ref] ?? Draft() }
+        private var text: Binding<String> {
+            Binding { draft.text } set: { workspace.drafts[ref, default: Draft()].text = $0 }
+        }
 
         var body: some View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .bottom, spacing: 2) {
-                    MessageField(text: $draft.text, placeholder: "Message \(name)", router: router, onSend: send)
+                    MessageField(text: text, placeholder: "Message \(name)", router: router, onSend: send)
                         .padding(.leading, 12)
                     button("keyboard", "Type straight into the terminal") {
                         TerminalHost.host(for: session).focus()
@@ -38,8 +44,7 @@ import SwiftUI
                 }
             }
             .padding(4)
-            .background(Palette.raised, in: .rect(cornerRadius: 26))
-            .overlay { RoundedRectangle(cornerRadius: 26).strokeBorder(Palette.ring) }
+            .raised(in: .rect(cornerRadius: 26))
             .frame(maxWidth: 860)
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
@@ -51,7 +56,7 @@ import SwiftUI
         private func send() {
             guard canSend else { return }
             session.sendText(draft.text, submit: true)
-            draft = Draft()
+            workspace.drafts[ref] = nil
         }
 
         private var sendButton: some View {
@@ -96,7 +101,7 @@ import SwiftUI
             view.delegate = context.coordinator
             view.font = .preferredFont(forTextStyle: .body)
             view.adjustsFontForContentSizeCategory = true
-            view.textColor = RGB(0xf5f5f7).platform
+            view.textColor = UIColor(Palette.text)
             view.backgroundColor = .clear
             view.keyboardAppearance = .dark
             view.textContainerInset = UIEdgeInsets(top: 11, left: 0, bottom: 11, right: 0)
@@ -141,7 +146,7 @@ import SwiftUI
             super.init(frame: .zero, textContainer: nil)
             placeholder.font = .preferredFont(forTextStyle: .body)
             placeholder.adjustsFontForContentSizeCategory = true
-            placeholder.textColor = RGB(0xa9a9b2).platform
+            placeholder.textColor = UIColor(Palette.secondaryText)
             placeholder.isAccessibilityElement = false
             addSubview(placeholder)
         }

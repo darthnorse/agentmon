@@ -14,7 +14,8 @@ import Observation
 
     private var live: [SessionKey: Entry] = [:]
     private var seen: Set<SessionKey> = []
-    private var focused: SessionKey?
+    /// The session being looked at, which never shows as done.
+    public private(set) var focused: SessionKey?
     @ObservationIgnored private let now: () -> Date
 
     public init(now: @escaping () -> Date = Date.init) {
@@ -39,12 +40,17 @@ import Observation
         }
     }
 
-    public func state(of key: SessionKey, fallback: SessionState?) -> SessionState {
-        presented(live[key]?.state ?? fallback ?? .unknown, seen: seen.contains(key), focused: focused == key)
+    /// - Parameter listed: The state in the last listing. It counts while the
+    ///   event stream, which is quicker, is down.
+    public func state(of key: SessionKey, listed: SessionState?) -> SessionState {
+        let listed = listed == .unknown ? nil : listed
+        let streamed = live[key]?.state
+        let state = (isConnected ? streamed ?? listed : listed ?? streamed) ?? .unknown
+        return presented(state, seen: seen.contains(key), focused: focused == key)
     }
 
     /// When the session was first seen here in its current state.
-    public func since(_ key: SessionKey) -> Date? { live[key]?.since }
+    public func since(_ key: SessionKey) -> Date? { isConnected ? live[key]?.since : nil }
 
     public func focus(_ key: SessionKey?) { focused = key }
     public func markSeen(_ key: SessionKey) { seen.insert(key) }

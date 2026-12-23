@@ -23,13 +23,16 @@ struct LoginView: View {
                 .accessibilityIdentifier("password")
         } action: {
             Button("Sign in", action: signIn)
-                .disabled(address.isEmpty || username.isEmpty || password.isEmpty)
+                .disabled(!isComplete)
         }
         .onSubmit(signIn)
         .onAppear { address = app.settings.hubAddress }
     }
 
+    private var isComplete: Bool { !address.isEmpty && !username.isEmpty && !password.isEmpty }
+
     private func signIn() {
+        guard isComplete else { return }
         form.run { try await app.signIn(address: address, username: username, password: password) }
     }
 }
@@ -49,6 +52,9 @@ struct ChangePasswordView: View {
                 form.run { try await app.changePassword(current: current, new: new) }
             }
             .disabled(current.isEmpty || new.isEmpty)
+            Button("Sign out") { Task { await app.signOut() } }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity)
         }
     }
 }
@@ -64,10 +70,6 @@ struct ChangePasswordView: View {
         Task {
             do {
                 try await work()
-            } catch HubAddress.Problem.invalid {
-                error = "That is not a hub address."
-            } catch HubAddress.Problem.insecure {
-                error = "The hub address must start with https."
             } catch {
                 self.error = error.localizedDescription
             }
@@ -92,8 +94,7 @@ private struct FormPage<Fields: View, Action: View>: View {
                     .textFieldStyle(.plain)
                     .padding(.horizontal, 14)
                     .frame(minHeight: 48)
-                    .background(Palette.raised, in: .rect(cornerRadius: 14))
-                    .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Palette.ring) }
+                    .raised(in: .rect(cornerRadius: 14))
                 if let error = form.error {
                     Text(error).font(.callout).accessibilityIdentifier("error")
                 }

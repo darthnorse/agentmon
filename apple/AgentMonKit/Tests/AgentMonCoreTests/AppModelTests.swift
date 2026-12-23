@@ -1,6 +1,7 @@
 @testable import AgentMonCore
 import Foundation
 import Testing
+import TestSupport
 
 private let me = #"{"principalId":"p","username":"dev","displayName":"Dev","csrfToken":"c"}"#
 private let mustChange = #"{"principalId":"p","username":"dev","displayName":"Dev","csrfToken":"c","mustChangePassword":true}"#
@@ -156,11 +157,57 @@ private let expired = StubURLProtocol.Reply.json(#"{"error":"unauthorized"}"#, s
         try await it.openFirst()
         try await eventually { it.seenPosts == 1 }
         it.app.receive(.change(StateEventFrame(server: "s1", target: "default", session: "api", state: .done)))
-        #expect(it.app.states.state(of: key, fallback: nil) == .idle)
+        #expect(it.app.states.state(of: key, listed: nil) == .idle)
         try await eventually { it.seenPosts == 2 }
         it.app.workspace?.close(testRef)
         it.app.receive(.change(StateEventFrame(server: "s1", target: "default", session: "api", state: .done)))
-        #expect(it.app.states.state(of: key, fallback: nil) == .done)
+        #expect(it.app.states.state(of: key, listed: nil) == .done)
+    }
+
+    private let api = SessionKey(serverID: "s1", target: "default", session: "api")
+    private func frame(_ state: SessionState) -> StateEventFrame {
+        StateEventFrame(server: "s1", target: "default", session: "api", state: state)
+    }
+
+    @Test func whatWasWatchedToTheEndStaysSeen() async throws {
+        let it = Fixture()
+        try await it.openFirst()
+        try await eventually { it.seenPosts == 1 }
+        it.app.receive(.change(frame(.working)))
+        it.app.receive(.change(frame(.done)))
+        it.app.workspace?.presentation = .narrowHome
+        #expect(it.app.states.state(of: api, listed: nil) == .idle)
+    }
+
+    @Test func finishingWhileTheStreamWasDownIsSeenToo() async throws {
+        let it = Fixture()
+        try await it.openFirst()
+        try await eventually { it.seenPosts == 1 }
+        it.app.receive(.snapshot([frame(.done)]))
+        try await eventually { it.seenPosts == 2 }
+        it.app.workspace?.presentation = .narrowHome
+        #expect(it.app.states.state(of: api, listed: nil) == .idle)
+    }
+
+    @Test func aMacThatIsNotInFrontStartsItsStreamInTheBackground() async throws {
+        let it = Fixture()
+        it.app.isInFront(false)
+        await it.app.launch()
+        try await eventually { it.hub.received.contains { $0.url.contains("/events") } }
+        #expect(it.hub.received.first { $0.url.contains("/events") }?.url.hasSuffix("?background=1") == true)
+    }
+
+    @Test func aPhoneThatLeftDuringLaunchStaysQuiet() async throws {
+        let it = Fixture()
+        it.app.settings.openPanes = [testRef]
+        it.app.enteredBackground()
+        await it.app.launch()
+        #expect(it.app.phase == .ready)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!it.hub.received.contains { $0.url.hasSuffix("/servers") || $0.url.contains("/events") })
+        #expect(it.connections.allSatisfy { $0.log.last != "open" })
+        it.app.enteredForeground()
+        try await eventually { it.hub.received.contains { $0.url.hasSuffix("/servers") } }
     }
 
     @Test func theFocusFollowsARename() async throws {
@@ -172,7 +219,7 @@ private let expired = StubURLProtocol.Reply.json(#"{"error":"unauthorized"}"#, s
             """#))
         await it.app.fleet?.refresh()
         it.app.receive(.change(StateEventFrame(server: "s1", target: "default", session: "web", state: .done)))
-        #expect(it.app.states.state(of: SessionKey(serverID: "s1", target: "default", session: "web"), fallback: nil) == .idle)
+        #expect(it.app.states.state(of: SessionKey(serverID: "s1", target: "default", session: "web"), listed: nil) == .idle)
     }
 }
 

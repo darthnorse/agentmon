@@ -31,3 +31,12 @@ public struct HubAddress: Hashable, Sendable {
         self.url = url
     }
 }
+
+extension HubAddress.Problem: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .invalid: "That is not a hub address."
+        case .insecure: "The hub address must start with https."
+        }
+    }
+}

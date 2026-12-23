@@ -1,6 +1,7 @@
 @testable import AgentMonCore
 import Foundation
 import Testing
+import TestSupport
 
 private func ref(_ number: Int, server: String = "s1") -> PaneRef {
     PaneRef(serverID: server, target: "default", paneID: "%\(number)")
@@ -114,7 +115,7 @@ private func listing(_ panes: [(Int, String)], server: String = "s1") -> StubURL
         #expect(it.workspace.open == [ref(1)])
         #expect(it.fleet.row(for: ref(1))?.session.name == "renamed")
         it.states.apply(.change(StateEventFrame(server: "s1", target: "default", session: "renamed", state: .done)))
-        #expect(it.states.state(of: SessionKey(serverID: "s1", target: "default", session: "renamed"), fallback: nil) == .idle)
+        #expect(it.states.state(of: SessionKey(serverID: "s1", target: "default", session: "renamed"), listed: nil) == .idle)
     }
 
     @Test func leavingTheGridAndComingBackRestoresIt() throws {
@@ -175,10 +176,36 @@ private func listing(_ panes: [(Int, String)], server: String = "s1") -> StubURL
         #expect(it.connections[ref(2)]?.log == ["open"])
     }
 
+    @Test func theLayoutFollowsTheSpace() throws {
+        let it = try Fixture(.narrowHome)
+        it.workspace.fit(isWide: false)
+        #expect(it.workspace.presentation == .narrowHome)
+        it.workspace.fit(isWide: true)
+        #expect(it.workspace.presentation == .wide)
+        it.workspace.fit(isWide: false)
+        #expect(it.workspace.presentation == .narrowHome)
+        it.open(1)
+        it.workspace.fit(isWide: true)
+        it.workspace.fit(isWide: false)
+        #expect(it.workspace.presentation == .narrowSession)
+    }
+
+    @Test func tilesArePickedByNumber() throws {
+        let it = try Fixture()
+        it.open(1, 2, 3)
+        #expect(it.workspace.gridPosition == ref(3))
+        it.workspace.selectTile(1)
+        #expect(it.workspace.active == ref(1))
+        #expect(it.workspace.gridPosition == ref(1))
+        it.workspace.selectTile(9)
+        #expect(it.workspace.active == ref(1))
+    }
+
     @Test func theLongestBlockedIsTheEarliest() async throws {
         let it = try Fixture()
         await it.fleet.refresh()
         #expect(it.workspace.longestBlocked == nil)
+        it.states.isConnected = true
         it.status(2, .blocked, at: 20)
         it.status(4, .blocked, at: 10)
         it.status(5, .working, at: 5)
@@ -194,7 +221,7 @@ private func listing(_ panes: [(Int, String)], server: String = "s1") -> StubURL
         #expect(it.seen == ["session1"])
         it.workspace.isInFront = false
         it.status(1, .done)
-        #expect(it.states.state(of: SessionKey(serverID: "s1", target: "default", session: "session1"), fallback: nil) == .done)
+        #expect(it.states.state(of: SessionKey(serverID: "s1", target: "default", session: "session1"), listed: nil) == .done)
         it.workspace.isInFront = true
         #expect(it.seen == ["session1", "session1"])
     }

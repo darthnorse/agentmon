@@ -37,9 +37,6 @@ public enum Arrangement: Sendable {
         didSet { if isInFront != oldValue { updateFocus() } }
     }
 
-    /// The session being looked at, by the name its status goes by.
-    @ObservationIgnored public private(set) var focus: SessionKey?
-
     /// Most recent first.
     @ObservationIgnored private var recent: [PaneRef]
     @ObservationIgnored private var activeInGrid: PaneRef?
@@ -82,7 +79,7 @@ public enum Arrangement: Sendable {
     /// The blocked session that has waited longest.
     public var longestBlocked: SessionRow? {
         fleet.rows
-            .filter { states.state(of: $0.key, fallback: $0.session.state) == .blocked }
+            .filter { states.state(of: $0.key, listed: $0.session.state) == .blocked }
             .min { states.since($0.key) ?? .distantFuture < states.since($1.key) ?? .distantFuture }
     }
 
@@ -94,6 +91,7 @@ public enum Arrangement: Sendable {
             settings.openPanes = open
         }
         activate(ref)
+        gridPosition = ref
     }
 
     public func activate(_ ref: PaneRef) {
@@ -125,7 +123,23 @@ public enum Arrangement: Sendable {
         settings.openPanes = open
     }
 
+    /// The tile or tab at this place, counted from one.
+    public func selectTile(_ number: Int) {
+        guard open.indices.contains(number - 1) else { return }
+        openSession(open[number - 1])
+    }
+
     // MARK: Layout
+
+    /// Switches layout in place when the space changes, as when a Duo folds. A
+    /// session being used stays on screen.
+    public func fit(isWide: Bool) {
+        if isWide {
+            presentation = .wide
+        } else if presentation == .wide {
+            presentation = active == nil ? .narrowHome : .narrowSession
+        }
+    }
 
     public func show(_ ref: PaneRef, as arrangement: Arrangement) {
         if self.arrangement == .grid { activeInGrid = active }
@@ -160,8 +174,7 @@ public enum Arrangement: Sendable {
     private func updateFocus() {
         let isLooking = isInFront && presentation != .narrowHome
         let key = isLooking ? active.flatMap { fleet.row(for: $0)?.key } : nil
-        guard key != focus else { return }
-        focus = key
+        guard key != states.focused else { return }
         states.focus(key)
         if let key {
             states.markSeen(key)

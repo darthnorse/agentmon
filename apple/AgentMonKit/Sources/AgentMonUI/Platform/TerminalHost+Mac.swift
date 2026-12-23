@@ -5,22 +5,9 @@
 
     let deviceName = "Mac"
 
-    struct TerminalContainerView: NSViewRepresentable {
-        let session: TerminalSession
-        let shownSize: GridSize?
-        let fontSize: CGFloat
-        let theme: TerminalTheme
-        let router: InputRouter
-
+    extension TerminalContainerView: NSViewRepresentable {
         func makeNSView(context: Context) -> TerminalContainer { TerminalContainer() }
-
-        func updateNSView(_ container: TerminalContainer, context: Context) {
-            let host = TerminalHost.host(for: session)
-            host.fontSize = fontSize
-            host.apply(theme)
-            host.router = router
-            container.show(host, session)
-        }
+        func updateNSView(_ container: TerminalContainer, context: Context) { update(container) }
     }
 
     /// Shows a terminal at its own size when that fits, and scaled down to the
@@ -29,6 +16,7 @@
         private let scaled = NSView()
         private var host: TerminalHost?
         private var session: TerminalSession?
+        var isActive = false
 
         override init(frame: NSRect) {
             super.init(frame: frame)
@@ -39,9 +27,17 @@
         @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
         func show(_ host: TerminalHost, _ session: TerminalSession) {
-            if host !== self.host || host.view.window == nil { scaled.addSubview(host.view) }
+            if host !== self.host { scaled.addSubview(host.view) }
             self.host = host
             self.session = session
+            needsLayout = true
+        }
+
+        /// Not in `show`, which still runs once for a container being replaced.
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil, let host, host.view.superview !== scaled else { return }
+            scaled.addSubview(host.view)
             needsLayout = true
         }
 

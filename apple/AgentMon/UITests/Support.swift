@@ -3,11 +3,17 @@ import XCTest
 /// Runs against `apple/scripts/ui-test.sh`, which gives each device a session of
 /// its own whose program writes down every byte it receives.
 @MainActor enum Hub {
-    static let address = "http://localhost:18378"
+    static let address = environment("AGENTMON_HUB")
     static let password = environment("AGENTMON_PASSWORD")
     static let session = environment("AGENTMON_SESSION")
+    /// Five more that only this device opens.
+    static let others = ["a", "b", "c", "d", "e"].map {
+        session.replacingOccurrences(of: "device", with: "side") + $0
+    }
 
-    static var received: [UInt8] {
+    static var received: [UInt8] { received(by: session) }
+
+    static func received(by session: String) -> [UInt8] {
         Array(FileManager.default.contents(atPath: environment("AGENTMON_KEYS") + "/" + session) ?? Data())
     }
 
@@ -19,32 +25,34 @@ import XCTest
 @MainActor extension XCUIApplication {
     var terminal: XCUIElement { descendants(matching: .any)["terminal"].firstMatch }
     var message: XCUIElement { textViews["message"] }
-    var sessionsTitle: XCUIElement { staticTexts["Sessions"] }
+    /// On screen in every layout once signed in.
+    var moreButton: XCUIElement { buttons["More"].firstMatch }
     var escapeKey: XCUIElement { buttons["Escape"].firstMatch }
 
     /// XCTest waits for animations to end before every step, and a blinking
-    /// cursor never does.
+    /// cursor never does. Naming the hub keeps the tests off any other one this
+    /// simulator is signed in to.
     func start() {
-        launchArguments = ["-steadyCursor", "YES"]
+        launchArguments = ["-steadyCursor", "YES", "-hubAddress", Hub.address]
         launch()
     }
 
     func launchSignedOut() {
         start()
-        if sessionsTitle.waitForExistence(timeout: 5) { signOut() }
+        if moreButton.waitForExistence(timeout: 5) { signOut() }
         XCTAssertTrue(textFields["address"].waitForExistence(timeout: 10))
     }
 
     func launchSignedIn() {
         start()
-        if !sessionsTitle.waitForExistence(timeout: 5) {
+        if !moreButton.waitForExistence(timeout: 5) {
             signIn(password: Hub.password)
-            XCTAssertTrue(sessionsTitle.waitForExistence(timeout: 10))
+            XCTAssertTrue(moreButton.waitForExistence(timeout: 10))
             // Clears the system's offer to save the password.
             terminate()
             start()
         }
-        XCTAssertTrue(sessionsTitle.waitForExistence(timeout: 10))
+        XCTAssertTrue(moreButton.waitForExistence(timeout: 10))
     }
 
     func signIn(password: String) {
@@ -55,16 +63,21 @@ import XCTest
     }
 
     func signOut() {
-        buttons["More"].tap()
+        moreButton.tap()
         buttons["Sign out"].tap()
     }
 
-    func openSession() {
-        let row = buttons.containing(NSPredicate(format: "label CONTAINS %@", Hub.session)).firstMatch
+    func openSession(_ name: String = Hub.session) {
+        let row = buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name + ",")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         XCTAssertTrue(waitUntil { row.isHittable })
         row.tap()
         XCTAssertTrue(terminal.waitForExistence(timeout: 10))
+    }
+
+    func hideKeyboard() {
+        buttons["Hide keyboard"].firstMatch.tap()
+        XCTAssertTrue(waitUntil { !escapeKey.exists || !escapeKey.isHittable })
     }
 
     private func fill(_ field: XCUIElement, _ text: String) {

@@ -19,7 +19,7 @@ import XCTest
             for field in [app.terminal, app.message] {
                 field.tap()
                 XCTAssertTrue(waitUntil { app.escapeKey.isHittable }, "\(field) \(orientation.rawValue)")
-                hideKeyboard()
+                app.hideKeyboard()
             }
         }
     }
@@ -31,7 +31,7 @@ import XCTest
         for round in 1...20 {
             (round.isMultiple(of: 2) ? app.terminal : app.message).tap()
             XCTAssertTrue(waitUntil { app.escapeKey.isHittable }, "round \(round)")
-            hideKeyboard()
+            app.hideKeyboard()
             XCTAssertTrue(waitUntil { app.terminal.frame == start }, "round \(round): \(app.terminal.frame), not \(start)")
         }
     }
@@ -52,7 +52,18 @@ import XCTest
             app.buttons["Control"].firstMatch.tap()
             app.typeText("c")
         }
-        expect(Array("ls".utf8), "typing") { app.typeText("ls") }
+        expect(Array("ls\r".utf8), "typing") { app.typeText("ls\n") }
+    }
+
+    /// On an iPhone XCTest sends only the modifier. It never sends Return as a key.
+    func testHardwareShortcutsArriveOnce() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
+        start()
+        app.terminal.tap()
+        XCTAssertTrue(waitUntil { app.escapeKey.isHittable })
+        expect([0x1b], "Command period") { app.typeKey(".", modifierFlags: .command) }
+        expect([0x03], "Control C") { app.typeKey("c", modifierFlags: .control) }
+        expect([0x1b, 0x5b, 0x41], "Up") { app.typeKey(XCUIKeyboardKey.upArrow, modifierFlags: []) }
     }
 
     func testAMessageArrivesWithReturn() {
@@ -66,11 +77,7 @@ import XCTest
         let before = Hub.received.count
         act()
         _ = waitUntil { Hub.received.count >= before + bytes.count }
+        RunLoop.current.run(until: .now + 0.2)
         XCTAssertEqual(Array(Hub.received.dropFirst(before)), bytes, name)
-    }
-
-    private func hideKeyboard() {
-        app.buttons["Hide keyboard"].firstMatch.tap()
-        XCTAssertTrue(waitUntil { !app.escapeKey.exists || !app.escapeKey.isHittable })
     }
 }

@@ -8,11 +8,11 @@ import XCTest
         app.signIn(password: "wrong password")
         XCTAssertTrue(app.staticTexts["error"].waitForExistence(timeout: 10))
         app.signIn(password: Hub.password)
-        XCTAssertTrue(app.sessionsTitle.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.moreButton.waitForExistence(timeout: 10))
 
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.sessionsTitle.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.moreButton.waitForExistence(timeout: 10))
 
         app.signOut()
         XCTAssertTrue(app.textFields["address"].waitForExistence(timeout: 10))

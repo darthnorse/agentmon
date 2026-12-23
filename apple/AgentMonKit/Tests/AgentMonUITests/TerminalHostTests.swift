@@ -1,33 +1,23 @@
 import AppKit
 import SwiftTerm
 import Testing
+import TestSupport
 
 @testable import AgentMonCore
 @testable import AgentMonUI
 
-@MainActor final class SentKeys: TerminalConnecting {
-    var onEvent: ((ConnectionEvent) -> Void)?
-    var sent: [UInt8] = []
-    var sizes: [GridSize] = []
-    func open() { onEvent?(.open) }
-    func close() {}
-    func retryNow() {}
-    func reconnect() {}
-    func send(_ frames: [[UInt8]]) { sent += frames.joined() }
-    func resize(_ size: GridSize) { sizes.append(size) }
-}
-
 @MainActor @Suite final class TerminalHostTests {
     private var sessions: [TerminalSession] = []
 
-    private func open(_ size: GridSize = GridSize(cols: 80, rows: 24)) -> (TerminalHost, TerminalSession, SentKeys) {
-        let keys = SentKeys()
+    private func open(_ size: GridSize = GridSize(cols: 80, rows: 24)) -> (TerminalHost, TerminalSession, RecordingConnection) {
+        let keys = RecordingConnection()
         let session = TerminalSession(
-            ref: PaneRef(serverID: "s", target: "t", paneID: "%1"), connection: keys, settle: .zero,
+            ref: testRef, connection: keys, settle: .zero,
             snapshot: { Data() }, refresh: {}, onState: { _ in })
         sessions.append(session)
         let host = TerminalHost.host(for: session)
         session.role = .active
+        keys.onEvent?(.open)
         host.setGrid(size)
         return (host, session, keys)
     }
@@ -108,14 +98,32 @@ import Testing
         #expect(text(host) == lines)
     }
 
+    /// SwiftUI updates the old container once more after making the new one.
+    @Test func theTerminalStaysWithTheContainerThatReplacesAnother() {
+        let (host, session, _) = open()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [], backing: .buffered, defer: true)
+        let old = TerminalContainer(), new = TerminalContainer()
+        window.contentView?.addSubview(old)
+        old.show(host, session)
+        new.show(host, session)
+        old.show(host, session)
+        window.contentView?.addSubview(new)
+        old.removeFromSuperview()
+        #expect(host.view.isDescendant(of: new))
+
+        window.contentView?.addSubview(old)
+        #expect(host.view.isDescendant(of: old), "back on screen, as after scrolling")
+    }
+
     @Test func theContainerAsksForWhatFits() async throws {
         let (host, session, keys) = open()
         let container = TerminalContainer(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
         container.show(host, session)
         container.layoutSubtreeIfNeeded()
-        session.reported(reportedRow, requestedAt: Date())
+        session.reported(row(pane: GridSize(cols: 80, rows: 24)), requestedAt: Date())
         try await Task.sleep(for: .milliseconds(100))
-        #expect(keys.sizes == [fittingGrid(in: CGSize(width: 600, height: 400), cell: host.cellSize)!])
+        let fitting = try #require(fittingGrid(in: CGSize(width: 600, height: 400), cell: host.cellSize))
+        #expect(keys.log == ["open", "resize \(fitting.cols)x\(fitting.rows)"])
     }
 
     @Test func aSessionSizedElsewhereIsScaledToTheWidthAndPinnedToTheBottom() {
@@ -127,16 +135,6 @@ import Testing
         #expect(abs(shown.width - 600) < 1)
         #expect(abs(shown.minY) < 1)
         #expect(host.view.terminalDimensions == TerminalDimensions(cols: 200, rows: 50))
-    }
-
-    private var reportedRow: SessionRow {
-        let pane = Pane(id: "%1", command: "bash", cwd: "/", width: 80, height: 24)
-        let session = Session(
-            name: "a", server: "s", target: "t", cwd: "/", command: "bash",
-            windows: [Window(id: "@1", index: "0", name: "w", panes: [pane])], state: .idle, sizedBy: 0)
-        return SessionRow(
-            server: ServerSummary(id: "s", name: "s", labels: [], enabled: true, state: .idle),
-            session: session, pane: pane, paneCount: 1)
     }
 }
 

@@ -3,6 +3,8 @@ import SwiftUI
 
 /// The keys a phone keyboard lacks. Always acts on the active session.
 struct KeyRow: View {
+    static let height: CGFloat = 48
+
     let router: InputRouter
     let hideKeyboard: () -> Void
 
@@ -14,7 +16,7 @@ struct KeyRow: View {
             }
             action("keyboard.chevron.compact.down", "Hide keyboard", hideKeyboard)
         }
-        .frame(height: 48)
+        .frame(height: Self.height)
         .foregroundStyle(Palette.text)
         .background(Palette.sidebar)
     }

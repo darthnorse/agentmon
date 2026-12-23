@@ -94,7 +94,6 @@ struct EventParser {
             do {
                 try await listen(background: background)
             } catch HubError.unauthorized {
-                await client.forgetToken()
                 guard !Task.isCancelled else { return }
                 stop()
                 onUnauthorized()
@@ -110,7 +109,7 @@ struct EventParser {
         var request = try await client.request(path: ["events"], query: background ? ["background": "1"] : [:])
         request.timeoutInterval = silence
         let (bytes, response) = try await client.session.bytes(for: request)
-        try HubClient.check(response as! HTTPURLResponse, Data())
+        try await client.accept(response as! HTTPURLResponse)
         guard !Task.isCancelled else { return }
 
         retry.succeeded()

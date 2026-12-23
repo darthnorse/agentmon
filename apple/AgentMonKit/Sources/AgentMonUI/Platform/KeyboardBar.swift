@@ -14,7 +14,7 @@
             row = UIHostingController(rootView: KeyRow(router: router) { [weak field] in
                 _ = field?.resignFirstResponder()
             })
-            super.init(frame: CGRect(x: 0, y: 0, width: 320, height: 48), inputViewStyle: .keyboard)
+            super.init(frame: CGRect(x: 0, y: 0, width: 320, height: KeyRow.height), inputViewStyle: .keyboard)
             row.safeAreaRegions = []
             row.view.backgroundColor = .clear
             row.view.frame = bounds

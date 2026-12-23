@@ -8,8 +8,9 @@ func digit(macKeyCode: Int) -> Int? {
 #if os(macOS)
     import AppKit
 
-    /// SwiftTerm's `keyDown` can't be overridden, so shortcuts are caught before
-    /// they reach it, and only while a terminal has the keyboard.
+    /// SwiftTerm's `keyDown` and `becomeFirstResponder` can't be overridden, so
+    /// shortcuts are caught before they reach it, only while a terminal has the
+    /// keyboard, and a click that gives a terminal the keyboard is noticed here.
     struct HardwareKeys: ViewModifier {
         let router: InputRouter
         @State private var monitor: Any?
@@ -17,7 +18,13 @@ func digit(macKeyCode: Int) -> Int? {
         func body(content: Content) -> some View {
             content
                 .onAppear {
-                    monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                    monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { event in
+                        if event.type == .leftMouseDown {
+                            DispatchQueue.main.async {
+                                (event.window?.firstResponder as? SessionTerminalView)?.onFocus?()
+                            }
+                            return event
+                        }
                         guard event.window?.firstResponder is SessionTerminalView,
                             let command = appCommand(
                                 digit: digit(macKeyCode: Int(event.keyCode)),
@@ -57,6 +64,8 @@ func digit(macKeyCode: Int) -> Int? {
 
     extension UIKey {
         var appCommand: AppCommand? {
+            // The system has already turned ⌘. into this.
+            if characters == UIKeyCommand.inputEscape, keyCode != .keyboardEscape { return .esc }
             let position = keyCode.rawValue - UIKeyboardHIDUsage.keyboard1.rawValue
             return AgentMonUI.appCommand(
                 digit: (0..<9).contains(position) ? position + 1 : nil,

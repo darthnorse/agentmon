@@ -11,30 +11,26 @@ func keyboardLift(container: CGRect, keyboard: CGRect?) -> CGFloat {
     return min(max(0, container.maxY - keyboard.minY), container.height)
 }
 
-extension View {
-    /// Moves up with the keyboard without changing size, so that showing it never
-    /// resizes a session.
-    func liftedByKeyboard() -> some View { modifier(KeyboardLift()) }
-}
+/// Tells its content how far to move up for the keyboard. The content keeps its
+/// size, so that showing the keyboard never resizes a session.
+struct KeyboardLifted<Content: View>: View {
+    @ViewBuilder let content: (CGFloat) -> Content
+    @State private var lift: CGFloat = 0
 
-#if os(macOS)
-    private struct KeyboardLift: ViewModifier {
-        func body(content: Content) -> some View { content }
-    }
-#else
-    import UIKit
-
-    private struct KeyboardLift: ViewModifier {
-        @State private var lift: CGFloat = 0
-
-        func body(content: Content) -> some View {
-            content
-                .offset(y: -lift)
+    var body: some View {
+        #if os(macOS)
+            content(0)
+        #else
+            content(lift)
                 .background { KeyboardReader(lift: $lift) }
                 .clipped()
                 .ignoresSafeArea(.keyboard)
-        }
+        #endif
     }
+}
+
+#if os(iOS)
+    import UIKit
 
     private struct KeyboardReader: UIViewRepresentable {
         @Binding var lift: CGFloat

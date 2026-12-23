@@ -13,36 +13,48 @@ import Testing
 
     @Test func aSnapshotReplacesEverythingAndClearsSeen() {
         let states = SessionStates()
+        states.isConnected = true
         states.apply(.snapshot([frame("a", .done), frame("old", .working)]))
         states.markSeen(key("a"))
-        #expect(states.state(of: key("a"), fallback: nil) == .idle)
+        #expect(states.state(of: key("a"), listed: nil) == .idle)
         states.apply(.snapshot([frame("a", .done), frame("b", .blocked)]))
-        #expect(states.state(of: key("a"), fallback: nil) == .done)
-        #expect(states.state(of: key("b"), fallback: .idle) == .blocked)
-        #expect(states.state(of: key("old"), fallback: nil) == .unknown)
+        #expect(states.state(of: key("a"), listed: nil) == .done)
+        #expect(states.state(of: key("b"), listed: .idle) == .blocked)
+        #expect(states.state(of: key("old"), listed: nil) == .unknown)
     }
 
     @Test func fallsBackToTheListedState() {
-        #expect(SessionStates().state(of: key("a"), fallback: .working) == .working)
-        #expect(SessionStates().state(of: key("a"), fallback: nil) == .unknown)
+        #expect(SessionStates().state(of: key("a"), listed: .working) == .working)
+        #expect(SessionStates().state(of: key("a"), listed: nil) == .unknown)
+    }
+
+    @Test func theListCountsWhileTheStreamIsDown() {
+        let states = SessionStates()
+        states.isConnected = true
+        states.apply(.snapshot([frame("a", .working)]))
+        #expect(states.state(of: key("a"), listed: .blocked) == .working)
+        states.isConnected = false
+        #expect(states.state(of: key("a"), listed: .blocked) == .blocked)
+        #expect(states.state(of: key("a"), listed: .unknown) == .working, "an older agent's list says nothing")
+        #expect(states.since(key("a")) == nil)
     }
 
     @Test func aChangeMakesASeenSessionShowAgain() {
         let states = SessionStates()
         states.apply(.change(frame("a", .done)))
         states.markSeen(key("a"))
-        #expect(states.state(of: key("a"), fallback: nil) == .idle)
+        #expect(states.state(of: key("a"), listed: nil) == .idle)
         states.apply(.change(frame("a", .done)))
-        #expect(states.state(of: key("a"), fallback: nil) == .done)
+        #expect(states.state(of: key("a"), listed: nil) == .done)
     }
 
     @Test func theFocusedSessionNeverShowsDone() {
         let states = SessionStates()
         states.focus(key("a"))
         states.apply(.change(frame("a", .done)))
-        #expect(states.state(of: key("a"), fallback: nil) == .idle)
+        #expect(states.state(of: key("a"), listed: nil) == .idle)
         states.focus(nil)
-        #expect(states.state(of: key("a"), fallback: nil) == .done)
+        #expect(states.state(of: key("a"), listed: nil) == .done)
     }
 
     @Test func resetForgetsEverything() {
@@ -50,7 +62,7 @@ import Testing
         states.apply(.snapshot([frame("a", .blocked)]))
         states.isConnected = true
         states.reset()
-        #expect(states.state(of: key("a"), fallback: nil) == .unknown)
+        #expect(states.state(of: key("a"), listed: nil) == .unknown)
         #expect(!states.isConnected)
     }
 
@@ -89,6 +101,7 @@ import Testing
     @Test func sinceMarksTheLastRealChange() {
         var now = Date(timeIntervalSince1970: 100)
         let states = SessionStates(now: { now })
+        states.isConnected = true
         states.apply(.snapshot([frame("a", .working)]))
         now += 10
         states.apply(.change(frame("a", .working)))

@@ -1,40 +1,10 @@
 @testable import AgentMonCore
 import Foundation
 import Testing
+import TestSupport
 
 private let big = GridSize(cols: 200, rows: 50)
 private let small = GridSize(cols: 50, rows: 40)
-
-@MainActor final class RecordingConnection: TerminalConnecting {
-    var onEvent: ((ConnectionEvent) -> Void)?
-    var log: [String] = []
-    func open() { log.append("open") }
-    func close() { log.append("close") }
-    func retryNow() { log.append("retry") }
-    func reconnect() { log.append("reconnect") }
-    func send(_ frames: [[UInt8]]) { log += frames.map { "send \($0)" } }
-    func resize(_ size: GridSize) { log.append("resize \(size.cols)x\(size.rows)") }
-}
-
-@MainActor final class RecordingSurface: TerminalSurface {
-    var applicationCursor = false
-    var bracketedPaste = false
-    var log: [String] = []
-    func reset() { log.append("reset") }
-    func feed(_ data: Data) { log.append(String(decoding: data, as: UTF8.self)) }
-    func setGrid(_ size: GridSize) { log.append("grid \(size.cols)x\(size.rows)") }
-}
-
-func row(pane size: GridSize?, sizedBy: Int = 0, panes: Int = 1, name: String = "api", ref: PaneRef = testRef) -> SessionRow {
-    let pane = Pane(id: ref.paneID, command: "claude", cwd: "/", width: size?.cols, height: size?.rows)
-    let session = Session(
-        name: name, server: ref.serverID, target: ref.target, cwd: "/", command: "claude",
-        windows: [Window(id: "@1", index: "0", name: "w", panes: [pane])], state: .unknown, sizedBy: sizedBy)
-    let server = ServerSummary(id: ref.serverID, name: "host", labels: [], enabled: true, state: .unknown)
-    return SessionRow(server: server, session: session, pane: pane, paneCount: panes)
-}
-
-let testRef = PaneRef(serverID: "s1", target: "default", paneID: "%1")
 
 @MainActor @Suite struct TerminalSessionTests {
     @MainActor final class Fixture {
@@ -43,6 +13,7 @@ let testRef = PaneRef(serverID: "s1", target: "default", paneID: "%1")
         var refreshes = 0
         var states: [StateEventFrame] = []
         var snapshots = 0
+        var snapshotDelay = Duration.zero
         private(set) var session: TerminalSession!
 
         init(role: TerminalSession.Role = .active) {
@@ -50,6 +21,7 @@ let testRef = PaneRef(serverID: "s1", target: "default", paneID: "%1")
                 ref: testRef, connection: connection, settle: .milliseconds(40), redraw: .milliseconds(40),
                 snapshot: { [weak self] in
                     self?.snapshots += 1
+                    try await Task.sleep(for: self?.snapshotDelay ?? .zero)
                     return Data("snapshot".utf8)
                 },
                 refresh: { [weak self] in self?.refreshes += 1 },
@@ -72,6 +44,19 @@ let testRef = PaneRef(serverID: "s1", target: "default", paneID: "%1")
             surface.log = []
             refreshes = 0
         }
+    }
+
+    @Test func outputDuringARepaintIsKept() async throws {
+        let it = Fixture()
+        try await it.openAlone()
+        it.snapshotDelay = .milliseconds(60)
+        it.session.repaint()
+        try await eventually { it.snapshots == 1 }
+        it.output("late")
+        try await eventually { it.surface.log.contains("reset") }
+        #expect(it.surface.log == ["late", "reset", "snapshotlate"])
+        it.output("later")
+        #expect(it.surface.log.last == "later")
     }
 
     @Test func openingResetsBeforeTheFirstOutputAndAsksForSizes() {

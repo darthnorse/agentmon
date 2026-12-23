@@ -40,7 +40,7 @@ private func decode<T: Decodable>(_ json: String, as type: T.Type = T.self) thro
          "windows":[{"id":"@1","index":"0","name":"main","panes":[{"id":"%1","command":"bash","cwd":"/"}]}]}
         """)
         #expect(session.state == .unknown)
-        #expect(session.sizedBy == 0)
+        #expect(session.sizedBy == nil)
         #expect(session.windows[0].panes[0].size == nil)
     }
 
@@ -55,7 +55,12 @@ private func decode<T: Decodable>(_ json: String, as type: T.Type = T.self) thro
     @Test func decodesSignInAndUpload() throws {
         let info: SessionInfo = try decode(#"{"principalId":"p","username":"dev","displayName":"Dev","csrfToken":"c"}"#)
         #expect(info.csrfToken == "c")
-        #expect(!info.mustChangePassword)
+        #expect(info.mustChangePassword == nil)
         #expect(try decode(#"{"path":"/tmp/a","size":3}"#) == UploadResponse(path: "/tmp/a", size: 3))
+    }
+
+    @Test func anImpossiblePaneSizeIsIgnored() {
+        #expect(Pane(id: "%1", command: "a", cwd: "/", width: 1_000_000_000, height: 50).size == nil)
+        #expect(Pane(id: "%1", command: "a", cwd: "/", width: 500, height: 50).size == GridSize(cols: 500, rows: 50))
     }
 }

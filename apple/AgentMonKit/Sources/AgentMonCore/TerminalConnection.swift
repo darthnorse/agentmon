@@ -105,7 +105,6 @@ public enum ConnectionEvent: Equatable, Sendable {
             socket = nil
             if end == .unauthorized {
                 running = nil
-                await client.forgetToken()
                 onEvent?(end)
                 return
             }
@@ -180,7 +179,7 @@ public enum ConnectionEvent: Equatable, Sendable {
             socket.cancel()
         }
         guard opened else {
-            if let response = socket.response as? HTTPURLResponse { try HubClient.check(response, Data()) }
+            if let response = socket.response as? HTTPURLResponse { try await client.accept(response) }
             throw HubError.unreachable
         }
         return socket

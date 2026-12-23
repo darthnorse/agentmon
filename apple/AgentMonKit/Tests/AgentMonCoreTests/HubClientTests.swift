@@ -134,6 +134,19 @@ private let key = SessionKey(serverID: "s1", target: "default", session: "api")
         #expect(hub.tokens.load() == nil)
     }
 
+    @Test func signingOutForgetsTheStoredTokenBeforeTheHubAnswers() async throws {
+        var slow = StubURLProtocol.Reply.json("", status: 204)
+        slow.delay = 0.3
+        let hub = try hub(slow)
+        let logout = Task { try await hub.client.logout() }
+        try await eventually { !hub.script.received.isEmpty }
+        #expect(hub.tokens.load() == nil)
+        #expect(hub.script.received[0].headers["Cookie"]?.hasPrefix("agentmon_session=") == true)
+        hub.tokens.save("newer")
+        try await logout.value
+        #expect(hub.tokens.load() == "newer")
+    }
+
     @Test func sessionRequests() async throws {
         let session = #"{"name":"b","server":"s1","target":"work","cwd":"/","command":"bash","windows":[]}"#
         let hub = try hub(.json("[\(session)]"), .json(session), .json(session))

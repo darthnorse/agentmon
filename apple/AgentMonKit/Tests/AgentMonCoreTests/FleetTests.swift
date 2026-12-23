@@ -2,6 +2,7 @@
 import Foundation
 import Synchronization
 import Testing
+import TestSupport
 
 @MainActor @Suite struct FleetTests {
     typealias Reply = StubURLProtocol.Reply
@@ -146,5 +147,20 @@ import Testing
         hub.set("servers/s1/sessions", .json("[]"))
         try await Task.sleep(for: .milliseconds(80))
         #expect(fleet.rows.count == 2)
+    }
+
+    @Test func anOldServerListDoesNotReplaceANewerOne() async throws {
+        let (hub, fleet) = try await start()
+        let one = #"{"id":"s1","name":"one","labels":[],"enabled":true}"#
+        var old = StubURLProtocol.Reply.json("[\(one)]")
+        old.delay = 0.3
+        hub.set("servers", old)
+        let before = hub.received.count
+        let first = Task { await fleet.refresh() }
+        try await eventually { hub.received.count > before }
+        hub.set("servers", .json(#"[\#(one),{"id":"s2","name":"two","labels":[],"enabled":true}]"#))
+        await fleet.refresh()
+        await first.value
+        #expect(fleet.servers.map(\.id) == ["s1", "s2"])
     }
 }

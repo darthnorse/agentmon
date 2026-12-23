@@ -1,13 +1,14 @@
 import Testing
+import TestSupport
 
 @testable import AgentMonCore
 @testable import AgentMonUI
 
 @MainActor @Suite struct InputRouterTests {
-    private func router() -> (InputRouter, SentKeys, TerminalSession) {
-        let keys = SentKeys()
+    private func router() -> (InputRouter, RecordingConnection, TerminalSession) {
+        let keys = RecordingConnection()
         let session = TerminalSession(
-            ref: PaneRef(serverID: "s", target: "t", paneID: "%1"), connection: keys,
+            ref: testRef, connection: keys,
             snapshot: { .init() }, refresh: {}, onState: { _ in })
         session.role = .active
         let router = InputRouter()
@@ -41,6 +42,16 @@ import Testing
         #expect(keys.sent == Array("one\ntwo".utf8))
         #expect(otherKeys.sent == [])
         withExtendedLifetime((first, other)) {}
+    }
+
+    @Test func aLinkThatHidesItsAddressAsksFirst() {
+        let (router, _, session) = router()
+        router.follow("https://evil.example/login", isHidden: true)
+        #expect(router.pendingLink?.absoluteString == "https://evil.example/login")
+        router.pendingLink = nil
+        router.follow("file:///etc/passwd", isHidden: true)
+        #expect(router.pendingLink == nil)
+        withExtendedLifetime(session) {}
     }
 
     @Test func commands() {

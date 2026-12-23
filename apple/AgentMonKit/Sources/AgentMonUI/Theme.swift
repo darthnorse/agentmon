@@ -32,6 +32,24 @@ enum Palette {
     static let idle = RGB(0x77777f).color
 }
 
+extension View {
+    /// The surface that buttons, pills and fields sit on.
+    func raised(in shape: some InsettableShape, fill: Color = Palette.raised) -> some View {
+        background(fill, in: shape).overlay { shape.strokeBorder(Palette.ring) }
+    }
+}
+
+struct RoundButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 17, weight: .medium))
+            .foregroundStyle(Palette.text)
+            .frame(width: controlLength, height: controlLength)
+            .raised(in: .circle, fill: configuration.isPressed ? Palette.selected : Palette.raised)
+            .contentShape(.circle)
+    }
+}
+
 /// The web app's terminal colours, from web/src/lib/terminal-themes.ts.
 public enum TerminalTheme: String, CaseIterable, Sendable {
     case dark, light
@@ -39,4 +57,10 @@ public enum TerminalTheme: String, CaseIterable, Sendable {
     var background: RGB { self == .dark ? RGB(0x111418) : RGB(0xfbfbfd) }
     var foreground: RGB { self == .dark ? RGB(0xcdd6e0) : RGB(0x1b1f24) }
     var selection: RGB { self == .dark ? RGB(0x3b82f6, opacity: 0.7) : RGB(0x79b8ff) }
+
+    /// The sixteen that xterm.js starts with, in both of the web app's themes.
+    static let ansi: [UInt32] = [
+        0x2e3436, 0xcc0000, 0x4e9a06, 0xc4a000, 0x3465a4, 0x75507b, 0x06989a, 0xd3d7cf,
+        0x555753, 0xef2929, 0x8ae234, 0xfce94f, 0x729fcf, 0xad7fa8, 0x34e2e2, 0xeeeeec,
+    ]
 }

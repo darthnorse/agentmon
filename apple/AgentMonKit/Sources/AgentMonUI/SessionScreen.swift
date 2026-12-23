@@ -4,32 +4,17 @@ import SwiftUI
 struct SessionScreen: View {
     let app: AppModel
     let workspace: Workspace
-    let session: TerminalSession
+    let ref: PaneRef
 
-    private var row: SessionRow? { app.fleet?.row(for: session.ref) }
+    private var row: SessionRow? { app.fleet?.row(for: ref) }
     private var name: String { row?.session.name ?? "session" }
-
-    private var draft: Binding<Draft> {
-        Binding { workspace.drafts[session.ref] ?? Draft() } set: { workspace.drafts[session.ref] = $0 }
-    }
-
-    private func close() {
-        workspace.close(session.ref)
-        workspace.presentation = .narrowHome
-    }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Button { workspace.presentation = .narrowHome } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 18, weight: .semibold))
-                        .frame(width: 44, height: 44)
-                        .background(Palette.raised, in: .circle)
-                        .overlay { Circle().strokeBorder(Palette.ring) }
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("All sessions")
+                Button { workspace.presentation = .narrowHome } label: { Image(systemName: "chevron.left") }
+                    .buttonStyle(RoundButtonStyle())
+                    .accessibilityLabel("All sessions")
                 if let row {
                     StatusDot(state: app.state(row))
                     Text(name).font(.headline).lineLimit(1)
@@ -41,12 +26,19 @@ struct SessionScreen: View {
             .background(Palette.background)
             .zIndex(1)
 
-            VStack(spacing: 0) {
-                TerminalPane(session: session, onClose: close)
-                MessageBox(session: session, name: name, draft: draft)
+            KeyboardLifted { lift in
+                VStack(spacing: 0) {
+                    TerminalPane(
+                        session: workspace.session(for: ref), isActive: true, fontSize: app.settings.fontSize,
+                        theme: app.settings.usesLightTerminal ? .light : .dark
+                    ) {
+                        workspace.close(ref)
+                        workspace.presentation = .narrowHome
+                    }
+                    MessageBox(workspace: workspace, ref: ref, name: name)
+                }
+                .offset(y: -lift)
             }
-            .background(TerminalTheme.dark.background.color)
-            .liftedByKeyboard()
         }
         .foregroundStyle(Palette.text)
         .background(Palette.background)

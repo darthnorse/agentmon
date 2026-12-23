@@ -14,6 +14,7 @@ import Observation
     @ObservationIgnored public var onListed: (() -> Void)?
 
     private var sessions: [String: [Session]] = [:]
+    @ObservationIgnored private var serversListedAt = Date.distantPast
     @ObservationIgnored private var listedAt: [String: Date] = [:]
     @ObservationIgnored private var tracked: [PaneRef: TerminalSession] = [:]
     @ObservationIgnored private var loop: Task<Void, Never>?
@@ -60,8 +61,12 @@ import Observation
     }
 
     public func refresh() async {
+        let requestedAt = Date()
         do {
-            servers = try await client.servers()
+            let list = try await client.servers()
+            guard requestedAt >= serversListedAt else { return }
+            serversListedAt = requestedAt
+            servers = list
             isOffline = false
         } catch {
             fail(error)

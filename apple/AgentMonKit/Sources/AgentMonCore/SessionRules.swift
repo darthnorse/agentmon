@@ -43,10 +43,6 @@ extension SessionState {
     }
 }
 
-public func rollUp(_ states: some Sequence<SessionState>) -> SessionState {
-    states.max { $0.priority < $1.priority } ?? .unknown
-}
-
 /// Only `done` can be masked: once seen or in view it reads as idle.
 public func presented(_ state: SessionState, seen: Bool, focused: Bool) -> SessionState {
     state == .done && (seen || focused) ? .idle : state

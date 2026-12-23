@@ -66,6 +66,8 @@ import Observation
     @ObservationIgnored private var flushing: Task<Void, Never>?
     @ObservationIgnored private var settling: Task<Void, Never>?
     @ObservationIgnored private var repainting: Task<Void, Never>?
+    /// Output since a repaint was asked for, which its picture may lack.
+    @ObservationIgnored private var sinceRepaint = Data()
 
     /// - Parameters:
     ///   - snapshot: The pane's screen as it is now.
@@ -172,12 +174,14 @@ import Observation
             needsReset = true
             waiting = Data()
             repainting?.cancel()
+            repainting = nil
             sizes.connected(now: Date())
             // A listing asked for now could be answered before tmux has applied a
             // size sent in the same moment.
             if !updateSize(reported: false) { refresh() }
         case .output(let data):
             waiting += data
+            if repainting != nil { sinceRepaint += data }
             if role == .active { flush() } else { flushSoon() }
         case .state(let frame):
             if role == .active { onState(frame) }
@@ -235,7 +239,7 @@ import Observation
 
     public func reported(_ row: SessionRow, requestedAt: Date) {
         paneCount = row.paneCount
-        sizes.reported(pane: row.pane.size, sizedBy: row.session.sizedBy, requestedAt: requestedAt)
+        sizes.reported(pane: row.pane.size, sizedBy: row.session.sizedBy ?? 0, requestedAt: requestedAt)
         updateSize(reported: true)
     }
 
@@ -261,9 +265,14 @@ import Observation
     public func repaint() {
         guard phase == .live else { return }
         repainting?.cancel()
+        sinceRepaint = Data()
         repainting = Task {
-            guard let screen = try? await snapshot(), !Task.isCancelled else { return }
-            waiting = screen
+            let screen = try? await snapshot()
+            guard !Task.isCancelled else { return }
+            repainting = nil
+            guard let screen else { return }
+            // Some of it may be drawn twice. Lost output would never be drawn.
+            waiting = screen + sinceRepaint
             needsReset = true
             flush()
         }

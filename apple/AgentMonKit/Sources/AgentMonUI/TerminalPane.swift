@@ -16,6 +16,8 @@ func terminalScale(content: CGSize, viewWidth: CGFloat) -> CGFloat {
 
 /// One session's terminal with its condition and the button that borrows its size.
 struct TerminalPane: View {
+    static let margin = CGSize(width: 8, height: 6)
+
     let session: TerminalSession
     var isActive = true
     var fontSize = TerminalHost.defaultFontSize
@@ -25,7 +27,10 @@ struct TerminalPane: View {
 
     var body: some View {
         TerminalContainerView(
-            session: session, shownSize: session.shownSize, fontSize: fontSize, theme: theme, router: router)
+            session: session, shownSize: session.shownSize, isActive: isActive, fontSize: fontSize, theme: theme,
+            router: router)
+            .padding(.horizontal, Self.margin.width)
+            .padding(.vertical, Self.margin.height)
             .background(theme.background.color)
             .overlay { condition }
             .overlay(alignment: .topTrailing) {
@@ -87,8 +92,7 @@ struct PillButtonStyle: ButtonStyle {
             .foregroundStyle(Palette.text)
             .padding(.horizontal, 14)
             .frame(minHeight: 32)
-            .background(configuration.isPressed ? Palette.selected : Palette.raised, in: .capsule)
-            .overlay { Capsule().strokeBorder(Palette.ring) }
+            .raised(in: .capsule, fill: configuration.isPressed ? Palette.selected : Palette.raised)
             .contentShape(.capsule)
     }
 }

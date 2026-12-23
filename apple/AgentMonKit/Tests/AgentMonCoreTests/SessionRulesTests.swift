@@ -15,13 +15,6 @@ import Testing
         })
     }
 
-    @Test func rollUpPicksTheHighestPriority() {
-        #expect(rollUp([.idle, .blocked, .working]) == .blocked)
-        #expect(rollUp([.idle, .done, .working]) == .done)
-        #expect(rollUp([.idle, .working]) == .working)
-        #expect(rollUp([]) == .unknown)
-    }
-
     @Test func onlyDoneIsMasked() {
         #expect(presented(.done, seen: false, focused: false) == .done)
         #expect(presented(.done, seen: true, focused: false) == .idle)

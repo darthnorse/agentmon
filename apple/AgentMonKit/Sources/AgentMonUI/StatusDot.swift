@@ -55,11 +55,15 @@ struct StatusDot: View {
     }
 }
 
+extension Provider {
+    var name: String { self == .claude ? "Claude" : "Codex" }
+}
+
 struct ProviderTag: View {
     let provider: Provider
 
     var body: some View {
-        Text(provider == .claude ? "Claude" : "Codex")
+        Text(provider.name)
             .font(.caption2.weight(.medium))
             .foregroundStyle(Palette.secondaryText)
             .padding(.horizontal, 6)

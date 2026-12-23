@@ -12,16 +12,7 @@ struct SessionListView: View {
                 HStack {
                     Text("Sessions").font(.system(size: 32, weight: .bold, design: .rounded))
                     Spacer()
-                    Menu {
-                        Button("Sign out", role: .destructive) { Task { await app.signOut() } }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .frame(width: 44, height: 44)
-                            .background(Palette.raised, in: .circle)
-                            .overlay { Circle().strokeBorder(Palette.ring) }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("More")
+                    AppMenu(app: app)
                 }
                 .padding(.bottom, 8)
 
@@ -65,7 +56,7 @@ struct SessionListView: View {
 }
 
 extension AppModel {
-    func state(_ row: SessionRow) -> SessionState { states.state(of: row.key, fallback: row.session.state) }
+    func state(_ row: SessionRow) -> SessionState { states.state(of: row.key, listed: row.session.state) }
 }
 
 struct SessionRowView: View {
