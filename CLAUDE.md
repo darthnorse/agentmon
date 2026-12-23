@@ -16,6 +16,9 @@ Self-hosted fleet monitor + browser terminal for tmux-based agent sessions, plus
   Add `npm run build` when you touch the service worker (`web/src/sw.ts`) or code it bundles.
 - **Full artifact:** `make build` (embeds the SPA + cross-compiled agents into the hub binary).
 
+## Review
+Run `/multi-review --codex` at every logical checkpoint (a finished phase or self-contained feature, with the gate passing) and once more over the whole change at the end, before calling it done.
+
 ## Conventions
 - **Commits:** conventional prefixes (`feat(web):`, `fix(review):`, …). **Never** add a `Co-Authored-By:` / AI-attribution trailer.
 - **`web/src/lib/contracts.ts` hand-mirrors the Go `shared` types** — change one, change the other; a new field must traverse DB → API → contract → UI.
