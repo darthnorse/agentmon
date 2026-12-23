@@ -46,7 +46,7 @@ struct StatusText: View {
     var body: some View {
         TimelineView(.everyMinute) { time in
             Text(statusText(state, since: since, now: max(time.date, .now)))
-                .font(.system(size: size))
+                .textSize(size)
                 .foregroundStyle(state == .blocked ? Palette.blocked : Palette.secondaryText)
                 .lineLimit(1)
         }

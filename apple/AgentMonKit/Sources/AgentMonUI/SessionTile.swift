@@ -44,7 +44,7 @@ struct SessionTile: View {
                 .frame(maxHeight: .infinity)
                 .contentShape(.rect)
             }
-            .accessibilityLabel("\(name), \(state.name)")
+            .accessibilityLabel("\(name), \(state.name), \(app.host(of: ref))")
             .draggable(ref.jsonText)
             .contextMenu { if let row { SessionActions(row: row) } }
 
@@ -70,10 +70,10 @@ struct SessionTile: View {
     private func title(withServer: Bool, withProvider: Bool) -> some View {
         HStack(spacing: 8) {
             StatusDot(state: state, size: 8)
-            Text(name).font(.system(size: 16, weight: .bold)).lineLimit(1)
+            Text(name).textSize(16, weight: .bold).lineLimit(1)
             if withServer {
                 Text(row?.server.name ?? "")
-                    .font(.system(size: 14))
+                    .textSize(14)
                     .foregroundStyle(Palette.secondaryText)
                     .lineLimit(1)
             }
@@ -87,7 +87,7 @@ struct SessionTile: View {
     private func icon(_ symbol: String, _ name: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 13, weight: .medium))
+                .textSize(13, weight: .medium)
                 .foregroundStyle(Palette.secondaryText)
                 .frame(width: controlLength - 4, height: Self.headerHeight)
                 .contentShape(.rect)

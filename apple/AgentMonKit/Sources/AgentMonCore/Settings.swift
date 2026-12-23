@@ -11,6 +11,9 @@ import Observation
         self.defaults = defaults
     }
 
+    public nonisolated static let fontSizes = 9.0...24.0
+    public nonisolated static let columnLimits = 1...6
+
     public var fontSize: Double {
         get { value("fontSize") ?? 13 }
         set { set(newValue, "fontSize") }

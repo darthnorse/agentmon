@@ -5,6 +5,7 @@ import SwiftUI
 struct TabBar: View {
     let app: AppModel
     let workspace: Workspace
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
         ScrollViewReader { bar in
@@ -26,11 +27,12 @@ struct TabBar: View {
                 }
             )
             .onChange(of: workspace.active, initial: true) { _, active in
-                withAnimation(.snappy(duration: 0.2)) { bar.scrollTo(active, anchor: .center) }
+                withAnimation(reducesMotion ? nil : .snappy(duration: 0.2)) { bar.scrollTo(active, anchor: .center) }
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Open sessions")
+        .limitsTextSize()
     }
 }
 
@@ -46,7 +48,7 @@ private struct Tab: View {
         Button { workspace.activate(ref) } label: {
             HStack(spacing: 7) {
                 StatusDot(state: state, size: 8)
-                Text(name).font(.system(size: 16, weight: isActive ? .semibold : .regular)).lineLimit(1)
+                Text(name).textSize(16, weight: isActive ? .semibold : .regular).lineLimit(1)
             }
             .foregroundStyle(isActive ? Palette.text : Palette.secondaryText)
             .padding(.horizontal, 13)
@@ -59,7 +61,7 @@ private struct Tab: View {
             Button("Close tab", systemImage: "xmark") { workspace.close(ref) }
             if let row = app.fleet?.row(for: ref) { SessionActions(row: row) }
         }
-        .accessibilityLabel("\(name), \(state.name)")
+        .accessibilityLabel("\(name), \(state.name), \(app.host(of: ref))")
         .accessibilityAddTraits(isActive ? .isSelected : [])
         .id(ref)
     }

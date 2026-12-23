@@ -23,7 +23,7 @@ private struct Alerts: ViewModifier {
                         }
                 }
             }
-            .animation(.snappy(duration: 0.25), value: app.banner)
+            .animates(.snappy(duration: 0.25), value: app.banner)
             .sensoryFeedback(trigger: app.banner?.id) { $1 == nil ? nil : .warning }
             .onAppear { app.onNotification = { Notifications.shared.post($0) } }
     }
@@ -37,8 +37,8 @@ private struct AlertBanner: View {
     var body: some View {
         Button(action: onOpen) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(alert.title).font(.system(size: 16, weight: .semibold)).lineLimit(1)
-                Text(alert.host).font(.system(size: 14)).foregroundStyle(Palette.secondaryText).lineLimit(1)
+                Text(alert.title).textSize(16, weight: .semibold).lineLimit(1)
+                Text(alert.host).textSize(14).foregroundStyle(Palette.secondaryText).lineLimit(1)
             }
             .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
             .padding(.horizontal, 18)

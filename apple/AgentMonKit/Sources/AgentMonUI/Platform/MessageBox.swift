@@ -40,6 +40,7 @@ import SwiftUI
                     }
                     sendButton
                 }
+                .limitsTextSize()
                 if !draft.isEmpty, !isConnected {
                     Text("Not connected")
                         .font(.footnote)
@@ -78,7 +79,7 @@ import SwiftUI
         private var sendButton: some View {
             Button { workspace.sendDraft(ref) } label: {
                 Image(systemName: "arrow.up")
-                    .font(.system(size: 18, weight: .semibold))
+                    .textSize(18, weight: .semibold)
                     .foregroundStyle(Palette.background)
                     .frame(width: 38, height: 38)
                     .background(Palette.text.opacity(canSend ? 1 : 0.35), in: .circle)
@@ -93,7 +94,7 @@ import SwiftUI
         private func button(_ symbol: String, _ name: String, _ action: @escaping () -> Void) -> some View {
             Button(action: action) {
                 Image(systemName: symbol)
-                    .font(.system(size: 18))
+                    .textSize(18)
                     .foregroundStyle(Palette.text)
                     .frame(width: 44, height: 44)
                     .contentShape(.rect)

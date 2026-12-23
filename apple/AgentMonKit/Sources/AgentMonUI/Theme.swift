@@ -41,11 +41,49 @@ extension View {
     }
 }
 
+extension View {
+    /// A size in points that grows and shrinks with the system's text size.
+    func textSize(_ size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> some View {
+        modifier(ScaledText(size: size, weight: weight, design: design))
+    }
+
+    /// For rows of a fixed height, which the largest sizes would burst.
+    func limitsTextSize() -> some View { dynamicTypeSize(...DynamicTypeSize.xxxLarge) }
+
+    /// Without the movement if the system is set to reduce it.
+    func animates(_ animation: Animation, value: some Equatable) -> some View {
+        modifier(Animated(animation: animation, value: value))
+    }
+}
+
+private struct ScaledText: ViewModifier {
+    @ScaledMetric private var size: CGFloat
+    private let weight: Font.Weight
+    private let design: Font.Design
+
+    init(size: CGFloat, weight: Font.Weight, design: Font.Design) {
+        _size = ScaledMetric(wrappedValue: size)
+        self.weight = weight
+        self.design = design
+    }
+
+    func body(content: Content) -> some View { content.font(.system(size: size, weight: weight, design: design)) }
+}
+
+private struct Animated<Value: Equatable>: ViewModifier {
+    let animation: Animation
+    let value: Value
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+
+    func body(content: Content) -> some View { content.animation(reducesMotion ? nil : animation, value: value) }
+}
+
 struct RoundButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 17, weight: .medium))
+            .textSize(17, weight: .medium)
             .foregroundStyle(Palette.text)
+            .limitsTextSize()
             .frame(width: controlLength, height: controlLength)
             .raised(in: .circle, fill: configuration.isPressed ? Palette.selected : Palette.raised)
             .contentShape(.circle)

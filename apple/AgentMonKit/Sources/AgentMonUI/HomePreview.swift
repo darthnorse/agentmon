@@ -42,7 +42,7 @@ struct HomePreview: View {
                 VStack(spacing: 0) {
                     HStack(spacing: 8) {
                         StatusDot(state: .blocked, size: 9)
-                        Text(row.session.name).font(.system(size: 18, weight: .bold, design: .rounded)).lineLimit(1)
+                        Text(row.session.name).textSize(18, weight: .bold, design: .rounded).lineLimit(1)
                         Spacer(minLength: 8)
                         StatusText(state: .blocked, since: app.states.since(row.key), size: 15)
                     }
@@ -85,7 +85,7 @@ struct HomePreview: View {
             ForEach(Array(question.lines.enumerated()), id: \.offset) { Text($1).lineLimit(4) }
             if question.lines.isEmpty { Text(" ") }
         }
-        .font(.system(size: 13, design: .monospaced))
+        .textSize(13, design: .monospaced)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
@@ -97,7 +97,7 @@ struct HomePreview: View {
             ForEach(AnswerKey.allCases, id: \.self) { key in
                 Button { session.answer(key) } label: {
                     Text(key.rawValue)
-                        .font(.system(size: 16))
+                        .textSize(16)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .frame(maxWidth: .infinity, minHeight: 44)
@@ -108,6 +108,7 @@ struct HomePreview: View {
                 .accessibilityLabel(key.spokenName)
             }
         }
+        .limitsTextSize()
         .padding(9)
         .disabled(session.phase != .live || !isArmed)
         .opacity(session.phase == .live ? 1 : 0.5)

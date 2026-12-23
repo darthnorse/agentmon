@@ -34,7 +34,9 @@ struct WideLayout: View {
         .foregroundStyle(Palette.text)
         .background(Palette.background)
         .underTitleBar()
-        .animation(.snappy(duration: 0.2), value: isSidebarVisible)
+        .focusedSceneValue(\.sidebar, Binding { isSidebarVisible } set: { app.settings.sidebarVisible = $0 })
+        .animates(.snappy(duration: 0.2), value: isSidebarVisible)
+        .limitsTextSize()
     }
 
     private var isSidebarVisible: Bool { app.settings.sidebarVisible ?? (size.width >= 700) }
@@ -101,7 +103,7 @@ private struct ArrangementSwitch: View {
     private func option(_ title: String, isOn: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 15, weight: .semibold))
+                .textSize(15, weight: .semibold)
                 .foregroundStyle(isOn ? Palette.text : Palette.secondaryText)
                 .padding(.horizontal, 18)
                 .frame(height: controlLength - 8)
@@ -123,7 +125,7 @@ private struct JumpButton: View {
             Button { workspace.openSession(row.ref) } label: {
                 HStack(spacing: 8) {
                     StatusDot(state: .blocked, size: 8)
-                    Text(row.session.name).font(.system(size: 15)).lineLimit(1)
+                    Text(row.session.name).textSize(15).lineLimit(1)
                 }
                 .padding(.horizontal, 15)
                 .frame(height: controlLength)
@@ -138,9 +140,11 @@ private struct JumpButton: View {
 
 struct AppMenu: View {
     let app: AppModel
+    @State private var showsSettings = false
 
     var body: some View {
         Menu {
+            SettingsButton(isShown: $showsSettings)
             Button("Sign out", role: .destructive) { Task { await app.signOut() } }
         } label: {
             Image(systemName: "ellipsis").frame(width: controlLength, height: controlLength).raised(in: .circle)
@@ -148,5 +152,6 @@ struct AppMenu: View {
         .menuIndicator(.hidden)
         .buttonStyle(.plain)
         .accessibilityLabel("More")
+        .sheet(isPresented: $showsSettings) { SettingsSheet(app: app) }
     }
 }

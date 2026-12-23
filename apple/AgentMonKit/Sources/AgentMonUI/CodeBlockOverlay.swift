@@ -96,7 +96,7 @@ struct CodeBlockButtons: View {
                 Image(systemName: "square.on.square").frame(width: Self.size.width)
             }
         }
-        .font(.system(size: 13, weight: .medium))
+        .textSize(13, weight: .medium)
         .foregroundStyle(Palette.text)
         .frame(height: Self.size.height)
         .raised(in: .rect(cornerRadius: 6), fill: Palette.codeButton, border: Palette.codeButtonBorder)

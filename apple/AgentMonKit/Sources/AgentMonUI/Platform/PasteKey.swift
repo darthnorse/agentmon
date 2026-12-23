@@ -24,6 +24,7 @@ import SwiftUI
             configuration.baseForegroundColor = UIColor(Palette.text)
             configuration.cornerRadius = 13
             let control = UIPasteControl(configuration: configuration)
+            control.maximumContentSizeCategory = .extraExtraExtraLarge
             control.target = context.coordinator
             return control
         }

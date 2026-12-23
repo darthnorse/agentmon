@@ -107,6 +107,7 @@ extension TerminalContainer {
         view.terminalDelegate = delegate
         #if os(iOS)
             view.accessibilityIdentifier = "terminal"
+            view.accessibilityLabel = "Terminal"
         #endif
         view.onFocus = { [weak self] in
             if let self, let session = self.session { router?.onActivate?(session.ref) }
@@ -130,6 +131,10 @@ extension TerminalContainer {
             SessionTerminalView.typing != nil
         #endif
     }
+
+    #if os(macOS)
+        static var hasKeyboard: Bool { NSApplication.shared.keyWindow?.firstResponder is SessionTerminalView }
+    #endif
 
     static func lineHeight(_ fontSize: CGFloat) -> CGFloat {
         let font = font(fontSize) as CTFont
@@ -339,7 +344,7 @@ final class SessionTerminalView: TerminalView {
 
         /// Listed for the overlay that appears while ⌘ is held.
         override var keyCommands: [UIKeyCommand]? {
-            Shortcut.all.enumerated().map {
+            Shortcut.terminal.enumerated().map {
                 // The system lets only its own paste action read the clipboard.
                 let action = $1.command == .paste ? #selector(paste(_:)) : #selector(performShortcut)
                 let command = UIKeyCommand(
@@ -351,7 +356,7 @@ final class SessionTerminalView: TerminalView {
         }
 
         @objc private func performShortcut(_ sender: UIKeyCommand) {
-            if let index = sender.propertyList as? Int { router?.perform(Shortcut.all[index].command) }
+            if let index = sender.propertyList as? Int { router?.perform(Shortcut.terminal[index].command) }
         }
     #endif
 }

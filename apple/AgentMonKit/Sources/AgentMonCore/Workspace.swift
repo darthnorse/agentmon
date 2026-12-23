@@ -90,10 +90,20 @@ public enum Arrangement: Sendable {
     }
 
     /// The blocked session that has waited longest.
-    public var longestBlocked: SessionRow? {
+    public var longestBlocked: SessionRow? { blocked.first }
+
+    /// The one after the active session, from the longest wait to the shortest and
+    /// round again.
+    public var nextBlocked: SessionRow? {
+        let blocked = blocked
+        guard let index = blocked.firstIndex(where: { $0.ref == active }) else { return blocked.first }
+        return blocked[(index + 1) % blocked.count]
+    }
+
+    private var blocked: [SessionRow] {
         fleet.rows
             .filter { states.state(of: $0.key, listed: $0.session.state) == .blocked }
-            .min { states.since($0.key) ?? .distantFuture < states.since($1.key) ?? .distantFuture }
+            .sorted { states.since($0.key) ?? .distantFuture < states.since($1.key) ?? .distantFuture }
     }
 
     // MARK: Changing what is open

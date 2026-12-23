@@ -1,19 +1,18 @@
 import AgentMonCore
 import SwiftUI
 
-public struct RootView: View {
+struct RootView: View {
     @State private var app: AppModel
     @State private var router = InputRouter()
     @State private var manager = SessionManager()
 
-    public init() { self.init(app: AppModel()) }
+    init(app: AppModel = AppModel()) { _app = State(initialValue: app) }
 
-    init(app: AppModel) { _app = State(initialValue: app) }
-
-    public var body: some View {
+    var body: some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Palette.background)
+            .focusedSceneValue(\.appCommands, AppCommands(app: app, router: router, manager: manager))
             .environment(router)
             .environment(manager)
             .managesSessions(manager, in: app)

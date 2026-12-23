@@ -28,9 +28,9 @@ struct AttachmentRow: View {
                 .clipShape(.rect(cornerRadius: 12))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(file.name).font(.system(size: 15, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                Text(file.name).textSize(15, weight: .medium).lineLimit(1).truncationMode(.middle)
                 Text(file.state.text(host: host))
-                    .font(.system(size: 13))
+                    .textSize(13)
                     .foregroundStyle(Palette.secondaryText)
                     .monospacedDigit()
                     .lineLimit(2)
@@ -45,7 +45,7 @@ struct AttachmentRow: View {
         if let image = file.thumbnail {
             Image(decorative: image, scale: 1).resizable().scaledToFill()
         } else {
-            Image(systemName: "doc").font(.system(size: 20)).foregroundStyle(Palette.secondaryText)
+            Image(systemName: "doc").textSize(20).foregroundStyle(Palette.secondaryText)
         }
     }
 }
@@ -82,7 +82,7 @@ private struct FileButtons: View {
     private func button(_ symbol: String, _ name: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 14, weight: .medium))
+                .textSize(14, weight: .medium)
                 .foregroundStyle(Palette.secondaryText)
                 .frame(width: controlLength, height: controlLength)
                 .contentShape(.rect)

@@ -21,7 +21,7 @@
                 Button("Files", systemImage: "folder") { isPickingFiles = true }
             } label: {
                 Image(systemName: "plus")
-                    .font(.system(size: 20))
+                    .textSize(20)
                     .foregroundStyle(Palette.text)
                     .frame(width: 44, height: 44)
                     .contentShape(.rect)

@@ -12,9 +12,9 @@ struct SidebarView: View {
             TextField("Search", text: $query)
                 .textFieldStyle(.plain)
                 .plainText()
-                .font(.system(size: 15))
+                .textSize(15)
                 .padding(.horizontal, 12)
-                .frame(height: 36)
+                .frame(minHeight: 36)
                 .background(Palette.raised, in: .rect(cornerRadius: 11))
                 .padding(.top, max(titleBarHeight, 14))
 
@@ -22,7 +22,7 @@ struct SidebarView: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(groups) { group in
                         Text(group.server.name)
-                            .font(.system(size: 13, weight: .semibold))
+                            .textSize(13, weight: .semibold)
                             .foregroundStyle(Palette.secondaryText)
                             .padding(.horizontal, 10)
                             .padding(.top, 14)
@@ -30,7 +30,7 @@ struct SidebarView: View {
                             .accessibilityAddTraits(.isHeader)
                         if group.rows.isEmpty {
                             Text("No sessions")
-                                .font(.system(size: 14))
+                                .textSize(14)
                                 .foregroundStyle(Palette.secondaryText)
                                 .padding(.horizontal, 10)
                                 .frame(height: listRowHeight)
@@ -66,10 +66,10 @@ private struct SidebarRow: View {
         Button { workspace.openSession(row.ref) } label: {
             HStack(spacing: 9) {
                 StatusDot(state: state, size: 8)
-                Text(row.session.name).font(.system(size: 15)).lineLimit(1)
+                Text(row.session.name).textSize(15).lineLimit(1)
                 Spacer(minLength: 4)
                 if let provider = row.provider {
-                    Text(provider.name).font(.system(size: 13)).foregroundStyle(Palette.secondaryText)
+                    Text(provider.name).textSize(13).foregroundStyle(Palette.secondaryText)
                 }
             }
             .padding(.horizontal, 10)
@@ -79,7 +79,7 @@ private struct SidebarRow: View {
         }
         .buttonStyle(.plain)
         .contextMenu { SessionActions(row: row) }
-        .accessibilityLabel("\(row.session.name), \(state.name)")
+        .accessibilityLabel("\(row.session.name), \(state.name), \(row.server.name)")
         .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 }

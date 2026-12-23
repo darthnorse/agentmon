@@ -1,4 +1,4 @@
-import AgentMonUI
+@testable import AgentMonUI
 import Testing
 
 @MainActor @Test func rootViewBuilds() {

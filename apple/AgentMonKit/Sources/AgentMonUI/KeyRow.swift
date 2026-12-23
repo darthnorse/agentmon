@@ -16,6 +16,7 @@ struct KeyRow: View {
             }
             action("keyboard.chevron.compact.down", "Hide keyboard", hideKeyboard)
         }
+        .limitsTextSize()
         .frame(height: Self.height)
         .foregroundStyle(Palette.text)
         .background(Palette.sidebar)
@@ -67,7 +68,7 @@ private struct KeyStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 16))
+            .textSize(16)
             .padding(.horizontal, 6)
             .frame(minWidth: 44, minHeight: 44)
             .background(

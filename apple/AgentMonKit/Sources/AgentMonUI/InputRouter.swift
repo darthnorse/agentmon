@@ -3,7 +3,9 @@ import Observation
 import SwiftUI
 
 enum AppCommand: Equatable {
-    case esc, newline, selectTile(Int), copy, paste
+    case esc, newline, copy, paste
+    case newSession, closeTile, nextWaiting, selectTile(Int)
+    case toggleSidebar, showGrid, focus, maximize, biggerText, smallerText
 }
 
 struct Shortcut {
@@ -12,13 +14,28 @@ struct Shortcut {
     let modifiers: EventModifiers
     let command: AppCommand
 
-    /// Everything else, Ctrl+C included, is left to the terminal.
-    static let all = [
+    /// Caught before the terminal sees them. Everything else, Ctrl+C included, is
+    /// left to it.
+    static let terminal = [
         Shortcut(title: "Escape", key: ".", modifiers: .command, command: .esc),
         Shortcut(title: "New Line", key: "\r", modifiers: .shift, command: .newline),
         Shortcut(title: "Copy", key: "c", modifiers: .command, command: .copy),
         Shortcut(title: "Paste", key: "v", modifiers: .command, command: .paste),
     ]
+
+    static let all = terminal + [
+        Shortcut(title: "New Session", key: "n", modifiers: .command, command: .newSession),
+        Shortcut(title: "Close Tile", key: "w", modifiers: .command, command: .closeTile),
+        Shortcut(title: "Next Waiting", key: "j", modifiers: .command, command: .nextWaiting),
+        Shortcut(title: "Sidebar", key: "s", modifiers: [.control, .command], command: .toggleSidebar),
+        Shortcut(title: "Grid", key: "g", modifiers: .command, command: .showGrid),
+        Shortcut(title: "Focus", key: "f", modifiers: [.shift, .command], command: .focus),
+        Shortcut(title: "Maximize", key: "m", modifiers: [.shift, .command], command: .maximize),
+        Shortcut(title: "Bigger Text", key: "+", modifiers: .command, command: .biggerText),
+        Shortcut(title: "Smaller Text", key: "-", modifiers: .command, command: .smallerText),
+    ] + (1...9).map {
+        Shortcut(title: "Session \($0)", key: "\($0)", modifiers: .option, command: .selectTile($0))
+    }
 }
 
 /// - Parameter digit: The physical key in the digit row, so that Option+1 is the
@@ -26,7 +43,7 @@ struct Shortcut {
 func appCommand(digit: Int?, characters: String, modifiers: EventModifiers) -> AppCommand? {
     let modifiers = modifiers.intersection([.shift, .control, .option, .command])
     if modifiers == .option { return digit.map(AppCommand.selectTile) }
-    return Shortcut.all.first { $0.key == characters && $0.modifiers == modifiers }?.command
+    return Shortcut.terminal.first { $0.key == characters && $0.modifiers == modifiers }?.command
 }
 
 /// Sends the key row, hardware shortcuts and pastes to the active session.
@@ -57,6 +74,7 @@ func appCommand(digit: Int?, characters: String, modifiers: EventModifiers) -> A
         case .selectTile(let number): onSelectTile?(number)
         case .copy: copy()
         case .paste: pasteClipboard()
+        default: break
         }
     }
 

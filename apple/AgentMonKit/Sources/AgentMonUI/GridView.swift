@@ -79,10 +79,10 @@ private struct RailItem: View {
             VStack(spacing: 0) {
                 HStack(spacing: 8) {
                     StatusDot(state: state, size: 8)
-                    Text(name).font(.system(size: 15, weight: .bold)).lineLimit(1)
+                    Text(name).textSize(15, weight: .bold).lineLimit(1)
                     Spacer(minLength: 4)
                     Text(state.name)
-                        .font(.system(size: 13))
+                        .textSize(13)
                         .foregroundStyle(state == .blocked ? Palette.blocked : Palette.secondaryText)
                 }
                 .padding(.horizontal, 13)
@@ -101,7 +101,7 @@ private struct RailItem: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(name), \(state.name)")
+        .accessibilityLabel("\(name), \(state.name), \(app.host(of: ref))")
         .accessibilityAddTraits(.isButton)
     }
 }

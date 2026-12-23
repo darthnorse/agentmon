@@ -10,10 +10,13 @@ struct SessionListView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    Text("Sessions").font(.system(size: 32, weight: .bold, design: .rounded))
+                    Text("Sessions")
+                        .textSize(32, weight: .bold, design: .rounded)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
                     Spacer()
                     NewSessionButton()
-                    AppMenu(app: app)
+                    AppMenu(app: app).limitsTextSize()
                 }
                 .padding(.bottom, 8)
 
@@ -79,26 +82,41 @@ struct SessionRowView: View {
     let row: SessionRow
     let state: SessionState
     let since: Date?
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
+        // Side by side, the largest sizes leave no room for either.
+        let layout =
+            textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
         HStack(spacing: 12) {
             StatusDot(state: state, size: 10)
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 7) {
-                    Text(row.session.name).font(.system(size: 18, weight: .bold, design: .rounded)).lineLimit(1)
-                    if let provider = row.provider { ProviderTag(provider: provider) }
-                }
-                Text(folderName(row.session.cwd))
-                    .font(.system(size: 14))
-                    .foregroundStyle(Palette.secondaryText)
-                    .lineLimit(1)
+            layout {
+                summary
+                if !textSize.isAccessibilitySize { Spacer(minLength: 0) }
+                StatusText(state: state, since: since, size: 15)
             }
-            Spacer(minLength: 8)
-            StatusText(state: state, since: since, size: 15)
+            Spacer(minLength: 0)
         }
         .frame(minHeight: 58)
         .contentShape(.rect)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(row.session.name), \(state.name), \(row.server.name)")
+        .accessibilityValue([row.provider?.name, folderName(row.session.cwd)].compactMap(\.self).joined(separator: ", "))
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private var summary: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 7) {
+                Text(row.session.name).textSize(18, weight: .bold, design: .rounded).lineLimit(1)
+                if let provider = row.provider { ProviderTag(provider: provider) }
+            }
+            Text(folderName(row.session.cwd))
+                .textSize(14)
+                .foregroundStyle(Palette.secondaryText)
+                .lineLimit(1)
+        }
     }
 }
 

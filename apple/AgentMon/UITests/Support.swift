@@ -89,8 +89,9 @@ import XCTest
     }
 
     private func fill(_ field: XCUIElement, _ text: String) {
-        field.tap()
         let old = field.value as? String ?? ""
+        if old == text { return }
+        field.tap()
         if !old.isEmpty, old != field.placeholderValue {
             field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count))
         }

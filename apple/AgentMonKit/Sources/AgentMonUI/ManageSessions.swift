@@ -109,10 +109,11 @@ private struct SessionForm: View {
                     .foregroundStyle(Palette.secondaryText)
             }
             Button(isNew ? "Create" : "Rename", action: submit).disabled(!isComplete)
-            Button("Cancel") { dismiss() }
-                .buttonStyle(.plain)
-                .keyboardShortcut(.cancelAction)
-                .frame(maxWidth: .infinity, minHeight: 44)
+            Button { dismiss() } label: {
+                Text("Cancel").frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut(.cancelAction)
         }
         .onSubmit(submit)
         .onAppear {
