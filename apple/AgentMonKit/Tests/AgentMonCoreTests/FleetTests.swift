@@ -6,23 +6,6 @@ import Testing
 @MainActor @Suite struct FleetTests {
     typealias Reply = StubURLProtocol.Reply
 
-    /// A hub whose answers can change as the test goes.
-    private final class Hub: Sendable {
-        private let answers = Mutex<[String: Reply]>([:])
-
-        func set(_ path: String, _ reply: Reply) { answers.withLock { $0[path] = reply } }
-
-        func client() throws -> HubClient {
-            let host = "\(UUID().uuidString.lowercased()).example"
-            return HubClient(
-                address: try HubAddress(userInput: host, allowLocalHTTP: false), tokens: MemoryTokenStore("T"),
-                configuration: StubURLProtocol.configuration(host: host, script: .init { [self] request in
-                    let path = request.url.components(separatedBy: "/api/v1/")[1]
-                    return answers.withLock { $0[path] } ?? Reply(status: 404)
-                }))
-        }
-    }
-
     private static func sessions(_ list: (name: String, pane: String)..., server: String = "s1", delay: TimeInterval = 0) -> Reply {
         let sessions = list.map {
             #"{"name":"\#($0.name)","server":"\#(server)","target":"default","cwd":"/","command":"bash","#
@@ -34,8 +17,8 @@ import Testing
     private static let twoServers = Reply.json(
         #"[{"id":"s1","name":"one","labels":[],"enabled":true},{"id":"s2","name":"two","labels":[],"enabled":true}]"#)
 
-    private func start() async throws -> (Hub, Fleet) {
-        let hub = Hub()
+    private func start() async throws -> (StubHub, Fleet) {
+        let hub = StubHub()
         hub.set("servers", Self.twoServers)
         hub.set("servers/s1/sessions", Self.sessions(("a", "%1"), ("b", "%2")))
         hub.set("servers/s2/sessions", Self.sessions(("c", "%1"), server: "s2"))

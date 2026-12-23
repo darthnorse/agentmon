@@ -1,0 +1,212 @@
+@testable import AgentMonCore
+import Foundation
+import Testing
+
+private let me = #"{"principalId":"p","username":"dev","displayName":"Dev","csrfToken":"c"}"#
+private let mustChange = #"{"principalId":"p","username":"dev","displayName":"Dev","csrfToken":"c","mustChangePassword":true}"#
+private let expired = StubURLProtocol.Reply.json(#"{"error":"unauthorized"}"#, status: 401)
+
+@MainActor @Suite struct AppModelTests {
+    @MainActor final class Fixture {
+        let hub = StubHub()
+        let tokens: MemoryTokenStore
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        var connections: [RecordingConnection] = []
+        private(set) var app: AppModel!
+
+        init(token: String? = "T", savedAddress: Bool = true) {
+            let tokens = MemoryTokenStore(token)
+            self.tokens = tokens
+            if savedAddress { defaults.set("https://\(hub.host)", forKey: "hubAddress") }
+            hub.set("me", .json(me))
+            hub.set("seen", .json("", status: 204))
+            hub.set("auth/logout", .json("", status: 204))
+            hub.set("events", .json("event: snapshot\ndata: []\n\n"))
+            hub.set("servers", .json(#"[{"id":"s1","name":"one","labels":[],"enabled":true}]"#))
+            hub.set("servers/s1/sessions", .json(#"""
+                [{"name":"api","server":"s1","target":"default","cwd":"/","command":"claude","windows":[
+                  {"id":"@1","index":"0","name":"w","panes":[{"id":"%1","command":"claude","cwd":"/","width":80,"height":24}]}]}]
+                """#))
+            app = AppModel(
+                defaults: defaults, allowLocalHTTP: false, configuration: hub.configuration,
+                makeTokens: { _ in tokens },
+                makeConnection: { [weak self] _, _ in
+                    let connection = RecordingConnection()
+                    self?.connections.append(connection)
+                    return connection
+                })
+        }
+
+        func openFirst() async throws {
+            await app.launch()
+            try await eventually { self.app.fleet?.rows.isEmpty == false }
+            app.open(testRef)
+        }
+
+        var seenPosts: Int { hub.received.count { $0.url.hasSuffix("/seen") } }
+    }
+
+    @Test func aStoredSignInGoesStraightToTheSessions() async throws {
+        let it = Fixture()
+        #expect(it.app.phase == .launching)
+        await it.app.launch()
+        #expect(it.app.phase == .ready)
+        try await eventually { it.app.fleet?.rows.count == 1 }
+    }
+
+    @Test func withoutASignInTheAddressIsStillRemembered() async {
+        let it = Fixture(token: nil)
+        await it.app.launch()
+        #expect(it.app.phase == .signedOut)
+        #expect(it.app.hubAddress == "https://\(it.hub.host)")
+        #expect(it.hub.received.isEmpty)
+        let new = Fixture(token: nil, savedAddress: false)
+        await new.app.launch()
+        #expect(new.app.phase == .signedOut)
+    }
+
+    @Test func anExpiredSignInAtLaunchAsksAgain() async {
+        let it = Fixture()
+        it.hub.set("me", expired)
+        await it.app.launch()
+        #expect(it.app.phase == .signedOut)
+        #expect(it.tokens.load() == nil)
+    }
+
+    @Test func anExpiredSignInLaterClosesEverything() async throws {
+        let it = Fixture()
+        try await it.openFirst()
+        #expect(it.connections[0].log == ["open"])
+        it.hub.set("servers", expired)
+        await it.app.fleet?.refresh()
+        #expect(it.app.phase == .signedOut)
+        #expect(it.connections[0].log == ["open", "close"])
+        #expect(it.app.current == nil)
+        #expect(it.app.fleet == nil)
+    }
+
+    @Test func anUnreachableHubIsNotASignOut() async throws {
+        let it = Fixture()
+        it.hub.set("me", .init(failure: .cannotFindHost))
+        it.hub.set("servers", .init(failure: .cannotFindHost))
+        await it.app.launch()
+        #expect(it.app.phase == .ready)
+        try await eventually { it.app.fleet?.isOffline == true }
+        #expect(it.tokens.load() == "T")
+    }
+
+    @Test func signingInRemembersTheHub() async throws {
+        let it = Fixture(token: nil, savedAddress: false)
+        it.hub.set("auth/login", .json(me, headers: ["Set-Cookie": "agentmon_session=T1; Path=/"]))
+        await it.app.launch()
+        try await it.app.signIn(address: it.hub.host, username: "dev", password: "pw")
+        #expect(it.app.phase == .ready)
+        #expect(it.tokens.load() == "T1")
+        #expect(it.defaults.string(forKey: "hubAddress") == "https://\(it.hub.host)")
+    }
+
+    @Test func aFailedSignInStaysOnTheForm() async throws {
+        let it = Fixture(token: nil)
+        it.hub.set("auth/login", .json(#"{"error":"invalid credentials"}"#, status: 401))
+        await it.app.launch()
+        await #expect(throws: HubError.rejected(status: 401, message: "invalid credentials")) {
+            try await it.app.signIn(address: it.hub.host, username: "dev", password: "pw")
+        }
+        await #expect(throws: HubAddress.Problem.insecure) {
+            try await it.app.signIn(address: "http://\(it.hub.host)", username: "dev", password: "pw")
+        }
+        #expect(it.app.phase == .signedOut)
+    }
+
+    @Test func aPasswordThatMustChangeComesFirst() async throws {
+        let it = Fixture()
+        it.hub.set("me", .json(mustChange))
+        it.hub.set("auth/password", .json("", status: 204))
+        await it.app.launch()
+        #expect(it.app.phase == .mustChangePassword)
+        #expect(!it.hub.received.contains { $0.url.hasSuffix("/servers") })
+        try await it.app.changePassword(current: "old", new: "new password")
+        #expect(it.app.phase == .ready)
+    }
+
+    @Test func signingOutForgetsEverything() async throws {
+        let it = Fixture()
+        try await it.openFirst()
+        await it.app.signOut()
+        #expect(it.app.phase == .signedOut)
+        #expect(it.tokens.load() == nil)
+        #expect(it.connections[0].log == ["open", "close"])
+        #expect(it.app.fleet == nil && it.app.current == nil)
+        #expect(it.hub.received.contains { $0.url.hasSuffix("/auth/logout") })
+    }
+
+    @Test func theBackgroundGivesSizesBack() async throws {
+        let it = Fixture()
+        try await it.openFirst()
+        it.app.enteredBackground()
+        #expect(it.connections[0].log == ["open", "close"])
+        it.app.enteredForeground()
+        #expect(it.connections[0].log == ["open", "close", "open"])
+    }
+
+    @Test func openingASessionMarksItSeen() async throws {
+        let it = Fixture()
+        let key = SessionKey(serverID: "s1", target: "default", session: "api")
+        try await it.openFirst()
+        try await eventually { it.seenPosts == 1 }
+        it.app.receive(.change(StateEventFrame(server: "s1", target: "default", session: "api", state: .done)))
+        #expect(it.app.states.state(of: key, fallback: nil) == .idle)
+        try await eventually { it.seenPosts == 2 }
+        it.app.closeCurrent()
+        it.app.receive(.change(StateEventFrame(server: "s1", target: "default", session: "api", state: .done)))
+        #expect(it.app.states.state(of: key, fallback: nil) == .done)
+    }
+
+    @Test func theFocusFollowsARename() async throws {
+        let it = Fixture()
+        try await it.openFirst()
+        it.hub.set("servers/s1/sessions", .json(#"""
+            [{"name":"web","server":"s1","target":"default","cwd":"/","command":"claude","windows":[
+              {"id":"@1","index":"0","name":"w","panes":[{"id":"%1","command":"claude","cwd":"/"}]}]}]
+            """#))
+        await it.app.fleet?.refresh()
+        it.app.receive(.change(StateEventFrame(server: "s1", target: "default", session: "web", state: .done)))
+        #expect(it.app.states.state(of: SessionKey(serverID: "s1", target: "default", session: "web"), fallback: nil) == .idle)
+    }
+}
+
+@Suite struct SessionListTests {
+    private let servers = ["a", "b", "c"].map {
+        ServerSummary(id: $0, name: "host \($0)", labels: [], enabled: true, state: .unknown)
+    }
+
+    private func row(_ server: Int, _ name: String) -> SessionRow {
+        let pane = Pane(id: "%\(name)", command: "bash", cwd: "/", width: nil, height: nil)
+        let session = Session(
+            name: name, server: servers[server].id, target: "t", cwd: "/src/\(name)", command: "bash",
+            windows: [], state: .unknown, sizedBy: 0)
+        return SessionRow(server: servers[server], session: session, pane: pane, paneCount: 1)
+    }
+
+    private func groups(_ states: [String: SessionState], query: String = "") -> [String] {
+        let rows = [row(0, "x"), row(0, "y"), row(1, "z")]
+        return hostGroups(servers, rows, query: query) { states[$0.session.name] ?? .idle }
+            .map { "\($0.server.id): \($0.rows.map(\.session.name).joined(separator: " "))" }
+    }
+
+    @Test func groupsByHostAndKeepsEmptyHosts() {
+        #expect(groups([:]) == ["a: x y", "b: z", "c: "])
+    }
+
+    @Test func blockedSessionsAndTheirHostsComeFirst() {
+        #expect(groups(["y": .blocked]) == ["a: y x", "b: z", "c: "])
+        #expect(groups(["z": .blocked, "y": .working]) == ["b: z", "a: y x", "c: "])
+    }
+
+    @Test func searchMatchesNameHostAndFolder() {
+        #expect(groups([:], query: "Z") == ["b: z"])
+        #expect(groups([:], query: "host A") == ["a: x y"])
+        #expect(groups([:], query: "src/y") == ["a: y"])
+        #expect(groups([:], query: "nothing") == [])
+    }
+}

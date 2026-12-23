@@ -7,9 +7,12 @@
     final class KeyboardBar: UIInputView {
         private let row: UIHostingController<KeyRow>
 
-        init(router: InputRouter) {
-            row = UIHostingController(rootView: KeyRow(router: router) {
-                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        /// - Parameter field: The view whose keyboard this is. Asking the first
+        ///   responder through UIKit instead passes SwiftTerm by, which declines
+        ///   actions it doesn't know.
+        init(router: InputRouter, field: UIResponder) {
+            row = UIHostingController(rootView: KeyRow(router: router) { [weak field] in
+                _ = field?.resignFirstResponder()
             })
             super.init(frame: CGRect(x: 0, y: 0, width: 320, height: 48), inputViewStyle: .keyboard)
             row.safeAreaRegions = []

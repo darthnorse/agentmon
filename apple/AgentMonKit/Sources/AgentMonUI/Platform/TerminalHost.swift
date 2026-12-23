@@ -39,10 +39,15 @@ import SwiftUI
         var options = TerminalOptions.default
         options.scrollback = 5000
         options.kittyClipboardPolicy = []
+        // Set by the UI tests.
+        if UserDefaults.standard.bool(forKey: "steadyCursor") { options.cursorStyle = .steadyBlock }
         view = SessionTerminalView(
             frame: CGRect(x: 0, y: 0, width: 640, height: 400), font: Self.font(Self.defaultFontSize), options: options)
         delegate = Delegate(session)
         view.terminalDelegate = delegate
+        #if os(iOS)
+            view.accessibilityIdentifier = "terminal"
+        #endif
         apply(.dark)
         setGrid(grid)
     }
@@ -125,7 +130,7 @@ final class SessionTerminalView: TerminalView {
     #else
         fileprivate func attach(_ router: InputRouter?) {
             self.router = router
-            inputAccessoryView = router.map(KeyboardBar.init)
+            inputAccessoryView = router.map { KeyboardBar(router: $0, field: self) }
             keyboardAppearance = .dark
         }
 

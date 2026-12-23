@@ -10,6 +10,8 @@ import Observation
     public var rows: [SessionRow] { sessionRows(servers, sessions) }
 
     @ObservationIgnored public var onUnauthorized: (() -> Void)?
+    /// Called after a server's sessions have been taken in.
+    @ObservationIgnored public var onListed: (() -> Void)?
 
     private var sessions: [String: [Session]] = [:]
     @ObservationIgnored private var listedAt: [String: Date] = [:]
@@ -87,6 +89,7 @@ import Observation
             listedAt[serverID] = requestedAt
             sessions[serverID] = list
             for session in tracked.values where session.ref.serverID == serverID { report(to: session) }
+            onListed?()
         } catch {
             fail(error)
         }

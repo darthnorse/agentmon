@@ -15,7 +15,7 @@ Self-hosted fleet monitor + browser terminal for tmux-based agent sessions, plus
   If `GOCACHE` is read-only, prefix `GOCACHE=/tmp/agentmon-go-cache`.
 - **Web:** `cd web && npm run typecheck && npm run test:run`.
   Add `npm run build` when you touch the service worker (`web/src/sw.ts`) or code it bundles.
-- **Apple:** `apple/scripts/check.sh` (sharing rule, package tests, Mac and iOS builds). `AGENTMON_PASSWORD=… apple/scripts/dev-hub.sh` starts a throwaway hub, agent and tmux server to run the app against.
+- **Apple:** `apple/scripts/check.sh` (sharing rule, package tests, Mac and iOS builds). `AGENTMON_PASSWORD=… apple/scripts/dev-hub.sh` starts a throwaway hub, agent and tmux server to run the app against. `apple/scripts/ui-test.sh` runs the UI tests on several simulators at once.
 - **Full artifact:** `make build` (embeds the SPA + cross-compiled agents into the hub binary).
 
 ## Review

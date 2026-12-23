@@ -2,3 +2,4 @@ AGENTMON_BUNDLE_ID = com.example.agentmon
 DEVELOPMENT_TEAM =
 
 #include? "Local.xcconfig"
+ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon

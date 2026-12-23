@@ -18,7 +18,8 @@ root=$(mktemp -d /tmp/agentmon-dev.XXXXXX)
 export GOCACHE="${GOCACHE:-$(go env GOCACHE)}" GOMODCACHE="${GOMODCACHE:-$(go env GOMODCACHE)}"
 pids=()
 cleanup() {
-  trap - EXIT INT TERM
+  trap - EXIT
+  trap '' INT TERM
   [ ${#pids[@]} -eq 0 ] || kill "${pids[@]}" 2>/dev/null || true
   tmux -L "$socket" kill-server 2>/dev/null || true
   rm -rf "$root"

@@ -101,7 +101,7 @@ import SwiftUI
             view.keyboardAppearance = .dark
             view.textContainerInset = UIEdgeInsets(top: 11, left: 0, bottom: 11, right: 0)
             view.accessibilityIdentifier = "message"
-            view.inputAccessoryView = KeyboardBar(router: router)
+            view.inputAccessoryView = KeyboardBar(router: router, field: view)
             view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             return view
         }

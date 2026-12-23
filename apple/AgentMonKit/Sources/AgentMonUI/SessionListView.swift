@@ -1,0 +1,101 @@
+import AgentMonCore
+import SwiftUI
+
+struct SessionListView: View {
+    let app: AppModel
+    let fleet: Fleet
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Text("Sessions").font(.system(size: 32, weight: .bold, design: .rounded))
+                    Spacer()
+                    Menu {
+                        Button("Sign out", role: .destructive) { Task { await app.signOut() } }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .frame(width: 44, height: 44)
+                            .background(Palette.raised, in: .circle)
+                            .overlay { Circle().strokeBorder(Palette.ring) }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("More")
+                }
+                .padding(.bottom, 8)
+
+                if fleet.isOffline {
+                    Label("Offline. Showing the last known sessions.", systemImage: "wifi.slash")
+                        .font(.callout)
+                        .foregroundStyle(Palette.secondaryText)
+                        .padding(.vertical, 8)
+                }
+
+                ForEach(hostGroups(fleet.servers, fleet.rows, query: "", state: app.state)) { group in
+                    Text(group.server.name)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Palette.secondaryText)
+                        .padding(.top, 18)
+                        .padding(.bottom, 4)
+                        .accessibilityAddTraits(.isHeader)
+                    if group.rows.isEmpty {
+                        Text("No sessions").foregroundStyle(Palette.secondaryText).padding(.vertical, 10)
+                    }
+                    ForEach(group.rows) { row in
+                        Button { app.open(row.ref) } label: {
+                            SessionRowView(row: row, state: app.state(row), since: app.states.since(row.key))
+                        }
+                        .buttonStyle(.plain)
+                        .overlay(alignment: .bottom) { Palette.divider.frame(height: 1) }
+                    }
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+            .frame(maxWidth: 700)
+            .frame(maxWidth: .infinity)
+        }
+        .foregroundStyle(Palette.text)
+        .background(Palette.background)
+    }
+}
+
+extension AppModel {
+    func state(_ row: SessionRow) -> SessionState { states.state(of: row.key, fallback: row.session.state) }
+}
+
+struct SessionRowView: View {
+    let row: SessionRow
+    let state: SessionState
+    let since: Date?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            StatusDot(state: state, size: 10)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 7) {
+                    Text(row.session.name).font(.system(size: 18, weight: .bold)).lineLimit(1)
+                    if let provider = row.provider { ProviderTag(provider: provider) }
+                }
+                Text(folderName(row.session.cwd))
+                    .font(.system(size: 14))
+                    .foregroundStyle(Palette.secondaryText)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            TimelineView(.everyMinute) { time in
+                Text(statusText(state, since: since, now: max(time.date, .now)))
+                    .font(.system(size: 15))
+                    .foregroundStyle(state == .blocked ? Palette.blocked : Palette.secondaryText)
+                    .lineLimit(1)
+            }
+        }
+        .frame(minHeight: 58)
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+func folderName(_ path: String) -> String {
+    path.split(separator: "/").last.map(String.init) ?? path
+}

@@ -7,9 +7,12 @@ struct KeyRow: View {
     let hideKeyboard: () -> Void
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            keys.frame(maxWidth: .infinity)
-            ScrollView(.horizontal) { keys }.scrollIndicators(.hidden)
+        HStack(spacing: 0) {
+            ViewThatFits(in: .horizontal) {
+                keys.frame(maxWidth: .infinity)
+                ScrollView(.horizontal) { keys }.scrollIndicators(.hidden)
+            }
+            action("keyboard.chevron.compact.down", "Hide keyboard", hideKeyboard)
         }
         .frame(height: 48)
         .foregroundStyle(Palette.text)
@@ -29,7 +32,6 @@ struct KeyRow: View {
             key("⏎", "New line", .newline)
             action("doc.on.doc", "Copy") { router.copy() }
             action("doc.on.clipboard", "Paste") { router.pasteClipboard() }
-            action("keyboard.chevron.compact.down", "Hide keyboard", hideKeyboard)
         }
     }
 

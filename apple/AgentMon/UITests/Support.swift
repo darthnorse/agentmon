@@ -1,0 +1,87 @@
+import XCTest
+
+/// Runs against `apple/scripts/ui-test.sh`, which gives each device a session of
+/// its own whose program writes down every byte it receives.
+@MainActor enum Hub {
+    static let address = "http://localhost:18378"
+    static let password = environment("AGENTMON_PASSWORD")
+    static let session = environment("AGENTMON_SESSION")
+
+    static var received: [UInt8] {
+        Array(FileManager.default.contents(atPath: environment("AGENTMON_KEYS") + "/" + session) ?? Data())
+    }
+
+    private static func environment(_ name: String) -> String {
+        ProcessInfo.processInfo.environment[name] ?? ""
+    }
+}
+
+@MainActor extension XCUIApplication {
+    var terminal: XCUIElement { descendants(matching: .any)["terminal"].firstMatch }
+    var message: XCUIElement { textViews["message"] }
+    var sessionsTitle: XCUIElement { staticTexts["Sessions"] }
+    var escapeKey: XCUIElement { buttons["Escape"].firstMatch }
+
+    /// XCTest waits for animations to end before every step, and a blinking
+    /// cursor never does.
+    func start() {
+        launchArguments = ["-steadyCursor", "YES"]
+        launch()
+    }
+
+    func launchSignedOut() {
+        start()
+        if sessionsTitle.waitForExistence(timeout: 5) { signOut() }
+        XCTAssertTrue(textFields["address"].waitForExistence(timeout: 10))
+    }
+
+    func launchSignedIn() {
+        start()
+        if !sessionsTitle.waitForExistence(timeout: 5) {
+            signIn(password: Hub.password)
+            XCTAssertTrue(sessionsTitle.waitForExistence(timeout: 10))
+            // Clears the system's offer to save the password.
+            terminate()
+            start()
+        }
+        XCTAssertTrue(sessionsTitle.waitForExistence(timeout: 10))
+    }
+
+    func signIn(password: String) {
+        fill(textFields["address"], Hub.address)
+        fill(textFields["username"], "dev")
+        fill(secureTextFields["password"], password)
+        buttons["Sign in"].tap()
+    }
+
+    func signOut() {
+        buttons["More"].tap()
+        buttons["Sign out"].tap()
+    }
+
+    func openSession() {
+        let row = buttons.containing(NSPredicate(format: "label CONTAINS %@", Hub.session)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertTrue(waitUntil { row.isHittable })
+        row.tap()
+        XCTAssertTrue(terminal.waitForExistence(timeout: 10))
+    }
+
+    private func fill(_ field: XCUIElement, _ text: String) {
+        field.tap()
+        let old = field.value as? String ?? ""
+        if !old.isEmpty, old != field.placeholderValue {
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count))
+        }
+        field.typeText(text)
+    }
+}
+
+@MainActor func waitUntil(timeout: TimeInterval = 5, _ condition: () -> Bool) -> Bool {
+    let end = Date.now + timeout
+    while Date.now < end {
+        if condition() { return true }
+        RunLoop.current.run(until: .now + 0.05)
+    }
+    return condition()
+}

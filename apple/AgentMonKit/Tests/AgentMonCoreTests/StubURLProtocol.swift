@@ -1,6 +1,8 @@
 import Foundation
 import Synchronization
 
+@testable import AgentMonCore
+
 /// Answers a test's requests in process. Each test uses its own host, so tests
 /// can run at the same time.
 final class StubURLProtocol: URLProtocol, @unchecked Sendable {
@@ -106,5 +108,40 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
             data.append(contentsOf: buffer[..<count])
         }
         return String(decoding: data, as: UTF8.self)
+    }
+}
+
+/// A hub whose answers, by path under /api/v1/, can change as a test goes.
+final class StubHub: Sendable {
+    let host = "\(UUID().uuidString.lowercased()).example"
+    let configuration: URLSessionConfiguration
+    private let script: StubURLProtocol.Script
+    private let answers: Answers
+
+    private final class Answers: Sendable {
+        private let byPath = Mutex<[String: StubURLProtocol.Reply]>([:])
+        subscript(path: String) -> StubURLProtocol.Reply? {
+            get { byPath.withLock { $0[path] } }
+            set { byPath.withLock { $0[path] = newValue } }
+        }
+    }
+
+    init() {
+        let answers = Answers()
+        self.answers = answers
+        script = StubURLProtocol.Script { request in
+            answers[String(request.url.components(separatedBy: "/api/v1/")[1])] ?? .init(status: 404)
+        }
+        configuration = StubURLProtocol.configuration(host: host, script: script)
+    }
+
+    var received: [StubURLProtocol.Received] { script.received }
+
+    func set(_ path: String, _ reply: StubURLProtocol.Reply) { answers[path] = reply }
+
+    func client() throws -> HubClient {
+        HubClient(
+            address: try HubAddress(userInput: host, allowLocalHTTP: false), tokens: MemoryTokenStore("T"),
+            configuration: configuration)
     }
 }

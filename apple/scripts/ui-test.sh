@@ -1,0 +1,49 @@
+#!/bin/bash
+# UI tests on several simulators at once, against a throwaway hub.
+#   apple/scripts/ui-test.sh                   the usual devices
+#   apple/scripts/ui-test.sh "iPhone Duo"      only this one
+# ONLY=AgentMonUITests/KeyboardTests narrows the tests.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[ $# -gt 0 ] || set -- "iPhone Duo" "iPad Pro 11-inch (M5)" "iPhone 18 Pro"
+
+out=$PWD/.build/ui-test
+rm -rf "$out" && mkdir -p "$out/keys"
+sessions=()
+for i in $(seq $#); do sessions+=("device$i"); done
+
+export AGENTMON_PASSWORD=dev-password AGENTMON_KEYS=$out/keys AGENTMON_SESSIONS="${sessions[*]}"
+# shellcheck disable=SC2016 # expanded by the shell in the pane
+export AGENTMON_SHELL='stty raw -echo; exec cat > "$AGENTMON_KEYS/$(tmux display-message -p "#S")"'
+scripts/dev-hub.sh > "$out/hub.log" 2>&1 & hub=$!
+pids=()
+trap 'kill $hub ${pids[@]+"${pids[@]}"} 2>/dev/null; wait $hub 2>/dev/null || true' EXIT
+trap 'exit 130' INT TERM
+
+project=(-project AgentMon/AgentMon.xcodeproj -scheme AgentMon -derivedDataPath .build/xcode-ui -skipPackagePluginValidation)
+timeout 400 xcodebuild build-for-testing -quiet "${project[@]}" -destination 'generic/platform=iOS Simulator' \
+  > "$out/build.log" 2>&1 || { grep -E 'error:' "$out/build.log" | sort -u; exit 1; }
+until grep -q '^ready' "$out/hub.log"; do
+  kill -0 $hub 2>/dev/null || { cat "$out/hub.log"; exit 1; }
+  sleep 0.2
+done
+
+i=0
+for device in "$@"; do
+  i=$((i + 1))
+  TEST_RUNNER_AGENTMON_PASSWORD=$AGENTMON_PASSWORD TEST_RUNNER_AGENTMON_KEYS=$AGENTMON_KEYS \
+    TEST_RUNNER_AGENTMON_SESSION=device$i \
+    timeout 500 xcodebuild test-without-building "${project[@]}" \
+    -destination "platform=iOS Simulator,name=$device,OS=latest" \
+    -collect-test-diagnostics never ${ONLY:+-only-testing:"$ONLY"} -resultBundlePath "$out/device$i.xcresult" > "$out/device$i.log" 2>&1 & pids+=($!)
+done
+
+failed=0
+i=0
+for device in "$@"; do
+  if wait "${pids[$i]}"; then result=ok; else result=FAIL; failed=1; fi
+  i=$((i + 1))
+  echo "$result  $device ($out/device$i.log)"
+  grep -E "error: -|Test Case.*(passed|failed)|xcodebuild: error" "$out/device$i.log" | sort -u || true
+done
+exit $failed
