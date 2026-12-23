@@ -62,20 +62,29 @@ type app struct {
 	refused  []string
 }
 
+// open starts a conversation in a new home, or resumes one in the current home.
 func open(t *testing.T, command string, s conversation.Start) *app {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	if s.ID == "" {
+		t.Setenv("HOME", t.TempDir())
+		t.Setenv("CLAUDE_CONFIG_DIR", "")
+	}
 	if s.Folder == "" {
 		s.Folder = t.TempDir()
 	}
 	c := conversation.New("claude", time.Now)
-	a := &app{t: t, adapter: New(c, command).(*adapter), folder: s.Folder}
-	if err := a.adapter.Start(s); err != nil {
+	adapter := New(c, command).(*adapter)
+	if err := adapter.Start(s); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(a.adapter.Close)
+	t.Cleanup(adapter.Close)
+	a := serve(t, c, adapter)
+	a.adapter, a.folder = adapter, s.Folder
+	return a
+}
 
+func serve(t *testing.T, c *conversation.Conversation, adapter conversation.Adapter) *app {
+	t.Helper()
 	dir, err := os.MkdirTemp("/tmp", "agentmon-")
 	if err != nil {
 		t.Fatal(err)
@@ -84,13 +93,14 @@ func open(t *testing.T, command string, s conversation.Start) *app {
 	socket := filepath.Join(dir, "sockets", "1.sock")
 	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan error, 1)
-	go func() { served <- conversation.Serve(ctx, socket, c, a.adapter) }()
+	go func() { served <- conversation.Serve(ctx, socket, c, adapter) }()
 	t.Cleanup(func() {
 		cancel()
 		if err := <-served; err != nil {
 			t.Errorf("Serve: %v", err)
 		}
 	})
+	a := &app{t: t}
 	eventually(t, "a connection", func() bool {
 		a.conn, err = conversation.Dial(ctx, socket)
 		return err == nil
@@ -173,28 +183,32 @@ func (a *app) say(text string) (id string) {
 	return id
 }
 
-// shown words each item in one line.
 func (a *app) shown() []string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	var out []string
 	for _, item := range a.items {
-		line := item.Kind
-		if item.Unread {
-			line += " (unread)"
-		}
-		if s := item.Step; s != nil {
-			line += fmt.Sprintf(" %s, %s: %s", s.Verb, s.State, s.Title)
-		}
-		if item.Text != "" {
-			line += " " + item.Text
-		}
-		if item.Offer != "" {
-			line += " (offers " + item.Offer + ")"
-		}
-		out = append(out, line)
+		out = append(out, words(item))
 	}
 	return out
+}
+
+// words puts an item in one line.
+func words(item conversation.Item) string {
+	line := item.Kind
+	if item.Unread {
+		line += " (unread)"
+	}
+	if s := item.Step; s != nil {
+		line += fmt.Sprintf(" %s, %s: %s", s.Verb, s.State, s.Title)
+	}
+	if item.Text != "" {
+		line += " " + item.Text
+	}
+	if item.Offer != "" {
+		line += " (offers " + item.Offer + ")"
+	}
+	return line
 }
 
 func (a *app) check(want ...string) {
@@ -488,7 +502,9 @@ func TestHowClaudeIsStarted(t *testing.T) {
 		t.Errorf("process %s is in group %s", pid, group)
 	}
 
-	a = open(t, notes, conversation.Start{ID: "abc", Model: "opus", Mode: "plan"})
+	folder := t.TempDir()
+	store(t, filepath.Join(os.Getenv("HOME"), ".claude"), "abc", fmt.Sprintf(`{"type":"mode","cwd":%q}`, folder))
+	a = open(t, notes, conversation.Start{ID: "abc", Folder: folder, Model: "opus", Mode: "plan"})
 	if got, want := in("args"), usual+" --resume abc --permission-mode plan --model opus"; got != want {
 		t.Errorf("arguments\n%s\nwant\n%s", got, want)
 	}
@@ -511,6 +527,7 @@ func TestStartAgainAfterAStartThatFailed(t *testing.T) {
 	defer a.Close()
 
 	resumed := conversation.Start{ID: "abc", Folder: t.TempDir(), Model: "opus", Mode: "plan"}
+	store(t, filepath.Join(os.Getenv("HOME"), ".claude"), "abc", fmt.Sprintf(`{"type":"mode","cwd":%q}`, resumed.Folder))
 	if err := a.Start(resumed); err == nil {
 		t.Error("it started")
 	}

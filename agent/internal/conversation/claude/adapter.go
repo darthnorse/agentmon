@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"slices"
@@ -31,8 +32,8 @@ type adapter struct {
 	command  string
 	patience time.Duration // for Claude to take a message, and to end
 
-	run    *run   // nil unless the last start succeeded
-	unused string // id of a conversation that Claude has not stored yet
+	run     *run   // nil unless the last start succeeded
+	created string // id of the conversation that began here, if one did
 }
 
 // New returns an adapter that runs command, the name or path of Claude Code.
@@ -41,19 +42,27 @@ func New(c *conversation.Conversation, command string) conversation.Adapter {
 }
 
 func (a *adapter) Start(s conversation.Start) error {
-	if a.run != nil && a.run.hasBegun() {
-		a.unused = ""
-	}
 	a.run = nil
 	if s.ID == "" {
 		s.ID = conversation.NewID()
-		a.unused = s.ID
+		a.created = s.ID
 	}
+	items, folder, err := history(claudeHome(), s.ID)
+	s.Folder = cmp.Or(folder, s.Folder)
 	// Also when it fails: these are what the next start is given.
 	a.c.Update(func(state *conversation.State) {
 		state.ID, state.Folder, state.Model, state.Mode = s.ID, s.Folder, s.Model, s.Mode
 	})
-	r, err := start(a.c, a.command, s, s.ID == a.unused)
+	stored := err == nil
+	switch {
+	case stored:
+		a.c.Restore(items)
+	case !errors.Is(err, fs.ErrNotExist):
+		return err
+	case s.ID != a.created:
+		return fmt.Errorf("Claude has no conversation %s on this host", s.ID)
+	}
+	r, err := start(a.c, a.command, s, stored)
 	if err != nil {
 		return err
 	}
@@ -98,25 +107,20 @@ type run struct {
 	gone   chan struct{} // closed once it says nothing more to the conversation
 
 	mu      sync.Mutex
-	begun   bool              // there was a turn
 	unread  map[string]string // texts of the user's messages, by id
 	closing bool
-	steps   *steps
-	reply   string // id of the reply being written
-	texts   int    // how many it has so far
-	writing string // id of the item that is being written
-	failed  bool   // this turn has shown Claude's own error
+	replies
 }
 
-func start(c *conversation.Conversation, command string, s conversation.Start, unused bool) (*run, error) {
+func start(c *conversation.Conversation, command string, s conversation.Start, stored bool) (*run, error) {
 	args := []string{
 		"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--include-partial-messages", "--permission-prompt-tool", "stdio", "--replay-user-messages",
 	}
-	if unused {
-		args = append(args, "--session-id", s.ID)
-	} else {
+	if stored {
 		args = append(args, "--resume", s.ID)
+	} else {
+		args = append(args, "--session-id", s.ID)
 	}
 	if s.Mode != "" {
 		args = append(args, "--permission-mode", s.Mode)
@@ -134,7 +138,7 @@ func start(c *conversation.Conversation, command string, s conversation.Start, u
 	r := &run{
 		c: c, cmd: exec.Command(command, args...), stdin: stdin, stdout: stdout,
 		exited: make(chan error, 1), gone: make(chan struct{}),
-		unread: map[string]string{}, steps: newSteps(c.Put),
+		unread: map[string]string{}, replies: newReplies(c.Put),
 	}
 	r.cmd.Dir = s.Folder
 	r.cmd.Env = slices.DeleteFunc(r.cmd.Environ(), func(variable string) bool {
@@ -176,12 +180,6 @@ func (r *run) close(patience time.Duration) {
 		r.kill()
 		<-r.gone
 	}
-}
-
-func (r *run) hasBegun() bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.begun
 }
 
 func (r *run) send(id, text string, patience time.Duration) error {
@@ -269,10 +267,6 @@ func (r *run) ended(err error) {
 	r.c.SetStatus(conversation.StatusEnded)
 }
 
-func (r *run) notice(id, text, offer string) {
-	r.c.Put(conversation.Item{ID: id, Kind: "notice", Text: text, Offer: offer})
-}
-
 // message is any message from Claude; Type and Subtype say which fields count.
 type message struct {
 	Type      string          `json:"type"`
@@ -329,7 +323,6 @@ func (r *run) handle(m message) {
 	case "system":
 		switch m.Subtype {
 		case "init":
-			r.begun = true
 			r.c.SetStatus(conversation.StatusWorking)
 		case "task_notification":
 			r.steps.helperEnded(m.ToolUseID, m.Status != "completed")
@@ -366,9 +359,27 @@ func (r *run) stream(e event) {
 	}
 }
 
+// replies turns what Claude says into items, live and from its history.
+type replies struct {
+	put     func(conversation.Item)
+	steps   *steps
+	reply   string // id of the reply being written
+	texts   int    // how many it has so far
+	writing string // id of the item that is being written
+	failed  bool   // this turn has shown Claude's own error
+}
+
+func newReplies(put func(conversation.Item)) replies {
+	return replies{put: put, steps: newSteps(put)}
+}
+
+func (r *replies) notice(id, text, offer string) {
+	r.put(conversation.Item{ID: id, Kind: "notice", Text: text, Offer: offer})
+}
+
 // replied gets each part of a reply once it is complete, whether or not it was
 // streamed before.
-func (r *run) replied(m message) {
+func (r *replies) replied(m message) {
 	for _, b := range m.Message.Content {
 		switch {
 		case b.Type == "tool_use":
@@ -384,14 +395,14 @@ func (r *run) replied(m message) {
 				r.writing = r.nextText()
 				r.steps.closeGroup()
 			}
-			r.c.Put(conversation.Item{ID: r.writing, Kind: "text", Text: b.Text})
+			r.put(conversation.Item{ID: r.writing, Kind: "text", Text: b.Text})
 			r.writing = ""
 		}
 	}
 }
 
 // nextText makes ids that can be made again from Claude's history.
-func (r *run) nextText() string {
+func (r *replies) nextText() string {
 	r.texts++
 	if r.texts == 1 {
 		return r.reply

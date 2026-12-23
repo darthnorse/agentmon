@@ -372,9 +372,15 @@ func (c *claude) control(id string, request message) {
 	}
 }
 
-// say writes a message and keeps it in the history if it belongs there.
+// say writes a message and keeps it in the history if it belongs there. Claude
+// stores the end of a task in the words that the model gets.
 func (c *claude) say(m message) {
 	c.write(m)
+	if m["subtype"] == "task_notification" {
+		c.keep(message{"type": "user", "uuid": conversation.NewID(), "message": message{"role": "user", "content": fmt.Sprintf(
+			"<task-notification>\n<task-id>%v</task-id>\n<tool-use-id>%v</tool-use-id>\n<status>%v</status>\n<summary>%v</summary>\n</task-notification>",
+			m["task_id"], m["tool_use_id"], m["status"], m["summary"])}})
+	}
 	if (m["type"] == "assistant" || m["type"] == "user") && m["parent_tool_use_id"] == nil {
 		c.keep(m)
 	}

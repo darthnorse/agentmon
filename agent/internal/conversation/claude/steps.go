@@ -168,22 +168,25 @@ func describe(tool string, in input) (verb, title string) {
 	return "other", tool
 }
 
-// output is the text of a tool's result, which is a string or a list of blocks.
+// output is the text of a tool's result.
 func output(content json.RawMessage) string {
+	text := strings.TrimPrefix(textOf(content), "<tool_use_error>")
+	return strings.TrimSuffix(text, "</tool_use_error>")
+}
+
+// textOf reads content that is a string or a list of blocks.
+func textOf(content json.RawMessage) string {
 	var text string
 	if json.Unmarshal(content, &text) != nil {
-		var parts []block
-		json.Unmarshal(content, &parts)
 		var texts []string
-		for _, part := range parts {
+		for _, part := range blocks(content) {
 			if part.Type == "text" {
 				texts = append(texts, part.Text)
 			}
 		}
 		text = strings.Join(texts, "\n")
 	}
-	text = strings.TrimPrefix(text, "<tool_use_error>")
-	return strings.TrimSuffix(text, "</tool_use_error>")
+	return text
 }
 
 // changes reads what Claude reports about an edited or a new file.

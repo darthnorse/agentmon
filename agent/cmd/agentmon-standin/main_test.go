@@ -248,7 +248,7 @@ func TestClaudeKeepsAHistory(t *testing.T) {
 		}
 		parent = m["uuid"]
 	}
-	for _, want := range []string{`"uuid":"m1"`, `"uuid":"m2"`, `"toolUseResult":{`} {
+	for _, want := range []string{`"uuid":"m1"`, `"uuid":"m2"`, `"toolUseResult":{`, "task-notification"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("no %s in the history", want)
 		}

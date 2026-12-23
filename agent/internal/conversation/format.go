@@ -104,8 +104,8 @@ type State struct {
 }
 
 // StateMessage has Items and Earlier when it is the first message on a
-// connection, and after an item was removed: they replace what the app has.
-// Absent means unchanged.
+// connection, and after an item was removed or the history was read again: they
+// replace what the app has. Absent means unchanged.
 type StateMessage struct {
 	T string `json:"t"`
 	State

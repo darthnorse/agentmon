@@ -474,6 +474,38 @@ func TestRemovingAnItemStartsListenersAfresh(t *testing.T) {
 	}
 }
 
+func TestTheHistorySetsTheOrder(t *testing.T) {
+	c := New("claude", time.Now)
+	for _, id := range []string{"notice 0", "a", "message", "b", "notice 1", "c", "notice 2", "unread"} {
+		c.Put(Item{ID: id, Text: "live"})
+	}
+	l := c.listen()
+	l.take()
+	c.Append("a", " text")
+	var history []Item
+	for _, id := range []string{"a", "missed", "b", "message", "c", "last"} {
+		history = append(history, Item{ID: id, Text: "stored"})
+	}
+	c.Restore(history)
+
+	all := received(t, l)
+	m := all[len(all)-1]
+	var got []string
+	for _, item := range m.Items {
+		got = append(got, item.ID+" "+item.Text)
+	}
+	want := "notice 0 live, a stored, missed stored, b stored, message stored, notice 1 live, c stored, last stored, notice 2 live, unread live"
+	if m.T != "state" || strings.Join(got, ", ") != want {
+		t.Errorf("%s with\n%s\nwant\n%s", m.T, strings.Join(got, ", "), want)
+	}
+	c.Append("last", " and more")
+	c.open(l, "last")
+	all = received(t, l)
+	if m := all[len(all)-1]; m.Item.Text != "stored and more" {
+		t.Errorf("the last item is %+v", m.Item)
+	}
+}
+
 func TestAListenerThatLeftGetsNothing(t *testing.T) {
 	c := New("claude", time.Now)
 	l := c.listen()

@@ -50,15 +50,7 @@ func New(agent string, now func() time.Time) *Conversation {
 
 // Put adds an item, or replaces the one with its id.
 func (c *Conversation) Put(item Item) {
-	if item.Step != nil {
-		step := *item.Step
-		step.Output = cut(step.Output, keptOutput)
-		item.Step = &step
-	}
-	if item.Request != nil {
-		request := *item.Request
-		item.Request = &request
-	}
+	item = item.kept()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.flushText()
@@ -71,6 +63,38 @@ func (c *Conversation) Put(item Item) {
 		c.items = append(c.items, item)
 	}
 	c.tellItem(i)
+}
+
+// Restore puts all items of the program's history, which sets the order. An
+// item that only the list has stays before the one that followed it.
+func (c *Conversation) Restore(history []Item) {
+	stored := map[string]bool{}
+	for _, item := range history {
+		stored[item.ID] = true
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.flushText()
+	unstored := map[string][]Item{} // by the id of the item that followed them
+	var latest []Item
+	for _, item := range c.items {
+		if stored[item.ID] {
+			unstored[item.ID], latest = latest, nil
+		} else {
+			latest = append(latest, item)
+		}
+	}
+	c.items = nil
+	for _, item := range history {
+		c.items = append(append(c.items, unstored[item.ID]...), item.kept())
+	}
+	c.items = append(c.items, latest...)
+	for i, item := range c.items {
+		c.index[item.ID] = i
+	}
+	for l := range c.listeners {
+		c.tellEverything(l)
+	}
 }
 
 // Remove takes back an item, such as a message that could not be sent.
@@ -367,6 +391,20 @@ func (l *listener) take() [][]byte {
 
 func (item Item) waits() bool {
 	return item.Request != nil && item.Request.Outcome == ""
+}
+
+// kept is a copy that the caller of Put cannot change.
+func (item Item) kept() Item {
+	if item.Step != nil {
+		step := *item.Step
+		step.Output = cut(step.Output, keptOutput)
+		item.Step = &step
+	}
+	if item.Request != nil {
+		request := *item.Request
+		item.Request = &request
+	}
+	return item
 }
 
 func (item Item) listed() Item {

@@ -24,9 +24,9 @@ import (
 type Adapter interface {
 	// Start starts the program: a new conversation, or a resumed one when
 	// Start.ID is set. It is called again on the same Adapter after Close,
-	// with the conversation's current id, folder, model and mode. It puts the
-	// items of the history under the ids they had, and sets the status. User's
-	// items that are unread after that are given to Send again.
+	// with the conversation's current id, folder, model and mode. It gives the
+	// history to Restore, its items under the ids they had, and sets the status.
+	// User's items that are unread after that are given to Send again.
 	Start(Start) error
 	// Send puts the user's item under this id, unread, and then writes to the
 	// program: the other way round, the item could replace the one that a quick

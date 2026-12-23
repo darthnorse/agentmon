@@ -1,0 +1,261 @@
+package claude
+
+import (
+	"bufio"
+	"cmp"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+
+	"agentmon/agent/internal/conversation"
+)
+
+func claudeHome() string {
+	return cmp.Or(os.Getenv("CLAUDE_CONFIG_DIR"), filepath.Join(os.Getenv("HOME"), ".claude"))
+}
+
+// history reads a conversation as Claude stored it, and the folder it was
+// started in, from which alone Claude resumes it. The error is fs.ErrNotExist
+// if Claude has none with this id.
+func history(home, id string) (items []conversation.Item, folder string, err error) {
+	file, err := find(home, id)
+	if err != nil {
+		return nil, "", err
+	}
+	defer file.Close()
+	links, folder, err := index(file)
+	if err != nil {
+		return nil, "", err
+	}
+
+	at := map[string]int{}
+	p := past{newReplies(func(item conversation.Item) {
+		i, known := at[item.ID]
+		if !known {
+			i = len(items)
+			at[item.ID] = i
+			items = append(items, conversation.Item{})
+		}
+		items[i] = item
+	})}
+	for _, l := range current(links) {
+		line := make([]byte, l.length)
+		if _, err := file.ReadAt(line, l.offset); err != nil {
+			return nil, "", err
+		}
+		var r record
+		json.Unmarshal(line, &r)
+		p.add(r)
+	}
+	p.steps.end(true)
+	return items, folder, nil
+}
+
+func find(home, id string) (*os.File, error) {
+	projects := filepath.Join(home, "projects")
+	folders, err := os.ReadDir(projects)
+	if err != nil {
+		return nil, err
+	}
+	for _, folder := range folders {
+		file, err := os.Open(filepath.Join(projects, folder.Name(), id+".jsonl"))
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+			continue
+		}
+		return file, err
+	}
+	return nil, fs.ErrNotExist
+}
+
+// link is what says where a record belongs, without its contents: a history
+// can be far larger than what is shown of it.
+type link struct {
+	Type          string `json:"type"`
+	UUID          string `json:"uuid"`
+	Parent        string `json:"parentUuid"`
+	LogicalParent string `json:"logicalParentUuid"`       // where a compaction cut the chain
+	Caller        string `json:"sourceToolAssistantUUID"` // of a tool's result: the record with the call
+	Helper        bool   `json:"isSidechain"`
+	Folder        string `json:"cwd"`
+	Message       struct {
+		ID string `json:"id"`
+	} `json:"message"`
+	Attachment struct {
+		Type string `json:"type"`
+	} `json:"attachment"`
+
+	offset int64
+	length int
+}
+
+// index reads the links in the order of the file. Of records with the same id
+// the first counts: a compaction repeats some, linked to its summary instead of
+// to what was said before.
+func index(file io.Reader) (links []link, folder string, err error) {
+	known := map[string]bool{}
+	lines := bufio.NewReaderSize(file, 1<<20)
+	offset := int64(0)
+	for {
+		line, err := lines.ReadBytes('\n')
+		// As in listen, an error only leaves fields empty. The last line may be
+		// half of one.
+		l := link{offset: offset, length: len(line)}
+		json.Unmarshal(line, &l)
+		offset += int64(len(line))
+		if folder == "" {
+			folder = l.Folder
+		}
+		if l.UUID != "" && !known[l.UUID] {
+			known[l.UUID] = true
+			links = append(links, l)
+		}
+		if err == io.EOF {
+			return links, folder, nil
+		}
+		if err != nil {
+			return nil, "", err
+		}
+	}
+}
+
+// current leaves out what was abandoned by rewinding. A record is only written
+// after its parent, so the order of the file is that of the conversation.
+func current(links []link) []link {
+	byID := map[string]link{}
+	last := ""
+	for _, l := range links {
+		byID[l.UUID] = l
+		if !l.Helper && (l.Type == "user" || l.Type == "assistant" || l.Attachment.Type == "queued_command") {
+			last = l.UUID
+		}
+	}
+	shown, messages := map[string]bool{}, map[string]bool{}
+	for id := last; id != "" && !shown[id]; {
+		l := byID[id]
+		shown[id] = true
+		if l.Message.ID != "" {
+			messages[l.Message.ID] = true
+		}
+		if id = l.Parent; id == "" {
+			id = l.LogicalParent
+		}
+	}
+	var out []link
+	for _, l := range links {
+		// Tools that ran at the same time are branches too: calls of one message,
+		// each with its result, of which only one leads on.
+		call := l.Type == "assistant" && messages[l.Message.ID]
+		result := l.Caller != "" && shown[l.Caller]
+		if shown[l.UUID] || call || result {
+			shown[l.UUID] = true
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// Claude stores this as its own reply where a resumed conversation needs one. It
+// answers nothing that the user said.
+const noReply = "No response requested."
+
+type record struct {
+	Type    string          `json:"type"`
+	Subtype string          `json:"subtype"`
+	UUID    string          `json:"uuid"`
+	Meta    bool            `json:"isMeta"` // not something the user wrote
+	Summary bool            `json:"isCompactSummary"`
+	Origin  origin          `json:"origin"`
+	Error   string          `json:"error"`
+	Detail  json.RawMessage `json:"toolUseResult"`
+	Content json.RawMessage `json:"content"`
+	Message struct {
+		ID      string          `json:"id"`
+		Content json.RawMessage `json:"content"`
+	} `json:"message"`
+	Attachment struct {
+		Type   string          `json:"type"`
+		ID     string          `json:"source_uuid"`
+		Prompt json.RawMessage `json:"prompt"`
+		Meta   bool            `json:"isMeta"`
+		Origin origin          `json:"origin"`
+	} `json:"attachment"`
+}
+
+// origin says who wrote a message, if it is known.
+type origin struct {
+	Kind string `json:"kind"`
+}
+
+// past puts the records of a conversation into items, in the way that run does
+// with the messages of a running one.
+type past struct{ replies }
+
+func (p *past) add(r record) {
+	switch {
+	case r.Meta || r.Summary:
+	case r.Type == "assistant" && textOf(r.Message.Content) == noReply:
+	case r.Type == "assistant":
+		p.replied(message{UUID: r.UUID, Error: r.Error, Message: reply{ID: r.Message.ID, Content: blocks(r.Message.Content)}})
+	case r.Type == "user":
+		results := false
+		for _, b := range blocks(r.Message.Content) {
+			if b.Type == "tool_result" {
+				results = true
+				p.steps.result(b, r.Detail)
+			}
+		}
+		if !results {
+			p.steps.closeGroup()
+			p.said(r.UUID, textOf(r.Message.Content), r.Origin)
+		}
+	case r.Subtype == "local_command":
+		p.said(r.UUID, textOf(r.Content), r.Origin)
+	case r.Attachment.Type == "queued_command" && !r.Attachment.Meta:
+		// Claude read this while it worked. The record has an id of its own.
+		p.said(r.Attachment.ID, textOf(r.Attachment.Prompt), r.Attachment.Origin)
+	}
+}
+
+func (p *past) said(id, text string, by origin) {
+	if strings.HasPrefix(text, "<task-notification>") {
+		p.steps.helperEnded(tag(text, "tool-use-id"), tag(text, "status") != "completed")
+		return
+	}
+	if text = typed(text); text != "" && (by.Kind == "" || by.Kind == "human") {
+		p.put(conversation.Item{ID: id, Kind: "user", Text: text})
+	}
+}
+
+// typed undoes the forms in which Claude stores what the user typed. It is
+// empty for what Claude stores as the user's without them having typed it.
+func typed(text string) string {
+	for _, own := range []string{"<local-command-", "<bash-stdout>", "<bash-stderr>", "[Request interrupted by user"} {
+		if strings.HasPrefix(text, own) {
+			return ""
+		}
+	}
+	if strings.HasPrefix(text, "<bash-input>") {
+		return "! " + tag(text, "bash-input")
+	}
+	if strings.HasPrefix(text, "<command-") {
+		return strings.TrimSpace(tag(text, "command-name") + " " + tag(text, "command-args"))
+	}
+	return text
+}
+
+func tag(text, name string) string {
+	_, after, _ := strings.Cut(text, "<"+name+">")
+	value, _, _ := strings.Cut(after, "</"+name+">")
+	return value
+}
+
+func blocks(content json.RawMessage) []block {
+	var out []block
+	json.Unmarshal(content, &out)
+	return out
+}

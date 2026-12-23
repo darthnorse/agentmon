@@ -1,0 +1,8 @@
+{"type":"user","uuid":"u1","parentUuid":null,"isSidechain":false,"message":{"role":"user","content":"Name a colour"},"cwd":"/work","sessionId":"s1"}
+{"type":"assistant","uuid":"a1","parentUuid":"u1","isSidechain":false,"message":{"id":"m1","type":"message","role":"assistant","model":"claude-standin","content":[{"type":"text","text":"Red."}]},"cwd":"/work","sessionId":"s1"}
+{"type":"user","uuid":"u2","parentUuid":"a1","isSidechain":false,"message":{"role":"user","content":"Another one"},"cwd":"/work","sessionId":"s1"}
+{"type":"assistant","uuid":"a2","parentUuid":"u2","isSidechain":false,"message":{"id":"m2","type":"message","role":"assistant","model":"claude-standin","content":[{"type":"text","text":"Green."}]},"cwd":"/work","sessionId":"s1"}
+{"type":"assistant","uuid":"a3","parentUuid":"a2","isSidechain":false,"message":{"id":"m2","type":"message","role":"assistant","model":"claude-standin","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"echo green"}}]},"cwd":"/work","sessionId":"s1"}
+{"type":"user","uuid":"r1","parentUuid":"a3","isSidechain":false,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"green"}]},"cwd":"/work","sessionId":"s1","toolUseResult":{"stdout":"green"},"sourceToolAssistantUUID":"a3"}
+{"type":"user","uuid":"u3","parentUuid":"a1","isSidechain":false,"message":{"role":"user","content":"A darker one"},"cwd":"/work","sessionId":"s1"}
+{"type":"assistant","uuid":"a4","parentUuid":"u3","isSidechain":false,"message":{"id":"m3","type":"message","role":"assistant","model":"claude-standin","content":[{"type":"text","text":"Burgundy."}]},"cwd":"/work","sessionId":"s1"}

@@ -1,0 +1,6 @@
+{"type":"user","uuid":"u1","parentUuid":null,"isSidechain":false,"message":{"role":"user","content":"Name a colour"},"cwd":"/work","sessionId":"s1"}
+{"type":"assistant","uuid":"a1","parentUuid":"u1","isSidechain":false,"message":{"id":"m1","type":"message","role":"assistant","model":"claude-standin","content":[{"type":"text","text":"Red."}]},"cwd":"/work","sessionId":"s1"}
+{"type":"system","subtype":"compact_boundary","uuid":"b1","parentUuid":null,"logicalParentUuid":"a1","isSidechain":false,"content":"Conversation compacted","cwd":"/work"}
+{"type":"user","uuid":"s1","parentUuid":"b1","isSidechain":false,"message":{"role":"user","content":"This session is continued from an earlier one."},"cwd":"/work","sessionId":"s1","isCompactSummary":true,"isVisibleInTranscriptOnly":true}
+{"type":"user","uuid":"u2","parentUuid":"s1","isSidechain":false,"message":{"role":"user","content":"Another one"},"cwd":"/work","sessionId":"s1"}
+{"type":"assistant","uuid":"a2","parentUuid":"u2","isSidechain":false,"message":{"id":"m2","type":"message","role":"assistant","model":"claude-standin","content":[{"type":"text","text":"Green."}]},"cwd":"/work","sessionId":"s1"}
