@@ -13,7 +13,7 @@ extension WorkspaceTests {
 
         private func ready() throws -> WorkspaceTests.Fixture {
             let it = try WorkspaceTests.Fixture()
-            it.hub.set("me", .json(#"{"principalId":"p","username":"dev","displayName":"Dev","csrfToken":"c"}"#))
+            it.hub.set("me", .json(me))
             it.hub.set("servers/s1/uploads?name=a.txt", .json(#"{"path":"/up/a.txt","size":1}"#, status: 201))
             it.open(1, 2)
             for number in 1...2 { it.connections[ref(number)]?.onEvent?(.open) }
@@ -83,5 +83,71 @@ extension WorkspaceTests {
             try await Task.sleep(for: .milliseconds(150))
             #expect(typed(it, 2) == "")
         }
+
+        private func waiting(_ it: WorkspaceTests.Fixture) throws -> (Gate, IncomingFile) {
+            it.hub.set("servers/s1/uploads?name=slow.txt", .json(#"{"path":"/up/slow.txt","size":1}"#, status: 201))
+            let gate = Gate()
+            return (gate, IncomingFile(name: "slow.txt") { await gate.pass(); return Data("x".utf8) })
+        }
+
+        @Test func aFileIsNotTypedIntoANewSessionWithAnOldId() async throws {
+            let it = try ready()
+            let (gate, slow) = try waiting(it)
+            it.workspace.attach([slow], to: ref(1), typed: true)
+            it.workspace.session(for: ref(1)).end()
+            it.workspace.openSession(ref(1))
+            #expect(it.workspace.typedFiles[ref(1)] == nil)
+            it.connections[ref(1)]?.onEvent?(.open)
+            await gate.open()
+            try await Task.sleep(for: .milliseconds(150))
+            #expect(typed(it, 1) == "")
+        }
+
+        @Test func closingASessionDropsWhatWasToBeTyped() async throws {
+            let it = try ready()
+            it.workspace.attach([file], to: ref(1), typed: true)
+            it.workspace.close(ref(1))
+            #expect(it.workspace.typedFiles[ref(1)] == nil)
+        }
+
+        @Test func aPathIsNotLostInTheBackground() async throws {
+            let it = try ready()
+            it.workspace.attach([file], to: ref(1), typed: true)
+            let attachment = try #require(it.workspace.typedFiles[ref(1)]?.first)
+            it.workspace.suspend()
+            try await eventually { attachment.state == .failed("Not connected") }
+            #expect(typed(it, 1) == "")
+            it.workspace.resume()
+            it.connections[ref(1)]?.onEvent?(.open)
+            attachment.retry()
+            try await eventually { it.workspace.typedFiles[ref(1)] == nil }
+            #expect(typed(it, 1) == "/up/a.txt ")
+        }
+
+        @Test func pathsAreTypedInTheOrderGiven() async throws {
+            let it = try ready()
+            let (gate, slow) = try waiting(it)
+            it.workspace.attach([slow, file], to: ref(1), typed: true)
+            try await Task.sleep(for: .milliseconds(150))
+            #expect(typed(it, 1) == "")
+            await gate.open()
+            try await eventually { it.workspace.typedFiles[ref(1)] == nil }
+            #expect(typed(it, 1) == "/up/slow.txt /up/a.txt ")
+        }
+    }
+}
+
+private actor Gate {
+    private var isOpen = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func pass() async {
+        if !isOpen { await withCheckedContinuation { waiting.append($0) } }
+    }
+
+    func open() {
+        isOpen = true
+        waiting.forEach { $0.resume() }
+        waiting = []
     }
 }

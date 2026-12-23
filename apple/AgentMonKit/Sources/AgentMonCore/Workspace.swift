@@ -160,8 +160,11 @@ public enum Arrangement: Sendable {
     ///   into the message being written.
     public func attach(_ files: [IncomingFile], to ref: PaneRef, typed: Bool) {
         for file in files {
-            let upload: Attachment.Upload = { [client] file, name, progress in
-                try await client.upload(file: file, name: name, serverID: ref.serverID, progress: progress).path
+            // One after the other, so their paths are typed in this order.
+            let previous = typed ? typedFiles[ref]?.last : nil
+            let upload: Attachment.Upload = { [client] file, progress in
+                await previous?.settled()
+                return try await client.upload(file: file, serverID: ref.serverID, progress: progress).path
             }
             if typed {
                 typedFiles[ref, default: []].append(Attachment(file, upload: upload) { [weak self] attachment, path in
@@ -262,5 +265,6 @@ public enum Arrangement: Sendable {
     private func discard(_ ref: PaneRef) {
         sessions.removeValue(forKey: ref)?.role = .closed
         fleet.untrack(ref)
+        typedFiles.removeValue(forKey: ref)?.forEach { $0.cancel() }
     }
 }

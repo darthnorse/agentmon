@@ -61,7 +61,7 @@ public struct IncomingFile: Sendable {
             _ = provider.loadObject(ofClass: URL.self, completionHandler: take)
         } else if let type = types.first(where: { $0.conforms(to: .image) }) ?? types.first,
             provider.suggestedName != nil
-                || !provider.canLoadObject(ofClass: NSString.self) && !type.conforms(to: .url) {
+                || !provider.canLoadObject(ofClass: NSString.self) {
             let suggested = URL(filePath: provider.suggestedName ?? (type.conforms(to: .image) ? "image" : "file"))
             name = suggested.pathExtension.isEmpty
                 ? suggested.appendingPathExtension(for: type).lastPathComponent : suggested.lastPathComponent
@@ -102,7 +102,7 @@ public struct IncomingFile: Sendable {
         case failed(String)
     }
 
-    public typealias Upload = (_ file: URL, _ name: String, _ progress: @escaping @Sendable (Double) -> Void) async throws -> String
+    public typealias Upload = (_ file: URL, _ progress: @escaping @Sendable (Double) -> Void) async throws -> String
 
     public private(set) var name: String
     public private(set) var state = State.preparing
@@ -140,6 +140,9 @@ public struct IncomingFile: Sendable {
         removeFile()
     }
 
+    /// Returns once it has been sent, or has failed.
+    func settled() async { await work?.value }
+
     private func start() {
         state = .preparing
         work = Task {
@@ -159,12 +162,12 @@ public struct IncomingFile: Sendable {
         if let remotePath { return remotePath }
         if file == nil {
             let loaded = try await source.load()
-            (file, thumbnail) = await prepared(loaded)
+            (file, thumbnail) = await Preparation.shared.prepared(loaded)
         }
         guard let file else { throw AttachmentError.unreadable }
         name = file.lastPathComponent
         state = .uploading(0)
-        let path = try await upload(file, name) { [weak self] progress in
+        let path = try await upload(file) { [weak self] progress in
             Task { @MainActor in
                 if case .uploading = self?.state { self?.state = .uploading(progress) }
             }
@@ -180,19 +183,24 @@ public struct IncomingFile: Sendable {
     }
 }
 
-/// Agents may not read HEIC, so a photo in it becomes a JPEG. Everything else is
-/// sent as it is.
-@concurrent private func prepared(_ file: URL) async -> (URL, CGImage?) {
-    guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
-        let type = CGImageSourceGetType(source).flatMap({ UTType($0 as String) })
-    else { return (file, nil) }
-    let thumbnail = upright(source, longestSide: 180)
-    let jpeg = file.deletingPathExtension().appendingPathExtension("jpg")
-    guard type.conforms(to: .heif) || type.conforms(to: .heic), let image = upright(source, longestSide: nil),
-        let destination = CGImageDestinationCreateWithURL(jpeg as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
-    else { return (file, thumbnail) }
-    CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
-    return (CGImageDestinationFinalize(destination) ? jpeg : file, thumbnail)
+/// One at a time, because a large photo takes hundreds of megabytes to convert.
+private actor Preparation {
+    static let shared = Preparation()
+
+    /// Agents may not read HEIC, so a photo in it becomes a JPEG. Everything else is
+    /// sent as it is.
+    func prepared(_ file: URL) -> (URL, CGImage?) {
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+            let type = CGImageSourceGetType(source).flatMap({ UTType($0 as String) })
+        else { return (file, nil) }
+        let thumbnail = upright(source, longestSide: 180)
+        let jpeg = file.deletingPathExtension().appendingPathExtension("jpg")
+        guard type.conforms(to: .heif) || type.conforms(to: .heic), let image = upright(source, longestSide: nil),
+            let destination = CGImageDestinationCreateWithURL(jpeg as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
+        else { return (file, thumbnail) }
+        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+        return (CGImageDestinationFinalize(destination) ? jpeg : file, thumbnail)
+    }
 }
 
 /// ImageIO turns an image the way it was taken only when making a thumbnail, which

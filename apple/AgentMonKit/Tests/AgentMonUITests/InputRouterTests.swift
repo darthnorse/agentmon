@@ -18,14 +18,14 @@ import TestSupport
 
     @Test func shortPastesGoStraightIn() {
         let (router, keys, _) = router()
-        router.paste("ls")
+        router.pasteText()("ls")
         #expect(keys.sent == Array("ls".utf8))
         #expect(router.pendingPaste == nil)
     }
 
     @Test func longPastesAskFirst() {
         let (router, keys, _) = router()
-        router.paste("one\ntwo")
+        router.pasteText()("one\ntwo")
         #expect(keys.sent == [])
         #expect(router.pendingPaste?.question == "Paste 7 characters in 2 lines?")
         router.confirmPaste()
@@ -36,10 +36,21 @@ import TestSupport
     @Test func aConfirmedPasteGoesWhereItWasAsked() {
         let (router, keys, first) = router()
         let (other, otherKeys, second) = self.router()
-        router.paste("one\ntwo")
+        router.pasteText()("one\ntwo")
         router.session = second
         router.confirmPaste()
         #expect(keys.sent == Array("one\ntwo".utf8))
+        #expect(otherKeys.sent == [])
+        withExtendedLifetime((first, other)) {}
+    }
+
+    @Test func textThatArrivesLateGoesWhereItWasAsked() {
+        let (router, keys, first) = router()
+        let (other, otherKeys, second) = self.router()
+        let paste = router.pasteText()
+        router.session = second
+        paste("ls")
+        #expect(keys.sent == Array("ls".utf8))
         #expect(otherKeys.sent == [])
         withExtendedLifetime((first, other)) {}
     }

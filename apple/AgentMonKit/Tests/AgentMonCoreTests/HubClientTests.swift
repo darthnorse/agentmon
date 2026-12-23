@@ -3,27 +3,9 @@ import Foundation
 import Testing
 import TestSupport
 
-private let me = #"{"principalId":"p","username":"dev","displayName":"Dev","csrfToken":"csrf-1"}"#
 private let key = SessionKey(serverID: "s1", target: "default", session: "api")
 
 @Suite struct HubClientTests {
-    private struct Fixture {
-        let client: HubClient
-        let script: StubURLProtocol.Script
-        let tokens: MemoryTokenStore
-    }
-
-    private func hub(token: String? = "T0", _ replies: StubURLProtocol.Reply...) throws -> Fixture {
-        let host = "\(UUID().uuidString.lowercased()).example"
-        let script = StubURLProtocol.Script(replies)
-        let tokens = MemoryTokenStore(token)
-        let client = HubClient(
-            address: try HubAddress(userInput: host, allowLocalHTTP: false),
-            tokens: tokens,
-            configuration: StubURLProtocol.configuration(host: host, script: script))
-        return Fixture(client: client, script: script, tokens: tokens)
-    }
-
     @Test func signInStoresTheTokenAndSendsIt() async throws {
         let hub = try hub(
             token: nil,

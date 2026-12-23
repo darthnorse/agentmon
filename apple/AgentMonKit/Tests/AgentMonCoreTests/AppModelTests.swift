@@ -3,7 +3,6 @@ import Foundation
 import Testing
 import TestSupport
 
-private let me = #"{"principalId":"p","username":"dev","displayName":"Dev","csrfToken":"c"}"#
 private let mustChange = #"{"principalId":"p","username":"dev","displayName":"Dev","csrfToken":"c","mustChangePassword":true}"#
 private let expired = StubURLProtocol.Reply.json(#"{"error":"unauthorized"}"#, status: 401)
 

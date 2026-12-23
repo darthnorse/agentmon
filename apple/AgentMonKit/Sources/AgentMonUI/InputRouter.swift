@@ -65,24 +65,21 @@ func appCommand(digit: Int?, characters: String, modifiers: EventModifiers) -> A
         TerminalHost.host(for: session).copySelection()
     }
 
-    func pasteClipboard() { Clipboard.read(onFiles: attach, onText: paste) }
+    func pasteClipboard() { Clipboard.read(onFiles: attach, onText: pasteText()) }
 
     func attach(_ files: [IncomingFile]) {
         if let session { onFiles?(files, session) }
     }
 
-    func drop(_ items: [NSItemProvider], on session: TerminalSession) -> Bool {
-        let files = items.compactMap(IncomingFile.init(provider:))
-        if !files.isEmpty { onFiles?(files, session) }
-        return !files.isEmpty
-    }
-
-    func paste(_ text: String) {
-        guard let session else { return }
-        if needsPasteConfirmation(text) {
-            pendingPaste = PendingPaste(text: text, session: session)
-        } else {
-            session.sendText(text, submit: false)
+    /// Text can take a while to arrive, and another session may be active by then.
+    func pasteText() -> @MainActor (String) -> Void {
+        { [weak self, session] text in
+            guard let self, let session else { return }
+            if needsPasteConfirmation(text) {
+                pendingPaste = PendingPaste(text: text, session: session)
+            } else {
+                session.sendText(text, submit: false)
+            }
         }
     }
 
@@ -119,6 +116,16 @@ extension View {
             Button("Cancel", role: .cancel) {}
         } message: { url in
             Text(url.absoluteString)
+        }
+    }
+}
+
+extension View {
+    func onFileDrop(_ take: @escaping ([IncomingFile]) -> Void) -> some View {
+        onDrop(of: [.item], isTargeted: nil) { items in
+            let files = items.compactMap(IncomingFile.init(provider:))
+            if !files.isEmpty { take(files) }
+            return !files.isEmpty
         }
     }
 }

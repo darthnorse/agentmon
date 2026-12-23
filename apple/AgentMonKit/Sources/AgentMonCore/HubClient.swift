@@ -24,7 +24,8 @@ public actor HubClient {
     private static let cookieName = "agentmon_session"
     private static let requestTimeout: TimeInterval = 20
     private static let uploadTimeout: TimeInterval = 300
-    private static let maxUploadBytes = 50 << 20
+    /// Same as in shared/upload.go.
+    private static let maxUploadMB = 50
 
     public nonisolated let address: HubAddress
     public nonisolated let session: URLSession
@@ -126,12 +127,10 @@ public actor HubClient {
     /// The file is read from disk as it is sent.
     /// - Parameter progress: Called with the part sent so far, from 0 to 1.
     public func upload(
-        file: URL, name: String, serverID: String, progress: @escaping @Sendable (Double) -> Void
+        file: URL, serverID: String, progress: @escaping @Sendable (Double) -> Void
     ) async throws -> UploadResponse {
-        let values = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-        guard values.isRegularFile == true else { throw AttachmentError.notAFile }
-        guard values.fileSize ?? 0 <= Self.maxUploadBytes else {
-            throw HubError.rejected(status: 413, message: "file is larger than 50 MB")
+        guard try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0 <= Self.maxUploadMB << 20 else {
+            throw HubError.rejected(status: 413, message: "file is larger than \(Self.maxUploadMB) MB")
         }
         // The hub refuses a request without one before reading it all, which can
         // look like a lost connection.
@@ -139,7 +138,7 @@ public actor HubClient {
         do {
             let (data, response) = try await refreshingCSRF {
                 var request = try request(
-                    path: ["servers", serverID, "uploads"], query: ["name": name], method: "POST")
+                    path: ["servers", serverID, "uploads"], query: ["name": file.lastPathComponent], method: "POST")
                 request.timeoutInterval = Self.uploadTimeout
                 request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
                 return try await answer {
@@ -147,7 +146,8 @@ public actor HubClient {
                 }
             }
             return try decode(data, response)
-        } catch HubError.rejected(status: 404, _) {
+        } catch HubError.rejected(status: 404, message: "not found") {
+            // An older hub has no such route.
             throw HubError.rejected(status: 404, message: "Update AgentMon to send files")
         }
     }

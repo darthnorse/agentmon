@@ -44,7 +44,7 @@ struct TerminalPane: View {
                 }
                 .padding(8)
             }
-            .onDrop(of: [.item, .fileURL], isTargeted: nil) { router.drop($0, on: session) }
+            .onFileDrop { router.onFiles?($0, session) }
             .overlay(alignment: .topTrailing) {
                 if session.offersFit {
                     Button("Fit to this \(deviceName)") { session.fit() }

@@ -25,9 +25,7 @@ struct SessionScreen: View {
                         workspace.close(ref)
                     }
                     .id(ref)
-                    MessageBox(
-                        workspace: workspace, ref: ref, name: app.name(of: ref),
-                        host: app.host(of: ref))
+                    MessageBox(app: app, workspace: workspace, ref: ref)
                 }
                 .offset(y: -lift)
             }

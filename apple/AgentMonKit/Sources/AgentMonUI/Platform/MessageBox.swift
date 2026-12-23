@@ -4,10 +4,9 @@ import SwiftUI
 #if os(macOS)
     /// The Mac types straight into the terminal.
     struct MessageBox: View {
+        let app: AppModel
         let workspace: Workspace
         let ref: PaneRef
-        let name: String
-        let host: String
 
         var body: some View { EmptyView() }
     }
@@ -15,10 +14,9 @@ import SwiftUI
     import UIKit
 
     struct MessageBox: View {
+        let app: AppModel
         let workspace: Workspace
         let ref: PaneRef
-        let name: String
-        let host: String
         @Environment(InputRouter.self) private var router
 
         private var session: TerminalSession { workspace.session(for: ref) }
@@ -26,7 +24,7 @@ import SwiftUI
         private var text: Binding<String> {
             Binding { draft.text } set: { workspace.drafts[ref, default: Draft()].text = $0 }
         }
-        private var isConnected: Bool { session.phase == .live }
+        private var isConnected: Bool { session.takesText }
         private var canSend: Bool { draft.message != nil && isConnected }
 
         var body: some View {
@@ -35,7 +33,7 @@ import SwiftUI
                 HStack(alignment: .bottom, spacing: 2) {
                     AttachButton(onPick: attach)
                     MessageField(
-                        text: text, placeholder: "Message \(name)", router: router,
+                        text: text, placeholder: "Message \(app.name(of: ref))", router: router,
                         onSend: { workspace.sendDraft(ref) }, onPasteFiles: { Clipboard.read(onFiles: attach, onText: { _ in }) })
                     button("keyboard", "Type straight into the terminal") {
                         TerminalHost.host(for: session).focus()
@@ -52,11 +50,7 @@ import SwiftUI
             }
             .padding(4)
             .raised(in: .rect(cornerRadius: 26))
-            .onDrop(of: [.item], isTargeted: nil) { items in
-                let files = items.compactMap(IncomingFile.init(provider:))
-                attach(files)
-                return !files.isEmpty
-            }
+            .onFileDrop(attach)
             .frame(maxWidth: 860)
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
@@ -69,7 +63,7 @@ import SwiftUI
             if !files.isEmpty {
                 let rows = VStack(spacing: 6) {
                     ForEach(files) { file in
-                        AttachmentRow(file: file, host: host) { workspace.remove(file, from: ref) }
+                        AttachmentRow(file: file, host: app.host(of: ref)) { workspace.remove(file, from: ref) }
                     }
                 }
                 Group {

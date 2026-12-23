@@ -45,7 +45,7 @@ import SwiftUI
             }
 
             override func paste(itemProviders: [NSItemProvider]) {
-                Clipboard.read(itemProviders, onFiles: router.attach, onText: router.paste)
+                Clipboard.read(itemProviders, onFiles: router.attach, onText: router.pasteText())
             }
         }
     }

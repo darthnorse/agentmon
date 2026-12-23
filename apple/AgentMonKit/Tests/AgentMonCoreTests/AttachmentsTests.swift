@@ -6,7 +6,6 @@ import Testing
 import TestSupport
 import UniformTypeIdentifiers
 
-private let me = #"{"principalId":"p","username":"dev","displayName":"Dev","csrfToken":"csrf-1"}"#
 private let uploaded = StubURLProtocol.Reply.json(#"{"path":"/home/dev/.agentmon/uploads/x.png","size":4}"#, status: 201)
 
 private func file(_ name: String = "a.png", _ data: Data = Data("png!".utf8)) throws -> URL {
@@ -40,52 +39,40 @@ private func lyingPhoto(_ type: UTType) throws -> Data {
         #expect(messageText("look", paths: []) == "look")
     }
 
-    private func hub(_ replies: StubURLProtocol.Reply...) throws -> (HubClient, StubURLProtocol.Script) {
-        let host = "\(UUID().uuidString.lowercased()).example"
-        let script = StubURLProtocol.Script(replies)
-        return (
-            HubClient(
-                address: try HubAddress(userInput: host, allowLocalHTTP: false), tokens: MemoryTokenStore("T"),
-                configuration: StubURLProtocol.configuration(host: host, script: script)), script
-        )
-    }
-
     @Test func theBodyIsTheFile() async throws {
-        let (client, script) = try hub(.json(me), uploaded)
-        let answer = try await client.upload(file: file(), name: "a b+ä.png", serverID: "s1") { _ in }
+        let hub = try hub(.json(me), uploaded)
+        let answer = try await hub.client.upload(file: file("a b+日.png"), serverID: "s1") { _ in }
         #expect(answer.path == "/home/dev/.agentmon/uploads/x.png")
-        let sent = script.received[1]
+        let sent = hub.script.received[1]
         #expect(sent.method == "POST")
-        #expect(sent.url.hasSuffix("/api/v1/servers/s1/uploads?name=a%20b%2B%C3%A4.png"))
+        #expect(sent.url.hasSuffix("/api/v1/servers/s1/uploads?name=a%20b%2B%E6%97%A5.png"))
         #expect(sent.headers["X-CSRF-Token"] == "csrf-1")
-        #expect(sent.headers["Cookie"] == "agentmon_session=T")
+        #expect(sent.headers["Cookie"] == "agentmon_session=T0")
         #expect(sent.body == "png!")
     }
 
     @Test(arguments: [
         (404, "not found", "Update AgentMon to send files"),
+        (404, "unknown server", "unknown server"),
         (501, "Update the agent on this server to send files", "Update the agent on this server to send files"),
         (413, "file is larger than 50 MB", "file is larger than 50 MB"),
         (504, "the upload timed out", "the upload timed out"),
     ])
     func theReasonIsPassedOn(status: Int, said: String, shown: String) async throws {
-        let (client, _) = try hub(.json(me), .json(#"{"error":"\#(said)"}"#, status: status))
+        let hub = try hub(.json(me), .json(#"{"error":"\#(said)"}"#, status: status))
         await #expect(throws: HubError.rejected(status: status, message: shown)) {
-            try await client.upload(file: file(), name: "a", serverID: "s1") { _ in }
+            try await hub.client.upload(file: file(), serverID: "s1") { _ in }
         }
     }
 
     @Test func tooLargeAFileIsNotSent() async throws {
-        let (client, script) = try hub()
+        let hub = try hub()
         let large = try file()
         try FileHandle(forWritingTo: large).truncate(atOffset: 50 << 20 + 1)
         await #expect(throws: HubError.rejected(status: 413, message: "file is larger than 50 MB")) {
-            try await client.upload(file: large, name: "a", serverID: "s1") { _ in }
+            try await hub.client.upload(file: large, serverID: "s1") { _ in }
         }
-        await #expect(throws: AttachmentError.notAFile) {
-            try await client.upload(file: large.deletingLastPathComponent(), name: "a", serverID: "s1") { _ in }
-        }
-        #expect(script.received.isEmpty)
+        #expect(hub.script.received.isEmpty)
     }
 
     @Test func heicBecomesAnUprightJPEG() async throws {
@@ -160,6 +147,7 @@ private func lyingPhoto(_ type: UTType) throws -> Data {
         #expect(IncomingFile(provider: image)?.name == "image.png")
         let files = try #require(NSItemProvider(contentsOf: original))
         #expect(IncomingFile(provider: files) != nil)
+        #expect(IncomingFile(provider: NSItemProvider(object: URL(string: "https://example.com")! as NSURL)) == nil)
         #expect(IncomingFile(provider: NSItemProvider(object: "dragged tile" as NSString)) == nil)
     }
 
@@ -168,8 +156,9 @@ private func lyingPhoto(_ type: UTType) throws -> Data {
         var names: [String] = []
         var failure: (any Error)?
 
-        func upload(_ file: URL, _ name: String, _ progress: @escaping @Sendable (Double) -> Void) async throws -> String {
+        func upload(_ file: URL, _ progress: @escaping @Sendable (Double) -> Void) async throws -> String {
             progress(0.5)
+            let name = file.lastPathComponent
             files.append(try Data(contentsOf: file))
             names.append(name)
             if let failure { throw failure }

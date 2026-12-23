@@ -158,3 +158,23 @@ final class StubHub: Sendable {
             configuration: configuration)
     }
 }
+
+let me = #"{"principalId":"p","username":"dev","displayName":"Dev","csrfToken":"csrf-1"}"#
+
+struct ScriptedHub {
+    let client: HubClient
+    let script: StubURLProtocol.Script
+    let tokens: MemoryTokenStore
+}
+
+/// A client whose requests get these answers, in order.
+func hub(token: String? = "T0", _ replies: StubURLProtocol.Reply...) throws -> ScriptedHub {
+    let host = "\(UUID().uuidString.lowercased()).example"
+    let script = StubURLProtocol.Script(replies)
+    let tokens = MemoryTokenStore(token)
+    let client = HubClient(
+        address: try HubAddress(userInput: host, allowLocalHTTP: false),
+        tokens: tokens,
+        configuration: StubURLProtocol.configuration(host: host, script: script))
+    return ScriptedHub(client: client, script: script, tokens: tokens)
+}
