@@ -15,6 +15,10 @@ import Observation
     public private(set) var fleet: Fleet?
     /// Nil while signed out.
     public private(set) var workspace: Workspace?
+    /// Shown in the app. A new one takes the place of the last.
+    public private(set) var banner: SessionAlert?
+    /// Called instead while the app is behind other apps.
+    @ObservationIgnored public var onNotification: ((SessionAlert) -> Void)?
 
     // Either can change before there is anything to stop or start.
     @ObservationIgnored private var isSuspended = false
@@ -40,6 +44,7 @@ import Observation
         self.configuration = configuration
         self.makeTokens = makeTokens
         self.makeConnection = makeConnection
+        states.onAlert = { [weak self] in self?.alert($0, $1) }
     }
 
     /// The local test hub has no certificate.
@@ -132,6 +137,7 @@ import Observation
         network?.cancel()
         (stream, workspace, fleet, network, client) = (nil, nil, nil, nil, nil)
         states.reset()
+        banner = nil
         phase = .signedOut
     }
 
@@ -172,7 +178,26 @@ import Observation
         if let fleet { Task { await fleet.refresh() } }
     }
 
+    // MARK: Alerts
+
+    private func alert(_ key: SessionKey, _ state: SessionState) {
+        let host = fleet?.servers.first { $0.id == key.serverID }?.name ?? ""
+        let alert = SessionAlert(key: key, state: state, host: host)
+        if isInFront { banner = alert } else { onNotification?(alert) }
+    }
+
+    public func dismissBanner() { banner = nil }
+
     // MARK: Sessions
+
+    public func open(_ key: SessionKey) async {
+        if banner?.key == key { banner = nil }
+        // Too new to have been listed yet.
+        if row(for: key) == nil { await fleet?.refresh(serverID: key.serverID) }
+        if let row = row(for: key) { workspace?.openSession(row.ref) }
+    }
+
+    private func row(for key: SessionKey) -> SessionRow? { fleet?.rows.first { $0.key == key } }
 
     private func makeSession(_ ref: PaneRef, client: HubClient, fleet: Fleet) -> TerminalSession {
         TerminalSession(
@@ -183,6 +208,7 @@ import Observation
     }
 
     func receive(_ event: HubEvent) {
+        states.alertOnDone = settings.alertOnDone
         states.apply(event)
         let frames = switch event {
         case .change(let frame): [frame]

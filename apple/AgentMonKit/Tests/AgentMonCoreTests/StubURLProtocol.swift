@@ -111,7 +111,8 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     }
 }
 
-/// A hub whose answers, by path under /api/v1/, can change as a test goes.
+/// A hub whose answers, by path under /api/v1/, can change as a test goes. A path
+/// can name a method first, as in "POST me".
 final class StubHub: Sendable {
     let host = "\(UUID().uuidString.lowercased()).example"
     let configuration: URLSessionConfiguration
@@ -130,7 +131,8 @@ final class StubHub: Sendable {
         let answers = Answers()
         self.answers = answers
         script = StubURLProtocol.Script { request in
-            answers[String(request.url.components(separatedBy: "/api/v1/")[1])] ?? .init(status: 404)
+            let path = request.url.components(separatedBy: "/api/v1/")[1]
+            return answers["\(request.method) \(path)"] ?? answers[path] ?? .init(status: 404)
         }
         configuration = StubURLProtocol.configuration(host: host, script: script)
     }

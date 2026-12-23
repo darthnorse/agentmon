@@ -15,6 +15,7 @@ public struct RootView: View {
             .background(Palette.background)
             .environment(router)
             .confirmations(router)
+            .alerts(of: app)
             .modifier(HardwareKeys(router: router))
             .followsLifecycle(of: app)
             .preferredColorScheme(.dark)
