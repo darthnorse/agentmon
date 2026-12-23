@@ -14,9 +14,9 @@ import Testing
         return terminal.terminalContentSnapshot(region: .all).rows.map(CellRow.init)
     }
 
-    private func blocks(_ fixture: String) throws -> [CodeBlock] {
+    private func blocks(_ fixture: String, shownIn width: Int? = nil) throws -> [CodeBlock] {
         let file = try #require(Bundle.module.url(forResource: "Fixtures/\(fixture)", withExtension: "ansi"))
-        let columns = try #require(Int(fixture.split(separator: "-").last!))
+        let columns = try width ?? #require(Int(fixture.split(separator: "-").last!))
         return codeBlocks(in: rows(try String(contentsOf: file, encoding: .utf8), columns: columns))
     }
 
@@ -67,7 +67,7 @@ import Testing
     private let later = ["git status\nnpm install demo", "kubectl get pods\n\ngo test ./...", "import os\n\nmain()\n\nprint(os.name)"]
 
     /// Every theme writes the same reply.
-    @Test(arguments: ["awkward-100", "light-daltonized-100", "dark-ansi-100"])
+    @Test(arguments: ["awkward-100", "awkward-45", "light-daltonized-100", "dark-ansi-100"])
     func proseToolOutputAndLinksAreNotCode(fixture: String) throws {
         let blocks = try blocks(fixture)
         let long = #"        return fmt.Errorf("the demo service could not be reached after %d attempts, giving up"#
@@ -104,6 +104,11 @@ import Testing
         let code = "\u{1b}[38;5;153m\(String(repeating: "x", count: 50))\u{1b}[39m"
         let blocks = codeBlocks(in: rows("⏺ Run this:\n\n  \(code)\n\n  That is all.\n\n✻ Done\n", columns: 40))
         #expect(blocks == [CodeBlock(rows: 2..<4, text: String(repeating: "x", count: 50))])
+    }
+
+    /// The width it was written for is not known any more.
+    @Test func bothReadingsAreOfferedAfterTheTerminalGotNarrower() throws {
+        #expect(try blocks("dark-90", shownIn: 60).last?.unwrapped == curl)
     }
 
     @Test func wideCharactersKeepTheirPlace() {

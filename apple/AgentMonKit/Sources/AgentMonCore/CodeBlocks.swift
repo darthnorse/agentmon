@@ -149,8 +149,9 @@ private func block(_ lines: ArraySlice<Line>) -> CodeBlock {
 /// What Claude left out if it broke a line here to fit the width, or nil if the
 /// next word would have fitted. It does not indent the rest of a broken line.
 private func wrapping(_ line: Line, _ next: Line) -> String? {
-    guard line.rows.count == 1, !line.isBlank, !next.isBlank, next.indent == replyIndent else { return nil }
-    let columns = line.cells.count
+    guard !line.isBlank, !next.isBlank, next.indent == replyIndent else { return nil }
+    // Once the terminal has wrapped it, the width it was written for is unknown.
+    let columns = line.rows.count == 1 ? line.cells.count : line.end
     let word = next.cells[replyIndent...].firstIndex(where: \.isBlank) ?? next.end
     guard line.end + 1 + word - replyIndent > columns else { return nil }
     let lastWord = line.end - (line.cells[..<line.end].lastIndex(where: \.isBlank).map { $0 + 1 } ?? 0)

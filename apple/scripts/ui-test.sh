@@ -10,11 +10,31 @@ cd "$(dirname "$0")/.."
 out=$PWD/.build/ui-test
 rm -rf "$out" && mkdir -p "$out/keys" "$out/keys/status"
 sessions=(asks)
-for i in $(seq $#); do sessions+=("device$i" "side$i"{a,b,c,d,e}); done
+for i in $(seq $#); do sessions+=("device$i" "claude$i" "side$i"{a,b,c,d,e}); done
 
 export AGENTMON_PASSWORD=dev-password AGENTMON_KEYS=$out/keys AGENTMON_SESSIONS="${sessions[*]}"
-# shellcheck disable=SC2016 # expanded by the shell in the pane
-export AGENTMON_SHELL='printf "Push it?\r\n"; stty raw -echo; exec cat > "$AGENTMON_KEYS/$(tmux display-message -p "#S")"'
+# An agent is recognised by the name of its process, which a copied cat can't
+# lend: the system refuses to run it.
+cc -o "$out/claude" -x c - <<'EOF'
+#include <unistd.h>
+int main(void) {
+  char bytes[4096];
+  for (ssize_t n; (n = read(0, bytes, sizeof bytes)) > 0;) write(1, bytes, n);
+}
+EOF
+cat > "$out/pane" <<'EOF'
+session=$(tmux display-message -p '#S')
+stty raw -echo
+case $session in
+  claude*)
+    printf '⏺ Run this:\r\n\r\n  \033[38;5;153mecho copied\033[39m\r\n\r\n  That is all.\r\n\r\n❯ '
+    exec "$AGENTMON_KEYS/../claude" > "$AGENTMON_KEYS/$session" ;;
+  *)
+    printf 'Push it?\r\n'
+    exec cat > "$AGENTMON_KEYS/$session" ;;
+esac
+EOF
+export AGENTMON_SHELL="exec bash '$out/pane'"
 scripts/dev-hub.sh > "$out/hub.log" 2>&1 & hub=$!
 pids=()
 trap 'kill $hub ${pids[@]+"${pids[@]}"} 2>/dev/null; wait $hub 2>/dev/null || true' EXIT

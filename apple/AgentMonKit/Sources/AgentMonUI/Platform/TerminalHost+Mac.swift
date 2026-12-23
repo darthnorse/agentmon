@@ -46,6 +46,7 @@
             let scale = terminalScale(content: content, viewWidth: bounds.width)
             scaled.frame = NSRect(x: 0, y: 0, width: content.width * scale, height: content.height * scale)
             scaled.setBoundsSize(content)
+            host.findCodeSoon()
         }
     }
 #endif

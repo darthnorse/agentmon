@@ -47,6 +47,16 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
         }
     }
 
+    @Test(arguments: [("claude", true, true), ("claude", false, false), ("codex", true, false), ("bash", true, false)])
+    func onlyClaudesCodeIsCopied(command: String, isOn: Bool, expected: Bool) async throws {
+        let it = try Fixture()
+        it.hub.set("servers/s1/sessions", listing([("api", "%1")], command: command))
+        it.settings.codeBlockButtons = isOn
+        await it.fleet.refresh()
+        #expect(it.workspace.copiesCode(in: ref(1)) == expected)
+        #expect(!it.workspace.copiesCode(in: ref(2)))
+    }
+
     @Test func openingTwiceOnlyActivates() throws {
         let it = try Fixture()
         it.open(1, 2, 1)

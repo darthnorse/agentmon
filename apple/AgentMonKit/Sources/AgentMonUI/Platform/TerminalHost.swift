@@ -6,10 +6,12 @@ import SwiftUI
     import AppKit
     typealias PlatformColor = NSColor
     typealias PlatformFont = NSFont
+    typealias PlatformView = NSView
 #else
     import UIKit
     typealias PlatformColor = UIColor
     typealias PlatformFont = UIFont
+    typealias PlatformView = UIView
 #endif
 
 struct TerminalContainerView {
@@ -20,6 +22,7 @@ struct TerminalContainerView {
     let fontSize: CGFloat
     let theme: TerminalTheme
     let router: InputRouter
+    let copiesCode: Bool
 
     @MainActor func update(_ container: TerminalContainer) {
         let host = TerminalHost.host(for: session)
@@ -27,6 +30,7 @@ struct TerminalContainerView {
         host.apply(theme)
         host.router = router
         container.show(host, session)
+        host.findsCode = copiesCode
 
         let becameActive = isActive && !container.isActive
         container.isActive = isActive
@@ -54,16 +58,31 @@ extension TerminalContainer {
 
 /// The terminal view behind one session, kept for as long as the session is open.
 /// Containers borrow it, so changing layout keeps its contents and scrollback.
-@MainActor final class TerminalHost: TerminalSurface {
+@MainActor @Observable final class TerminalHost: TerminalSurface {
     static let defaultFontSize: CGFloat = 13
 
-    let view: SessionTerminalView
-    private let delegate: Delegate
-    private weak var session: TerminalSession?
-    private var grid = GridSize(cols: 80, rows: 24)
+    @ObservationIgnored let view: SessionTerminalView
+    @ObservationIgnored private let delegate: Delegate
+    @ObservationIgnored private weak var session: TerminalSession?
+    @ObservationIgnored private var grid = GridSize(cols: 80, rows: 24)
+
+    struct Code: Equatable, Identifiable {
+        let id: Int
+        let block: CodeBlock
+        /// Where its first and last line on screen end, from the top of the container.
+        let first: CGFloat
+        let last: CGFloat
+    }
+
+    /// The code blocks on screen.
+    private(set) var code: [Code] = []
+    @ObservationIgnored private var search: Task<Void, Never>?
+    @ObservationIgnored var findsCode = false {
+        didSet { if findsCode != oldValue { findCodeSoon(); if !findsCode { code = [] } } }
+    }
 
     /// Where the view sends pastes and shortcuts instead of handling them itself.
-    var router: InputRouter? {
+    @ObservationIgnored var router: InputRouter? {
         didSet { if router !== oldValue { view.attach(router) } }
     }
 
@@ -91,6 +110,8 @@ extension TerminalContainer {
         view.onFocus = { [weak self] in
             if let self, let session = self.session { router?.onActivate?(session.ref) }
         }
+        view.onSelection = { [weak self] in self?.findCodeSoon() }
+        delegate.onScroll = { [weak self] in self?.findCodeSoon() }
         delegate.onLink = { [weak self] in self?.router?.follow($0.link, isHidden: $0.isExplicit) }
         view.installColors(TerminalTheme.ansi.map {
             SwiftTerm.Color(red8: UInt16($0 >> 16), green8: UInt16($0 >> 8 & 0xff), blue8: UInt16($0 & 0xff))
@@ -114,7 +135,7 @@ extension TerminalContainer {
         return (CTFontGetAscent(font) + CTFontGetDescent(font) + CTFontGetLeading(font)).rounded(.up)
     }
 
-    var fontSize = defaultFontSize {
+    @ObservationIgnored var fontSize = defaultFontSize {
         didSet {
             guard fontSize != oldValue else { return }
             view.font = Self.font(fontSize)
@@ -165,10 +186,64 @@ extension TerminalContainer {
         .monospacedSystemFont(ofSize: size, weight: .regular)
     }
 
+    // MARK: Code blocks
+
+    /// For when the text or its place may have changed. A program that keeps
+    /// drawing gets one search for each pause of this length.
+    func findCodeSoon() {
+        guard findsCode, search == nil else { return }
+        search = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(200))
+            self?.search = nil
+            self?.findCode()
+        }
+    }
+
+    func findCode() {
+        let found = findsCode ? visibleCode() : []
+        if found != code { code = found }
+    }
+
+    private func visibleCode() -> [Code] {
+        // The handles of a selection may be where a button would go.
+        guard let container = sequence(first: view.superview, next: \.?.superview).first(where: { $0 is TerminalContainer }) ?? nil,
+            !view.selectionActive, let screen = view.terminalContentSnapshot(region: .viewport)?.capturedRange,
+            let rows = view.terminalContentSnapshot(
+                region: .rows(max(0, screen.lowerBound - Self.codeReach)..<screen.upperBound + Self.codeReach))?.rows,
+            let first = rows.first?.absoluteRow
+        else { return [] }
+        return codeBlocks(in: rows.map(CellRow.init)).compactMap { block in
+            let blockRows = first + block.rows.lowerBound..<first + block.rows.upperBound
+            guard blockRows.overlaps(screen) else { return nil }
+            let shown = blockRows.clamped(to: screen)
+            @MainActor func bottom(_ row: Int) -> CGFloat {
+                distanceFromTop(of: container, CGFloat(row + 1 - screen.lowerBound) * cellSize.height)
+            }
+            return Code(
+                id: blockRows.lowerBound, block: block, first: bottom(shown.lowerBound), last: bottom(shown.upperBound - 1))
+        }
+    }
+
+    /// How many rows above and below the screen a block may reach.
+    private static let codeReach = 300
+
+    private func distanceFromTop(of container: PlatformView, _ y: CGFloat) -> CGFloat {
+        #if os(macOS)
+            let inView = view.isFlipped ? view.bounds.minY + y : view.bounds.maxY - y
+            let point = container.convert(NSPoint(x: 0, y: inView), from: view)
+            return container.isFlipped ? point.y : container.bounds.height - point.y
+        #else
+            return container.convert(CGPoint(x: 0, y: view.bounds.minY + y), from: view).y
+        #endif
+    }
+
     // MARK: TerminalSurface
 
     func reset() { view.resetToInitialState() }
-    func feed(_ data: Data) { view.feed(byteArray: ArraySlice(data)) }
+    func feed(_ data: Data) {
+        view.feed(byteArray: ArraySlice(data))
+        findCodeSoon()
+    }
 
     /// The view takes its grid from its frame. Half a point more than the exact
     /// size keeps rounding from losing a column or row.
@@ -187,6 +262,12 @@ extension TerminalContainer {
 final class SessionTerminalView: TerminalView {
     private weak var router: InputRouter?
     var onFocus: (() -> Void)?
+    var onSelection: (() -> Void)?
+
+    nonisolated override func selectionChanged(source: Terminal) {
+        super.selectionChanged(source: source)
+        Task { @MainActor in onSelection?() }
+    }
 
     /// Mouse reports and answers to the program's questions both come through
     /// here; typed input does not. tmux already answers the questions, and with
@@ -267,6 +348,7 @@ extension RGB {
 @MainActor private final class Delegate: TerminalViewDelegate {
     private weak var session: TerminalSession?
     var onLink: ((TerminalLinkRequest) -> Void)?
+    var onScroll: (() -> Void)?
 
     init(_ session: TerminalSession) { self.session = session }
 
@@ -281,7 +363,7 @@ extension RGB {
     func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {}
     func setTerminalTitle(source: TerminalView, title: String) {}
     func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
-    func scrolled(source: TerminalView, position: Double) {}
+    func scrolled(source: TerminalView, position: Double) { onScroll?() }
     func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
     func clipboardCopy(source: TerminalView, content: Data) {}
     func clipboardRead(source: TerminalView) -> Data? { nil }

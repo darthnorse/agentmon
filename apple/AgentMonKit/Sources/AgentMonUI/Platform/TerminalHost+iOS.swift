@@ -76,6 +76,7 @@
             scroller.isScrollEnabled = scale < 1 || content.height > bounds.height + 1
             scroller.pinchGestureRecognizer?.isEnabled = scale < 1
             pinToBottom()
+            host.findCodeSoon()
         }
 
         private func pinToBottom() {
@@ -89,5 +90,7 @@
         func scrollViewDidZoom(_ scrollView: UIScrollView) {
             scroller.contentInset.top = max(0, bounds.height - scroller.contentSize.height)
         }
+
+        func scrollViewDidScroll(_ scrollView: UIScrollView) { host?.findCodeSoon() }
     }
 #endif

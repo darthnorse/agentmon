@@ -154,6 +154,11 @@ public enum Arrangement: Sendable {
         selectTile(index + 1 + offset)
     }
 
+    /// Only Claude's way of drawing code blocks is known.
+    public func copiesCode(in ref: PaneRef) -> Bool {
+        settings.codeBlockButtons && fleet.row(for: ref)?.provider == .claude
+    }
+
     // MARK: Writing to a session
 
     /// - Parameter typed: Whether the paths go straight into the terminal instead of

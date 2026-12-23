@@ -31,7 +31,9 @@ struct TerminalPane: View {
     var body: some View {
         TerminalContainerView(
             session: session, shownSize: session.shownSize, isActive: isActive, fontSize: settings.fontSize,
-            theme: theme, router: router)
+            theme: theme, router: router,
+            copiesCode: workspace.copiesCode(in: ref))
+            .overlay { CodeBlockButtons(host: TerminalHost.host(for: session), topMargin: session.offersFit ? 48 : 0) }
             .padding(.horizontal, Self.margin.width)
             .padding(.vertical, Self.margin.height)
             .background(theme.background.color)

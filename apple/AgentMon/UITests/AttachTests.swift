@@ -54,6 +54,22 @@ import XCTest
         XCTAssertEqual(FileManager.default.contents(atPath: try XCTUnwrap(path(in: typed))), image)
     }
 
+    func testACodeBlockIsCopied() {
+        XCTAssertFalse(app.buttons["Copy code block"].exists)
+        app.terminate()
+        app.launchSignedIn()
+        app.openSession(Hub.session.replacingOccurrences(of: "device", with: "claude"))
+        let copy = app.buttons["Copy code block"].firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        copy.tap()
+        XCTAssertTrue(app.buttons["Copied"].waitForExistence(timeout: 2))
+        app.terminal.tap()
+        XCTAssertTrue(app.escapeKey.waitForExistence(timeout: 5))
+        app.buttons["Paste"].firstMatch.tap()
+        let session = Hub.session.replacingOccurrences(of: "device", with: "claude")
+        XCTAssertTrue(waitUntil { Hub.received(by: session) == Array("echo copied".utf8) })
+    }
+
     /// Both ways the system lets an app read the clipboard without asking.
     func testPastingText() {
         app.terminal.tap()

@@ -35,16 +35,10 @@ struct SessionTile: View {
     private var header: some View {
         HStack(spacing: 0) {
             Button { workspace.activate(ref) } label: {
-                HStack(spacing: 8) {
-                    StatusDot(state: state, size: 8)
-                    Text(name).font(.system(size: 16, weight: .bold)).lineLimit(1).layoutPriority(1)
-                    Text(row?.server.name ?? "")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Palette.secondaryText)
-                        .lineLimit(1)
-                    if let provider = row?.provider { ProviderTag(provider: provider) }
-                    Spacer(minLength: 4)
-                    StatusText(state: state, since: row.flatMap { app.states.since($0.key) }, size: 14)
+                ViewThatFits(in: .horizontal) {
+                    title(withServer: true, withProvider: true)
+                    title(withServer: false, withProvider: true)
+                    title(withServer: false, withProvider: false)
                 }
                 .padding(.leading, 13)
                 .frame(maxHeight: .infinity)
@@ -70,6 +64,23 @@ struct SessionTile: View {
             else { return false }
             workspace.move(dragged, to: index)
             return true
+        }
+    }
+
+    private func title(withServer: Bool, withProvider: Bool) -> some View {
+        HStack(spacing: 8) {
+            StatusDot(state: state, size: 8)
+            Text(name).font(.system(size: 16, weight: .bold)).lineLimit(1)
+            if withServer {
+                Text(row?.server.name ?? "")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Palette.secondaryText)
+                    .lineLimit(1)
+            }
+            if withProvider, let provider = row?.provider { ProviderTag(provider: provider) }
+            Spacer(minLength: 4)
+            StatusText(state: state, since: row.flatMap { app.states.since($0.key) }, size: 14)
+                .layoutPriority(1)
         }
     }
 
