@@ -62,6 +62,7 @@ Tried while writing this plan, with Claude Code 2.1.357 and Codex 0.178.0 on the
 - History is `~/.claude/projects/*/<id>.jsonl`, or under `CLAUDE_CONFIG_DIR`. `--resume` finds a conversation only from the folder it was started in, which is the `cwd` of the file's first record that has one.
 
 **Codex, further:**
+- **Stopping and closing (tried).** `turn/interrupt` ends the turn, but the command that was running goes on. `thread/backgroundTerminals/terminate` with the `processId` of that `commandExecution` item, sent after the interrupt, ends it at once and only it; the item then completes as `failed`. `thread/backgroundTerminals/clean` would also end what the owner left running on purpose. Closing stdin, or SIGTERM, ends Codex and its commands within 0.2 s, exit code 0. SIGKILL leaves the commands behind.
 - `clientUserMessageId` on `turn/start` and `turn/steer` comes back as `userMessage.clientId`, live and after resuming.
 - `turn/start` takes `approvalPolicy`, `sandboxPolicy`, `model` and `collaborationMode`; `thread/settings/updated` reports them. `model/list`, `skills/list` and `collaborationMode/list` list the choices.
 - A file approval has only an `itemId`; its path and diff are in the earlier `fileChange` item.
@@ -348,6 +349,7 @@ func Dial(ctx context.Context, path string) (*websocket.Conn, error)
 - [ ] **Step 2: Tests for the shared behaviour.** Move the cases of Tasks 3 and 5 that apply to both into one table in `agent/internal/conversation/adapters_test.go` that runs for each program: talking, sending while working, stop, crash, steps, allow, refuse, refusing by message, two requests, cancel, unknown request, sign-in and limit.
 - [ ] **Step 3: Tests for Codex only.**
   - A message while working uses `turn/steer`; if Codex answers that the turn has just ended, it is sent with `turn/start` instead, once.
+  - Stop: `turn/interrupt`, then `thread/backgroundTerminals/terminate` for each command step of this turn that still runs. A command from an earlier turn goes on.
   - Choices for approvals: Allow (`accept`), Allow for this conversation (`acceptForSession`), Don't allow (`decline`). The same command asked twice gives two requests, each answered by its own id.
   - `edit`: path and diff come from the earlier `fileChange` item.
   - `questions`: status `waiting` while Codex says it is active; the answer arrives through `turn/steer` as `Answers to your questions:` followed by each title and answer.
