@@ -276,7 +276,7 @@ func Dial(ctx context.Context, path string) (*websocket.Conn, error)
   - `limit` and `signin`: a notice with Claude's own words, offering `terminal`.
   - An unknown event and an unknown content kind change nothing.
 - [ ] **Step 4: Run.** Expected: FAIL.
-- [ ] **Step 5: Implement.** Arguments: those in Appendix A plus `--replay-user-messages`, then `--session-id` or `--resume`, and `--permission-mode` and `--model` only when given. The child gets its own session (`Setsid`) and no `TMUX`, `TMUX_PANE`, `CLAUDECODE` or `CLAUDE_CODE_ENTRYPOINT`. `Close` closes stdin, waits 5 s, then kills its process group. A turn starts at `system/init` and ends at `result`; `error_during_execution` after our own `interrupt` is a stop. Skip messages with a `parent_tool_use_id`.
+- [ ] **Step 5: Implement.** Arguments: those in Appendix A plus `--replay-user-messages`, then `--session-id` or `--resume`, and `--permission-mode` and `--model` only when given. The child gets its own session (`Setsid`) and no `TMUX`, `TMUX_PANE`, `CLAUDECODE` or `CLAUDE_CODE_ENTRYPOINT`. `Close` closes stdin and sends SIGTERM, waits 5 s, then kills its process group. SIGTERM is what ends the commands Claude is running: they have process groups of their own, closing stdin does not stop them, and killing Claude leaves them behind (tried). A turn starts at `system/init` and ends at `result`; `error_during_execution` after our own `interrupt` is a stop. Skip messages with a `parent_tool_use_id`.
 - [ ] **Step 6: Run** with `-race`. Expected: PASS.
 - [ ] **Step 7: Commit** `feat(agent): Claude conversations, and a stand-in to test them`.
 
