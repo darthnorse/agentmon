@@ -34,7 +34,6 @@ import Observation
     public let ref: PaneRef
     public private(set) var phase = Phase.connecting
     public var ctrlArmed = false
-    /// The size the surface draws at.
     public private(set) var shownSize: GridSize?
     public private(set) var offersFit = false
     /// The screen shows what the session shows now, not what it did before the

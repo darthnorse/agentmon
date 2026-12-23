@@ -26,7 +26,6 @@ public struct SizeNegotiator: Equatable, Sendable {
         self.pane = pane
     }
 
-    /// The size to draw at.
     public var shown: GridSize? {
         mayResize && standing == .ours ? wanted ?? pane : pane ?? wanted
     }

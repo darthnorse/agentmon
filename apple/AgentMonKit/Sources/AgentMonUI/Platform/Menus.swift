@@ -5,7 +5,6 @@ import SwiftUI
     import AppKit
 #endif
 
-/// Everything the app shows.
 public struct AgentMonScene: Scene {
     #if os(macOS)
         @State private var app = AppModel()

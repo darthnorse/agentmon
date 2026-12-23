@@ -58,7 +58,6 @@ private struct ManagesSessions: ViewModifier {
     }
 }
 
-/// The items of a session's menu.
 struct SessionActions: View {
     let row: SessionRow
     @Environment(SessionManager.self) private var manager
