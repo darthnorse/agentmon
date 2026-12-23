@@ -1,0 +1,10 @@
+{"out":{"type":"assistant","message":{"id":"msg_$turn_1","type":"message","role":"assistant","model":"$model","content":[{"type":"tool_use","id":"toolu_$turn_1","name":"Bash","input":{"command":"ls"}}],"stop_reason":null,"stop_sequence":null},"parent_tool_use_id":null}}
+{"out":{"type":"assistant","message":{"id":"msg_$turn_1","type":"message","role":"assistant","model":"$model","content":[{"type":"tool_use","id":"toolu_$turn_2","name":"Bash","input":{"command":"pwd"}}],"stop_reason":null,"stop_sequence":null},"parent_tool_use_id":null}}
+{"out":{"type":"control_request","request_id":"ask_$turn_1","request":{"subtype":"can_use_tool","tool_name":"Bash","display_name":"Bash","input":{"command":"ls"},"tool_use_id":"toolu_$turn_1"}}}
+{"out":{"type":"control_request","request_id":"ask_$turn_2","request":{"subtype":"can_use_tool","tool_name":"Bash","display_name":"Bash","input":{"command":"pwd"},"tool_use_id":"toolu_$turn_2"}}}
+{"in":"control_response"}
+{"in":"control_response"}
+{"out":{"type":"user","message":{"role":"user","content":[{"tool_use_id":"toolu_$turn_1","type":"tool_result","content":"notes.md","is_error":false}]},"parent_tool_use_id":null,"tool_use_result":{"stdout":"notes.md","stderr":"","interrupted":false,"isImage":false,"noOutputExpected":false}}}
+{"out":{"type":"user","message":{"role":"user","content":[{"tool_use_id":"toolu_$turn_2","type":"tool_result","content":"/work","is_error":false}]},"parent_tool_use_id":null,"tool_use_result":{"stdout":"/work","stderr":"","interrupted":false,"isImage":false,"noOutputExpected":false}}}
+{"out":{"type":"assistant","message":{"id":"msg_$turn_2","type":"message","role":"assistant","model":"$model","content":[{"type":"text","text":"The requests have been answered."}],"stop_reason":null,"stop_sequence":null},"parent_tool_use_id":null}}
+{"out":{"type":"result","subtype":"success","is_error":false,"num_turns":2,"result":"The requests have been answered.","stop_reason":"end_turn","terminal_reason":"completed","total_cost_usd":0,"permission_denials":[]}}

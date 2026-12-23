@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
 	"strings"
 	"time"
 
@@ -28,11 +26,8 @@ const (
 
 // Shown to the user as they are.
 var (
-	errNotWaiting  = errors.New("This no longer waits for an answer.")
-	errNoChoice    = errors.New("This is not one of the choices.")
-	errNotAnswered = errors.New("Every question needs an answer.")
-	errNoAnswer    = errors.New("Claude did not answer.")
-	errRefused     = errors.New("Claude refused this.")
+	errNoAnswer = errors.New("Claude did not answer.")
+	errRefused  = errors.New("Claude refused this.")
 )
 
 // request is one that Claude makes, and waits with until it is answered.
@@ -62,63 +57,35 @@ type question struct {
 	} `json:"options"`
 }
 
-// cardID cannot be the id of a message or a step.
-func cardID(id string) string { return "request/" + id }
-
 // asks shows a request, and leaves it waiting whether or not it is known.
 func (r *run) asks(id string, q request) {
 	q.id, q.card = id, q.describe()
-	item := conversation.Item{ID: cardID(id), Kind: "request", Request: q.card}
+	item := conversation.Item{ID: conversation.CardID(id), Kind: "request", Request: q.card}
 	switch {
 	case q.card == nil:
 		item.Kind, item.Text, item.Offer = "notice", doesNotKnow, "terminal"
 	case (q.Tool == questionTool || q.Tool == planTool) && q.ToolUseID != "":
 		// In the history the call has this id too, so it takes the card's place.
-		item.ID = cardID(q.ToolUseID)
+		item.ID = conversation.CardID(q.ToolUseID)
 	}
-	r.asked[item.ID] = q
-	r.c.Put(item)
-	r.showStatus()
+	r.asked.Ask(item, q)
 }
 
 // withdrawn is for a request that Claude no longer waits with.
 func (r *run) withdrawn(id string) {
-	for item, q := range r.asked {
+	for item, q := range r.asked.All() {
 		if q.id == id {
-			r.settle(item, "cancelled")
+			r.asked.Settle(item, "cancelled")
 		}
-	}
-}
-
-func (r *run) settle(item, outcome string, answers ...[]string) {
-	if _, waiting := r.asked[item]; !waiting {
-		return
-	}
-	delete(r.asked, item)
-	r.c.Resolve(item, outcome, answers...)
-	r.showStatus()
-}
-
-// showStatus is called when the turn or what waits has changed. A finished turn
-// counts when it is shown as done, so that is done once: a helper in the
-// background can still ask something after it.
-func (r *run) showStatus() {
-	if len(r.asked) > 0 {
-		r.c.SetStatus(conversation.StatusWaiting)
-		return
-	}
-	r.c.SetStatus(r.turn)
-	if r.turn == conversation.StatusDone {
-		r.turn = conversation.StatusIdle
 	}
 }
 
 func (r *run) answer(item string, a conversation.Answer, patience time.Duration) error {
 	r.mu.Lock()
-	q, waiting := r.asked[item]
+	q, waiting := r.asked.Get(item)
 	r.mu.Unlock()
 	if !waiting {
-		return errNotWaiting
+		return conversation.ErrNotWaiting
 	}
 	answer, outcome, err := q.answer(a)
 	if err != nil {
@@ -130,9 +97,9 @@ func (r *run) answer(item string, a conversation.Answer, patience time.Duration)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if outcome == "answered" {
-		r.settle(item, outcome, a.Answers...)
+		r.asked.Settle(item, outcome, a.Answers...)
 	} else {
-		r.settle(item, outcome)
+		r.asked.Settle(item, outcome)
 	}
 	return nil
 }
@@ -146,14 +113,14 @@ func (r *run) stop(patience time.Duration) error {
 		return err
 	}
 	r.mu.Lock()
-	waiting := maps.Clone(r.asked)
+	waiting := r.asked.All()
 	r.mu.Unlock()
 	for item, q := range waiting {
 		if err := r.respond(q, deny("The user stopped this."), patience); err != nil {
 			return err
 		}
 		r.mu.Lock()
-		r.settle(item, "cancelled")
+		r.asked.Settle(item, "cancelled")
 		r.mu.Unlock()
 	}
 	return nil
@@ -167,7 +134,7 @@ func (r *run) respond(q request, answer map[string]any, patience time.Duration) 
 	if q.card == nil {
 		response = map[string]any{"subtype": "error", "request_id": q.id, "error": answer["message"]}
 	}
-	return r.write(patience, map[string]any{"type": "control_response", "response": response})
+	return r.process.Write(patience, map[string]any{"type": "control_response", "response": response})
 }
 
 // change asks Claude for something, and waits until it has confirmed or refused
@@ -186,7 +153,7 @@ func (r *run) change(patience time.Duration, request map[string]any, confirmed f
 		}
 	}
 	r.mu.Unlock()
-	if err := r.write(patience, map[string]any{"type": "control_request", "request_id": id, "request": request}); err != nil {
+	if err := r.process.Write(patience, map[string]any{"type": "control_request", "request_id": id, "request": request}); err != nil {
 		return err
 	}
 	select {
@@ -271,7 +238,7 @@ func (r *run) initialize(patience time.Duration) {
 	}
 	r.mu.Unlock()
 	// If this fails Claude has ended, and listen says why.
-	r.write(patience, map[string]any{"type": "control_request", "request_id": id, "request": map[string]any{"subtype": "initialize"}})
+	r.process.Write(patience, map[string]any{"type": "control_request", "request_id": id, "request": map[string]any{"subtype": "initialize"}})
 }
 
 // dangerous is true for what Claude warns about. A command of several parts has
@@ -301,9 +268,11 @@ func (q *request) describeTool() *conversation.Request {
 	texts := func(names ...string) []string {
 		values := make([]string, len(names))
 		for i, name := range names {
-			if !bytes.HasPrefix(in[name], []byte(`"`)) || json.Unmarshal(in[name], &values[i]) != nil {
+			text, ok := conversation.Text(in[name])
+			if !ok {
 				return nil
 			}
+			values[i] = text
 		}
 		return values
 	}
@@ -317,7 +286,7 @@ func (q *request) describeTool() *conversation.Request {
 		}
 		return &conversation.Request{
 			Ask: "plan", Title: "Claude has a plan",
-			Text: paragraphs(plan[0], others(in, "plan", "planFilePath")),
+			Text: conversation.Paragraphs(plan[0], conversation.Others(in, "plan", "planFilePath")),
 			Choices: []conversation.Choice{
 				{ID: "edits", Label: "Yes, and allow edits"},
 				{ID: "ask", Label: "Yes, and ask before each edit"},
@@ -334,7 +303,7 @@ func (q *request) describeTool() *conversation.Request {
 	switch {
 	case q.Tool == "Bash" && command != nil && command[0] != "":
 		card.Ask, card.Title, card.Command = "command", "Claude wants to run a command", command[0]
-		notes = others(in, "command", "description", "timeout")
+		notes = conversation.Others(in, "command", "description", "timeout")
 	case q.Tool == "Edit" && edit != nil && edit[0] != "":
 		card.Ask, card.Title = "edit", "Claude wants to change a file"
 		card.Changes = []conversation.Change{{Path: edit[0], Diff: replacement(edit[1], edit[2])}}
@@ -346,14 +315,14 @@ func (q *request) describeTool() *conversation.Request {
 		case "false":
 			shown = append(shown, "replace_all")
 		}
-		notes = paragraphs(notes, others(in, shown...))
+		notes = conversation.Paragraphs(notes, conversation.Others(in, shown...))
 	case q.Tool == "Write" && write != nil && write[0] != "":
 		card.Ask, card.Title = "edit", "Claude wants to write a file"
 		card.Changes = []conversation.Change{{Path: write[0], Diff: replacement("", write[1])}}
 		if write[1] == "" {
 			notes = "The file will be empty."
 		}
-		notes = paragraphs(notes, others(in, "file_path", "content"))
+		notes = conversation.Paragraphs(notes, conversation.Others(in, "file_path", "content"))
 	default:
 		var input bytes.Buffer
 		json.Indent(&input, q.Input, "", "  ")
@@ -363,7 +332,7 @@ func (q *request) describeTool() *conversation.Request {
 	if q.dangerous() {
 		reason = "" // it is the warning
 	}
-	card.Text = paragraphs(q.Description, reason, notes)
+	card.Text = conversation.Paragraphs(q.Description, reason, notes)
 	card.Choices = []conversation.Choice{{ID: "allow", Label: "Allow"}}
 	if wider := q.wider(); wider != nil {
 		card.Choices = append(card.Choices, *wider)
@@ -453,17 +422,17 @@ func (q *request) answer(a conversation.Answer) (answer map[string]any, outcome 
 		return deny("The user sent a message instead."), "refused", nil
 	}
 	if q.card == nil {
-		return nil, "", errNoChoice
+		return nil, "", conversation.ErrNoChoice
 	}
 	if q.Tool == questionTool {
 		if a.Choice != "" {
-			return nil, "", errNoChoice
+			return nil, "", conversation.ErrNoChoice
 		}
 		input, err := q.answered(a.Answers)
 		return allow(input), "answered", err
 	}
-	if !slices.ContainsFunc(q.card.Choices, func(c conversation.Choice) bool { return c.ID == a.Choice }) {
-		return nil, "", errNoChoice
+	if !q.card.Offers(a.Choice) {
+		return nil, "", conversation.ErrNoChoice
 	}
 	switch a.Choice {
 	case "allow":
@@ -484,15 +453,11 @@ func (q *request) answer(a conversation.Answer) (answer map[string]any, outcome 
 
 // answered is the input of a question with the answers, by the question's text.
 func (q *request) answered(answers [][]string) (json.RawMessage, error) {
-	if len(answers) != len(q.card.Questions) {
-		return nil, errNotAnswered
+	if err := conversation.CheckAnswers(q.card.Questions, answers); err != nil {
+		return nil, err
 	}
 	byText := map[string]string{}
 	for i, answer := range answers {
-		empty := func(text string) bool { return strings.TrimSpace(text) == "" }
-		if len(answer) == 0 || slices.ContainsFunc(answer, empty) {
-			return nil, errNotAnswered
-		}
 		byText[q.card.Questions[i].Text] = strings.Join(answer, ", ")
 	}
 	var input map[string]json.RawMessage
@@ -500,11 +465,11 @@ func (q *request) answered(answers [][]string) (json.RawMessage, error) {
 		return nil, err
 	}
 	var err error
-	input["answers"], err = encode(byText)
+	input["answers"], err = conversation.EncodeJSON(byText)
 	if err != nil {
 		return nil, err
 	}
-	return encode(input)
+	return conversation.EncodeJSON(input)
 }
 
 func allow(input json.RawMessage, permissions ...any) map[string]any {
@@ -558,31 +523,4 @@ func lines(text string) []string {
 		return nil
 	}
 	return strings.Split(text, "\n")
-}
-
-// others is what the input has beside the named fields, so that nothing is
-// allowed unseen.
-func others(input map[string]json.RawMessage, shown ...string) string {
-	rest := maps.Clone(input)
-	for _, name := range shown {
-		delete(rest, name)
-	}
-	if len(rest) == 0 {
-		return ""
-	}
-	text, _ := encode(rest)
-	return string(text)
-}
-
-func paragraphs(texts ...string) string {
-	return strings.Join(slices.DeleteFunc(texts, func(text string) bool { return text == "" }), "\n\n")
-}
-
-// encode leaves <, > and & as they are, also in raw JSON.
-func encode(value any) (json.RawMessage, error) {
-	var out bytes.Buffer
-	encoder := json.NewEncoder(&out)
-	encoder.SetEscapeHTML(false)
-	err := encoder.Encode(value)
-	return bytes.TrimSpace(out.Bytes()), err
 }

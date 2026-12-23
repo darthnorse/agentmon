@@ -53,7 +53,7 @@ func start(t *testing.T, home, name string, args ...string) *program {
 	}
 	p := &program{t: t, cmd: exec.Command(filepath.Join(programs, name), args...)}
 	p.cmd.Dir = folder
-	p.cmd.Env = append(p.cmd.Environ(), "HOME="+home, "CLAUDE_CONFIG_DIR=", "STANDIN_LOG="+filepath.Join(home, "log"))
+	p.cmd.Env = append(p.cmd.Environ(), "HOME="+home, "CLAUDE_CONFIG_DIR=", "CODEX_HOME=", "STANDIN_LOG="+filepath.Join(home, "log"))
 	p.cmd.Stderr = &p.errors
 	p.in, _ = p.cmd.StdinPipe()
 	out, _ := p.cmd.StdoutPipe()
@@ -301,12 +301,5 @@ func TestTheInteractivePrograms(t *testing.T) {
 		if log := read(t, filepath.Join(home, "log", "work")); log != "first\nsecond\n" {
 			t.Errorf("%s logged %q", name, log)
 		}
-	}
-}
-
-func TestCodexIsNotSupportedYet(t *testing.T) {
-	p := start(t, t.TempDir(), "codex", "app-server")
-	if err := p.cmd.Wait(); err == nil || !strings.Contains(p.errors.String(), "not supported yet") {
-		t.Errorf("%v: %s", err, p.errors.String())
 	}
 }

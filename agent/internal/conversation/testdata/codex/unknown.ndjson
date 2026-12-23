@@ -1,0 +1,8 @@
+{"out":{"method":"item/started","params":{"item":{"type":"agentMessage","id":"msg_$play_1","text":"","phase":null,"memoryCitation":null,"delivery":null,"questions":null},"threadId":"$thread","turnId":"$turn","startedAtMs":0}}}
+{"out":{"method":"item/agentMessage/delta","params":{"threadId":"$thread","turnId":"$turn","itemId":"msg_$play_1","delta":"One moment."}}}
+{"out":{"method":"item/completed","params":{"item":{"type":"agentMessage","id":"msg_$play_1","text":"One moment.","phase":null,"memoryCitation":null,"delivery":null,"questions":null},"threadId":"$thread","turnId":"$turn","completedAtMs":0}}}
+{"out":{"id":0,"method":"hologram/requestChoice","params":{"threadId":"$thread","turnId":"$turn","title":"Which hologram?"}}}
+{"in":"answer"}
+{"out":{"method":"item/started","params":{"item":{"type":"agentMessage","id":"msg_$play_2","text":"","phase":null,"memoryCitation":null,"delivery":null,"questions":null},"threadId":"$thread","turnId":"$turn","startedAtMs":0}}}
+{"out":{"method":"item/agentMessage/delta","params":{"threadId":"$thread","turnId":"$turn","itemId":"msg_$play_2","delta":"The request has been answered."}}}
+{"out":{"method":"item/completed","params":{"item":{"type":"agentMessage","id":"msg_$play_2","text":"The request has been answered.","phase":null,"memoryCitation":null,"delivery":null,"questions":null},"threadId":"$thread","turnId":"$turn","completedAtMs":0}}}

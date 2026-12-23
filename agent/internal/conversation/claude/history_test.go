@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"agentmon/agent/internal/conversation"
+	"agentmon/agent/internal/conversation/conversationtest"
 )
 
 // store puts a history where Claude keeps it.
@@ -111,7 +112,7 @@ func TestHistory(t *testing.T) {
 			}
 			var got []string
 			for _, item := range items {
-				line := item.ID + " " + words(item)
+				line := item.ID + " " + conversationtest.Words(item)
 				if s := item.Step; s != nil {
 					shown := s.Output
 					for _, change := range s.Changes {
@@ -143,28 +144,28 @@ func TestHistoryWithAVeryLongLine(t *testing.T) {
 func TestResumedConversationsLookAsTheyDidLive(t *testing.T) {
 	for _, message := range []string{"hello", "steps", "helpers", "wakes", "limit", "signin", "context", "long"} {
 		t.Run(message, func(t *testing.T) {
-			live := open(t, standin, conversation.Start{})
+			live := open(t, conversationtest.Claude, conversation.Start{})
 			turns := uint64(1)
 			if message == "helpers" || message == "wakes" {
 				turns = 2
 			}
-			id := live.say(message)
-			live.until("the end", func() bool { return live.state.Turns == turns })
+			id := live.Say(message)
+			live.Until("the end", func() bool { return live.State.Turns == turns })
 			live.adapter.Close()
 
-			resumed := open(t, standin, conversation.Start{ID: live.now().ID, Folder: t.TempDir()})
-			want, _ := filepath.EvalSymlinks(live.folder)
-			if got := resumed.now().Folder; got != want {
+			resumed := open(t, conversationtest.Claude, conversation.Start{ID: live.Now().ID, Folder: t.TempDir()})
+			want, _ := filepath.EvalSymlinks(live.Folder)
+			if got := resumed.Now().Folder; got != want {
 				t.Errorf("it runs in %s, not in %s", got, want)
 			}
-			if !reflect.DeepEqual(resumed.items, live.items) {
-				t.Errorf("shows\n  %q\nwant\n  %q", resumed.shown(), live.shown())
+			if !reflect.DeepEqual(resumed.Items, live.Items) {
+				t.Errorf("shows\n  %q\nwant\n  %q", resumed.Shown(), live.Shown())
 			}
 
-			resumed.tell(conversation.FromApp{T: "send", ID: id, Text: message})
-			resumed.say("hello")
-			resumed.until("the answer", func() bool { return resumed.state.Turns == 1 })
-			if got := resumed.shown(); len(got) != len(live.items)+2 || got[len(got)-1] != "text You wrote: hello" {
+			resumed.Tell(conversation.FromApp{T: "send", ID: id, Text: message})
+			resumed.Say("hello")
+			resumed.Until("the answer", func() bool { return resumed.State.Turns == 1 })
+			if got := resumed.Shown(); len(got) != len(live.Items)+2 || got[len(got)-1] != "text You wrote: hello" {
 				t.Errorf("shows %q", got)
 			}
 		})
@@ -181,18 +182,18 @@ func TestStartingAgainKeepsTheOrderOfTheHistory(t *testing.T) {
 	for _, item := range []conversation.Item{
 		{ID: "u1", Kind: "user", Text: "Make it three columns"},
 		{ID: "u2", Kind: "user", Text: "And make them wide", Unread: true},
-		{ID: "t1", Kind: "step", Step: &conversation.Step{State: failed}},
+		{ID: "t1", Kind: "step", Step: &conversation.Step{State: conversation.StepFailed}},
 		{ID: "n1", Kind: "notice", Text: "Claude ended"},
 	} {
 		c.Put(item)
 	}
-	a := New(c, script(t, "exec cat >/dev/null"))
+	a := New(c, conversationtest.Script(t, "exec cat >/dev/null"))
 	defer a.Close()
 	if err := a.Start(conversation.Start{ID: "s1"}); err != nil {
 		t.Fatal(err)
 	}
-	seen := serve(t, c, a)
-	seen.check(
+	seen := conversationtest.Serve(t, c, a)
+	seen.Check(
 		"user Make it three columns",
 		"text I will look first.",
 		"step read, done: brief.md",
@@ -210,16 +211,16 @@ func TestStartingAgainKeepsTheOrderOfTheHistory(t *testing.T) {
 }
 
 func TestStartingAgainDoesNotDoubleTheOutputOfASlashCommand(t *testing.T) {
-	a := open(t, standin, conversation.Start{})
-	a.say("context")
-	a.untilStatus("idle", "working", "done")
-	a.tell(conversation.FromApp{T: "restart"})
-	a.untilStatus("idle", "working", "done", "idle")
-	a.check("user context", "text 12k of 200k tokens are used.")
+	a := open(t, conversationtest.Claude, conversation.Start{})
+	a.Say("context")
+	a.UntilStatus("idle", "working", "done")
+	a.Tell(conversation.FromApp{T: "restart"})
+	a.UntilStatus("idle", "working", "done", "idle")
+	a.Check("user context", "text 12k of 200k tokens are used.")
 }
 
 func TestOnlyWhatClaudeNeverGotIsSentAgain(t *testing.T) {
-	a := open(t, script(t, `if [ -e again ]; then read initialize; read line; echo "$line" >passed; exec cat >/dev/null; fi
+	a := open(t, conversationtest.Script(t, `if [ -e again ]; then read initialize; read line; echo "$line" >passed; exec cat >/dev/null; fi
 touch again
 for session; do :; done
 read initialize; read one; read two
@@ -228,21 +229,21 @@ mkdir -p "$HOME/.claude/projects/-work"
 echo '{"type":"user","uuid":"'$id'","message":{"content":"first"},"cwd":"'$PWD'"}' >"$HOME/.claude/projects/-work/$session.jsonl"
 echo Broken >&2
 exit 1`), conversation.Start{})
-	a.say("first")
-	a.say("second")
-	a.untilStatus("idle", "ended")
-	a.tell(conversation.FromApp{T: "restart"})
-	a.untilStatus("idle", "ended", "idle")
-	if passed := contents(t, filepath.Join(a.folder, "passed")); !strings.Contains(passed, `"second"`) {
+	a.Say("first")
+	a.Say("second")
+	a.UntilStatus("idle", "ended")
+	a.Tell(conversation.FromApp{T: "restart"})
+	a.UntilStatus("idle", "ended", "idle")
+	if passed := conversationtest.Contents(t, filepath.Join(a.Folder, "passed")); !strings.Contains(passed, `"second"`) {
 		t.Errorf("Claude got %s", passed)
 	}
-	a.check("user first", "user (unread) second", "notice Claude ended: Broken (offers restart)")
+	a.Check("user first", "user (unread) second", "notice Claude ended: Broken (offers restart)")
 }
 
 func TestNoSuchConversation(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
-	err := New(conversation.New("claude", time.Now), standin).Start(conversation.Start{ID: "abc", Folder: t.TempDir()})
+	err := New(conversation.New("claude", time.Now), conversationtest.Claude).Start(conversation.Start{ID: "abc", Folder: t.TempDir()})
 	if err == nil || err.Error() != "Claude has no conversation abc on this host" {
 		t.Errorf("error %v", err)
 	}

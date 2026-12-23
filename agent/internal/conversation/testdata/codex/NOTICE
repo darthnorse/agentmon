@@ -1,0 +1,6 @@
+command.ndjson, helpers.ndjson, input.ndjson, plan.ndjson and questions.ndjson
+follow the shape of recordings and tests in t3code
+(https://github.com/pingdotgg/t3code), commit df92992, MIT licence:
+tool_call_read_only_on_request, subagent_v2, plan_questions and proposed_plan in
+apps/server/testkit/fixtures. Their texts and ids are replaced. The licence is in
+THIRD_PARTY_NOTICES.md at the root of this repository.

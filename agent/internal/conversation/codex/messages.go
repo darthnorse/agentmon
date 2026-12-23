@@ -1,0 +1,205 @@
+package codex
+
+import (
+	"cmp"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"agentmon/agent/internal/conversation"
+)
+
+// said is a message for Codex, until Codex reports it as read. The id is that of
+// the user's item, or of a card for the answer that it gets.
+type said struct {
+	id, text string
+	turn     string // that has it
+	steered  bool   // it was sent while the turn ran
+}
+
+// refusal is what Codex answers instead of a result.
+type refusal string
+
+func (r refusal) Error() string { return string(r) }
+
+// post sends a request. What answered gets is the answer, or nil if Codex refused.
+func (r *run) post(patience time.Duration, method string, params any, answered func(result json.RawMessage, err error)) error {
+	r.mu.Lock()
+	r.calls++
+	id := r.calls
+	r.sent[strconv.Itoa(id)] = func(m message) {
+		if m.Error != nil {
+			answered(nil, refusal(cmp.Or(m.Error.Message, "Codex refused this.")))
+			return
+		}
+		answered(m.Result, nil)
+	}
+	r.mu.Unlock()
+	return r.process.Write(patience, map[string]any{"id": id, "method": method, "params": params})
+}
+
+// call waits for the answer. What Codex answers later than that still counts.
+func (r *run) call(patience time.Duration, method string, params any, accepted func(result json.RawMessage)) error {
+	done := make(chan error, 1)
+	err := r.post(patience, method, params, func(result json.RawMessage, err error) {
+		if err == nil {
+			accepted(result)
+		}
+		done <- err
+	})
+	if err != nil {
+		return err
+	}
+	select {
+	case err := <-done:
+		return err
+	case <-r.gone:
+		return errNotRunning
+	case <-time.After(patience):
+		return errNoAnswer
+	}
+}
+
+func (r *run) send(id, text string, patience time.Duration) error {
+	r.mu.Lock()
+	r.put(conversation.Item{ID: id, Kind: "user", Text: text, Unread: true})
+	var asked []*request
+	for _, q := range r.asked.All() {
+		if q.method == asksUser && q.card != nil {
+			// Codex reads no message while its tool waits.
+			q.answering = true
+			asked = append(asked, q)
+		}
+	}
+	r.mu.Unlock()
+	for _, q := range asked {
+		if err := r.respond(q, noAnswers, patience); err != nil {
+			r.c.Remove(id)
+			return err
+		}
+	}
+	err := r.deliver(&said{id: id, text: text}, patience)
+	if err != nil {
+		r.c.Remove(id)
+		for _, q := range asked {
+			r.settle(q, "refused")
+		}
+	}
+	return err
+}
+
+// deliver brings a message to the running turn, or else starts one with it.
+func (r *run) deliver(m *said, patience time.Duration) error {
+	r.delivering.Lock()
+	defer r.delivering.Unlock()
+	r.mu.Lock()
+	turn := r.turn
+	r.unread = append(r.unread, m)
+	r.mu.Unlock()
+	err := errTurnOver
+	if turn != "" {
+		err = r.steer(m, turn, patience)
+	}
+	if err == errTurnOver {
+		err = r.begin(m, patience)
+	}
+	if err != nil {
+		r.mu.Lock()
+		r.read(m.id)
+		r.mu.Unlock()
+	}
+	return err
+}
+
+var errTurnOver = errors.New("the turn is over")
+
+func (r *run) steer(m *said, turn string, patience time.Duration) error {
+	over := false
+	err := r.call(patience, "turn/steer", map[string]any{
+		"threadId": r.thread, "expectedTurnId": turn, "clientUserMessageId": m.id, "input": r.input(m.text),
+	}, func(json.RawMessage) {
+		m.turn, m.steered = turn, true
+		over = r.turn != turn && slices.Contains(r.unread, m)
+	})
+	refused := errors.As(err, new(refusal))
+	if over || refused && (strings.Contains(err.Error(), "no active turn") || strings.Contains(err.Error(), "expected active turn")) {
+		return errTurnOver
+	}
+	return err
+}
+
+func (r *run) begin(m *said, patience time.Duration) error {
+	message := map[string]any{"threadId": r.thread, "clientUserMessageId": m.id, "input": r.input(m.text)}
+	r.mu.Lock()
+	chosen := r.chosen
+	r.chosen = chosenSettings{}
+	r.override(message, chosen)
+	r.mu.Unlock()
+	err := r.call(patience, "turn/start", message, func(result json.RawMessage) {
+		var p params
+		json.Unmarshal(result, &p)
+		m.turn, m.steered = p.Turn.ID, false
+		r.turn = p.Turn.ID
+		if chosen.mode != "" {
+			r.planning = chosen.mode == plansOnly
+		}
+	})
+	if err != nil {
+		r.mu.Lock()
+		r.chosen.mode = cmp.Or(r.chosen.mode, chosen.mode)
+		r.chosen.model = cmp.Or(r.chosen.model, chosen.model)
+		r.mu.Unlock()
+	}
+	return err
+}
+
+// input names a skill beside the text, as Codex finds one in the text only when
+// it is written with a dollar sign.
+func (r *run) input(text string) []any {
+	input := []any{map[string]any{"type": "text", "text": text, "text_elements": []any{}}}
+	first, _, _ := strings.Cut(text, " ")
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if name, isCommand := strings.CutPrefix(first, "/"); isCommand && r.skills[name] != "" {
+		input = append(input, map[string]any{"type": "skill", "name": name, "path": r.skills[name]})
+	}
+	return input
+}
+
+// read takes a message off the list of those that Codex has not read.
+func (r *run) read(id string) {
+	r.unread = slices.DeleteFunc(r.unread, func(m *said) bool { return m.id == id })
+}
+
+// sendLost is for what Codex took into a turn that ended before the model saw
+// it. What the turn began with is not sent again: the user may have stopped it.
+func (r *run) sendLost(turn string) {
+	var lost []*said
+	for _, m := range slices.Clone(r.unread) {
+		if m.turn != turn {
+			continue
+		}
+		r.read(m.id)
+		if m.steered {
+			lost = append(lost, &said{id: m.id, text: m.text})
+		} else {
+			r.user(m.id, m.text)
+		}
+	}
+	if len(lost) == 0 {
+		return
+	}
+	go func() {
+		for _, m := range lost {
+			// Unless Codex refused it, it stays unread and is sent after a restart.
+			err := r.deliver(m, 5*time.Second)
+			if errors.As(err, new(refusal)) {
+				r.c.Remove(m.id)
+				r.c.Put(conversation.Item{ID: conversation.NewID(), Kind: "notice", Text: conversation.Paragraphs(err.Error(), "This was not sent:", m.text)})
+			}
+		}
+	}()
+}

@@ -35,7 +35,7 @@ func main() {
 	case name == "claude" && slices.Contains(args, "-p"):
 		runClaude(args)
 	case name == "codex" && slices.Contains(args, "app-server"):
-		fail("codex app-server is not supported yet")
+		runCodex()
 	case name == "claude" || name == "codex":
 		fmt.Println(strings.Join(args, " "))
 		eachLine(func(line []byte) { fmt.Printf("%s\n", line) })
@@ -147,7 +147,7 @@ func (c *commands) kill() {
 
 // play stops when ctx ends, and returns Claude's word for what that cut off.
 // The names in values are filled in, inside JSON strings.
-func play(ctx context.Context, recording string, values map[string]string, arrived <-chan string, run *commands, out func(message)) (aborted string) {
+func play(ctx context.Context, recording string, values map[string]string, arrived <-chan string, run func(context.Context, string), out func(message)) (aborted string) {
 	var pairs []string
 	// Longest first, or $model would be read as $mode and an l.
 	for _, name := range slices.SortedFunc(maps.Keys(values), func(a, b string) int { return len(b) - len(a) }) {
@@ -168,7 +168,7 @@ func play(ctx context.Context, recording string, values map[string]string, arriv
 			out(m)
 		case l.Run != "":
 			aborted = "aborted_tools"
-			run.run(ctx, l.Run)
+			run(ctx, l.Run)
 		case l.In != "":
 			aborted = "aborted_tools"
 			for waiting := true; waiting; {
@@ -346,7 +346,7 @@ func (c *claude) turn(m userMessage, arrived <-chan string) {
 	for len(arrived) > 0 {
 		<-arrived
 	}
-	if aborted := play(ctx, recording("claude", m.text), values, arrived, &c.run, c.say); aborted != "" {
+	if aborted := play(ctx, recording("claude", m.text), values, arrived, c.run.run, c.say); aborted != "" {
 		c.withdraw()
 		c.say(message{
 			"type": "user", "parent_tool_use_id": nil,

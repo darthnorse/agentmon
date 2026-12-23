@@ -1,0 +1,8 @@
+{"out":{"method":"item/completed","params":{"item":{"type":"agentMessage","id":"msg_$play_1","text":"Which colour should the button have?\n- Red\n- Blue\n\nWhere should it appear?","phase":null,"memoryCitation":null,"delivery":"async","questions":[{"title":"Which colour should the button have?","options":["Red","Blue"]},{"title":"Where should it appear?","options":null}]},"threadId":"$thread","turnId":"$turn","completedAtMs":0}}}
+{"out":{"method":"item/started","params":{"item":{"type":"sleep","id":"exec_$play_2","durationMs":600000},"threadId":"$thread","turnId":"$turn","startedAtMs":0}}}
+{"in":"turn/steer"}
+{"out":{"method":"item/completed","params":{"item":{"type":"sleep","id":"exec_$play_2","durationMs":600000},"threadId":"$thread","turnId":"$turn","completedAtMs":0}}}
+{"out":{"method":"item/completed","params":{"item":{"type":"userMessage","id":"$steered"},"threadId":"$thread","turnId":"$turn","completedAtMs":0}}}
+{"out":{"method":"item/started","params":{"item":{"type":"agentMessage","id":"msg_$play_3","text":"","phase":null,"memoryCitation":null,"delivery":null,"questions":null},"threadId":"$thread","turnId":"$turn","startedAtMs":0}}}
+{"out":{"method":"item/agentMessage/delta","params":{"threadId":"$thread","turnId":"$turn","itemId":"msg_$play_3","delta":"Thank you, I have your answers."}}}
+{"out":{"method":"item/completed","params":{"item":{"type":"agentMessage","id":"msg_$play_3","text":"Thank you, I have your answers.","phase":null,"memoryCitation":null,"delivery":null,"questions":null},"threadId":"$thread","turnId":"$turn","completedAtMs":0}}}

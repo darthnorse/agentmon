@@ -12,12 +12,13 @@ import (
 	"time"
 
 	"agentmon/agent/internal/conversation"
+	"agentmon/agent/internal/conversation/conversationtest"
 )
 
 // asking starts a program that sends these lines, and then only listens.
-func asking(t *testing.T, lines ...string) *app {
+func asking(t *testing.T, lines ...string) app {
 	t.Helper()
-	return open(t, script(t, "read initialize; cat <<'E'\n"+strings.Join(lines, "\n")+"\nE\nexec cat >log"), conversation.Start{})
+	return open(t, conversationtest.Script(t, "read initialize; "+conversationtest.WhenConnected+"cat <<'E'\n"+strings.Join(lines, "\n")+"\nE\nexec cat >log"), conversation.Start{})
 }
 
 const turnBegins = `{"type":"system","subtype":"init"}`
@@ -28,90 +29,28 @@ func bash(id, command string) string {
 	return fmt.Sprintf(`{"type":"control_request","request_id":%q,"request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":%q},"tool_use_id":"t-%s"}}`, id, command, id)
 }
 
-// told returns the messages of one type that the program got, once there are n.
-func (a *app) told(kind string, n int) []string {
-	a.t.Helper()
-	log := filepath.Join(a.folder, "log")
-	if folder := os.Getenv("STANDIN_LOG"); folder != "" {
-		log = filepath.Join(folder, filepath.Base(a.folder))
-	}
-	var got []string
-	eventually(a.t, fmt.Sprintf("%d of %s", n, kind), func() bool {
-		data, _ := os.ReadFile(log)
-		got = nil
-		for line := range strings.Lines(string(data)) {
-			if strings.HasSuffix(line, "\n") && strings.Contains(line, `"type":"`+kind+`"`) {
-				got = append(got, strings.TrimSuffix(line, "\n"))
-			}
-		}
-		return len(got) >= n
-	})
-	return got
-}
-
-func (a *app) checkAnswers(want ...string) {
-	a.t.Helper()
-	if got := a.told("control_response", len(want)); !slices.Equal(got, want) {
-		a.t.Errorf("Claude got\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+func (a app) checkAnswers(want ...string) {
+	a.T.Helper()
+	if got := a.Told(`"type":"control_response"`, len(want)); !slices.Equal(got, want) {
+		a.T.Errorf("Claude got\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
 	}
 }
 
-// request waits for a request, and returns the oldest one.
-func (a *app) request() (id string, r conversation.Request) {
-	a.t.Helper()
-	a.until("a request", func() bool {
-		for _, item := range a.items {
-			if item.Request != nil && item.Request.Outcome == "" && a.state.Status == "waiting" {
-				id, r = item.ID, *item.Request
-				return true
-			}
-		}
-		return false
-	})
-	return id, r
-}
-
-func (a *app) answer(id, choice string, answers ...[]string) {
-	a.t.Helper()
-	a.tell(conversation.FromApp{T: "answer", ID: id, Choice: choice, Answers: answers})
-}
-
-func (a *app) untilOutcome(id, outcome string) {
-	a.t.Helper()
-	a.until(id+" to be "+outcome, func() bool {
-		return slices.ContainsFunc(a.items, func(item conversation.Item) bool {
-			return item.ID == id && item.Request != nil && item.Request.Outcome == outcome
-		})
-	})
-}
-
-func (a *app) untilRefused(want ...string) {
-	a.t.Helper()
-	a.until("the refusal", func() bool { return slices.Equal(a.refused, want) })
-}
-
-func (a *app) shownJSON() string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	data, _ := json.Marshal(a.items)
+func (a app) shownJSON() string {
+	a.Lock()
+	defer a.Unlock()
+	data, _ := json.Marshal(a.Items)
 	return string(data)
 }
 
-func standinWithLog(t *testing.T, s conversation.Start) *app {
+func standinWithLog(t *testing.T, s conversation.Start) app {
 	t.Helper()
 	t.Setenv("STANDIN_LOG", t.TempDir())
-	return open(t, standin, s)
+	return open(t, conversationtest.Claude, s)
 }
 
 func answerTo(id, response string) string {
 	return fmt.Sprintf(`{"response":{"request_id":%q,"response":%s,"subtype":"success"},"type":"control_response"}`, id, response)
-}
-
-func labels(choices []conversation.Choice) (out []string) {
-	for _, c := range choices {
-		out = append(out, c.ID+": "+strings.TrimSpace(c.Label+" "+c.Detail))
-	}
-	return out
 }
 
 func TestACommandWaitsForItsAnswer(t *testing.T) {
@@ -128,7 +67,7 @@ func TestACommandWaitsForItsAnswer(t *testing.T) {
 	} {
 		t.Run(choice, func(t *testing.T) {
 			a := asking(t, turnBegins, ask)
-			id, got := a.request()
+			id, got := a.Request()
 			want := conversation.Request{
 				Ask: "command", Title: "Claude wants to run a command", Command: "npm view left-pad && cat <a >b",
 				Text: "Show it\n\nIt needs approval\n\n" + `{"n":1.0,"new":{"b":1,"a":2}}`,
@@ -141,9 +80,9 @@ func TestACommandWaitsForItsAnswer(t *testing.T) {
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("request\n%+v\nwant\n%+v", got, want)
 			}
-			a.answer(id, choice, []string{"not a question"})
-			a.untilOutcome(id, choice)
-			a.untilStatus("idle", "working", "waiting", "working")
+			a.Answer(id, choice, []string{"not a question"})
+			a.UntilOutcome(id, choice)
+			a.UntilStatus("idle", "working", "waiting", "working")
 			if strings.Contains(a.shownJSON(), "not a question") {
 				t.Errorf("shows %s", a.shownJSON())
 			}
@@ -184,7 +123,7 @@ func TestTheWiderAllow(t *testing.T) {
 			if c.want == "" || suppressed {
 				want = []string{"allow: Allow", "deny: Don't allow"}
 			}
-			if got := labels(q.describe().Choices); !slices.Equal(got, want) {
+			if got := conversationtest.Labels(q.describe().Choices); !slices.Equal(got, want) {
 				t.Errorf("%s: %q, want %q", c.suggestions, got, want)
 			}
 		}
@@ -193,33 +132,33 @@ func TestTheWiderAllow(t *testing.T) {
 
 func TestOnlyWhatIsOfferedCanBeChosen(t *testing.T) {
 	a := asking(t, turnBegins, bash("r1", "ls"))
-	id, _ := a.request()
+	id, _ := a.Request()
 	for _, choice := range []string{"always", "edits", "Allow", "", "answered"} {
-		a.answer(id, choice)
+		a.Answer(id, choice)
 	}
-	a.answer("request/r2", "allow")
-	refusals := slices.Repeat([]string{errNoChoice.Error()}, 5)
-	a.untilRefused(append(refusals, errNotWaiting.Error())...)
-	if status := a.now().Status; status != "waiting" {
+	a.Answer("request/r2", "allow")
+	refusals := slices.Repeat([]string{conversation.ErrNoChoice.Error()}, 5)
+	a.UntilRefused(append(refusals, conversation.ErrNotWaiting.Error())...)
+	if status := a.Now().Status; status != "waiting" {
 		t.Errorf("status %s", status)
 	}
-	a.answer(id, "allow")
-	a.answer(id, "deny")
-	a.untilRefused(append(refusals, errNotWaiting.Error(), errNotWaiting.Error())...)
+	a.Answer(id, "allow")
+	a.Answer(id, "deny")
+	a.UntilRefused(append(refusals, conversation.ErrNotWaiting.Error(), conversation.ErrNotWaiting.Error())...)
 	a.checkAnswers(answerTo("r1", `{"behavior":"allow","updatedInput":{"command":"ls"}}`))
 }
 
 func TestTwoRequestsAtOnce(t *testing.T) {
 	a := asking(t, turnBegins, bash("r1", "ls"), bash("r2", "pwd"))
-	a.until("both", func() bool { return len(a.items) == 2 })
-	a.answer("request/r2", "allow")
-	a.untilOutcome("request/r2", "allow")
-	if id, _ := a.request(); id != "request/r1" {
+	a.Until("both", func() bool { return len(a.Items) == 2 })
+	a.Answer("request/r2", "allow")
+	a.UntilOutcome("request/r2", "allow")
+	if id, _ := a.Request(); id != "request/r1" {
 		t.Errorf("%s waits", id)
 	}
-	a.answer("request/r1", "deny")
-	a.untilOutcome("request/r1", "deny")
-	a.untilStatus("idle", "working", "waiting", "working")
+	a.Answer("request/r1", "deny")
+	a.UntilOutcome("request/r1", "deny")
+	a.UntilStatus("idle", "working", "waiting", "working")
 	a.checkAnswers(
 		answerTo("r2", `{"behavior":"allow","updatedInput":{"command":"pwd"}}`),
 		answerTo("r1", `{"behavior":"deny","message":"The user does not allow this."}`),
@@ -234,19 +173,19 @@ func TestADangerousCommandWhileSkippingAllChecks(t *testing.T) {
 	} {
 		t.Run(c.recording, func(t *testing.T) {
 			a := standinWithLog(t, conversation.Start{Mode: "bypassPermissions"})
-			a.say(c.recording)
-			id, got := a.request()
-			if mode := a.now().Mode; mode != "bypassPermissions" || got.Command != c.command || got.Text != c.text || got.Warning != c.warning ||
-				!slices.Equal(labels(got.Choices), []string{"allow: Allow", "deny: Don't allow"}) {
+			a.Say(c.recording)
+			id, got := a.Request()
+			if mode := a.Now().Mode; mode != "bypassPermissions" || got.Command != c.command || got.Text != c.text || got.Warning != c.warning ||
+				!slices.Equal(conversationtest.Labels(got.Choices), []string{"allow: Allow", "deny: Don't allow"}) {
 				t.Errorf("mode %s, request %+v", mode, got)
 			}
-			a.tell(conversation.FromApp{T: "mode", Value: "default"})
-			a.until("the change of mode", func() bool { return a.state.Mode == "default" })
+			a.Tell(conversation.FromApp{T: "mode", Value: "default"})
+			a.Until("the change of mode", func() bool { return a.State.Mode == "default" })
 			a.checkAnswers()
-			a.answer(id, "deny")
-			a.untilOutcome(id, "deny")
-			a.until("the end", func() bool { return a.state.Status == "done" })
-			if got := a.told("control_response", 1); len(got) != 1 || !strings.Contains(got[0], `"behavior":"deny"`) {
+			a.Answer(id, "deny")
+			a.UntilOutcome(id, "deny")
+			a.Until("the end", func() bool { return a.State.Status == "done" })
+			if got := a.Told(`"type":"control_response"`, 1); len(got) != 1 || !strings.Contains(got[0], `"behavior":"deny"`) {
 				t.Errorf("Claude got %q", got)
 			}
 		})
@@ -264,13 +203,13 @@ func TestADangerousRequestCanOnlyBeAllowedOnce(t *testing.T) {
 	} {
 		t.Run(c.marks, func(t *testing.T) {
 			a := asking(t, turnBegins, `{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Edit","input":{"file_path":"/work/a","old_string":"1","new_string":"2"},`+c.marks+`,`+suggestions+`}}`)
-			id, got := a.request()
-			if got.Warning != c.warning || got.Text != "" || !slices.Equal(labels(got.Choices), []string{"allow: Allow", "deny: Don't allow"}) {
+			id, got := a.Request()
+			if got.Warning != c.warning || got.Text != "" || !slices.Equal(conversationtest.Labels(got.Choices), []string{"allow: Allow", "deny: Don't allow"}) {
 				t.Errorf("request %+v", got)
 			}
-			a.answer(id, "always")
-			a.answer(id, "edits")
-			a.untilRefused(errNoChoice.Error(), errNoChoice.Error())
+			a.Answer(id, "always")
+			a.Answer(id, "edits")
+			a.UntilRefused(conversation.ErrNoChoice.Error(), conversation.ErrNoChoice.Error())
 			a.checkAnswers()
 		})
 	}
@@ -283,21 +222,21 @@ func TestARequestFromAHelper(t *testing.T) {
 		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"h1"}]},"tool_use_result":{"isAsync":true}}`,
 		`{"type":"assistant","parent_tool_use_id":"h1","message":{"id":"m2","content":[{"type":"text","text":"I am a helper"}]}}`,
 		`{"type":"result","subtype":"success"}`, ask)
-	id, _ := a.request()
-	a.check("step helper, running: 1 helper", "request Claude wants to run a command []")
-	a.answer(id, "allow")
-	a.untilOutcome(id, "allow")
+	id, _ := a.Request()
+	a.Check("step helper, running: 1 helper", "request Claude wants to run a command []")
+	a.Answer(id, "allow")
+	a.UntilOutcome(id, "allow")
 	// Not done, which would count the turn a second time.
-	a.untilStatus("idle", "working", "done", "waiting", "idle")
-	a.checkTurns(1)
+	a.UntilStatus("idle", "working", "done", "waiting", "idle")
+	a.CheckTurns(1)
 }
 
 func TestATurnThatEndsWhileAHelperWaits(t *testing.T) {
 	a := asking(t, turnBegins, bash("r1", "ls"), `{"type":"result","subtype":"success"}`)
-	id, _ := a.request()
-	a.answer(id, "allow")
-	a.untilStatus("idle", "working", "waiting", "done")
-	a.checkTurns(1)
+	id, _ := a.Request()
+	a.Answer(id, "allow")
+	a.UntilStatus("idle", "working", "waiting", "done")
+	a.CheckTurns(1)
 }
 
 func TestWhatARequestShows(t *testing.T) {
@@ -348,24 +287,24 @@ func TestWhatARequestShows(t *testing.T) {
 
 func TestAnEdit(t *testing.T) {
 	a := standinWithLog(t, conversation.Start{Mode: "default"})
-	a.say("edit")
-	id, got := a.request()
+	a.Say("edit")
+	id, got := a.Request()
 	want := []conversation.Change{{Path: "/work/notes.md", Diff: "@@ -1,1 +1,1 @@\n-# Nots\n+# Notes\n"}}
 	if got.Ask != "edit" || !reflect.DeepEqual(got.Changes, want) {
 		t.Errorf("request %+v", got)
 	}
-	a.check("user edit", "text I'll correct the title.", "step edit, running: notes.md", "request Claude wants to change a file []")
-	a.answer(id, "always")
-	a.until("the end", func() bool { return a.state.Status == "done" && a.state.Mode == "acceptEdits" })
-	if got := a.told("control_response", 1)[0]; !strings.Contains(got, `"updatedPermissions":[{"destination":"session","mode":"acceptEdits","type":"setMode"}]`) {
+	a.Check("user edit", "text I'll correct the title.", "step edit, running: notes.md", "request Claude wants to change a file []")
+	a.Answer(id, "always")
+	a.Until("the end", func() bool { return a.State.Status == "done" && a.State.Mode == "acceptEdits" })
+	if got := a.Told(`"type":"control_response"`, 1)[0]; !strings.Contains(got, `"updatedPermissions":[{"destination":"session","mode":"acceptEdits","type":"setMode"}]`) {
 		t.Errorf("Claude got %s", got)
 	}
 }
 
 func TestQuestions(t *testing.T) {
 	a := standinWithLog(t, conversation.Start{})
-	a.say("questions")
-	id, got := a.request()
+	a.Say("questions")
+	id, got := a.Request()
 	want := []conversation.Question{
 		{Title: "Colour", Text: "Which colour should the button have?", Options: []conversation.Option{
 			{Label: "Red", Detail: "Stands out the most."}, {Label: "Blue", Detail: "Matches the links."},
@@ -378,23 +317,23 @@ func TestQuestions(t *testing.T) {
 	if got.Ask != "question" || got.Choices != nil || !reflect.DeepEqual(got.Questions, want) {
 		t.Errorf("request %+v", got)
 	}
-	a.check("user questions", "request Claude has questions []")
+	a.Check("user questions", "request Claude has questions []")
 
-	a.answer(id, "")
-	a.answer(id, "", []string{"Blue"})
-	a.answer(id, "", []string{"Blue"}, []string{})
-	a.answer(id, "", []string{"Blue"}, []string{"", ""})
-	a.answer(id, "", []string{"Blue"}, []string{"Home", " "})
-	a.answer(id, "allow", []string{"Blue"}, []string{"Home"})
-	a.untilRefused(append(slices.Repeat([]string{errNotAnswered.Error()}, 5), errNoChoice.Error())...)
-	a.answer(id, "", []string{"Blue"}, []string{"Home", "Menu"})
-	a.until("the end", func() bool { return a.state.Status == "done" })
-	a.mu.Lock()
-	if got := a.items[1].Request.Answers; !reflect.DeepEqual(got, [][]string{{"Blue"}, {"Home", "Menu"}}) {
+	a.Answer(id, "")
+	a.Answer(id, "", []string{"Blue"})
+	a.Answer(id, "", []string{"Blue"}, []string{})
+	a.Answer(id, "", []string{"Blue"}, []string{"", ""})
+	a.Answer(id, "", []string{"Blue"}, []string{"Home", " "})
+	a.Answer(id, "allow", []string{"Blue"}, []string{"Home"})
+	a.UntilRefused(append(slices.Repeat([]string{conversation.ErrNotAnswered.Error()}, 5), conversation.ErrNoChoice.Error())...)
+	a.Answer(id, "", []string{"Blue"}, []string{"Home", "Menu"})
+	a.Until("the end", func() bool { return a.State.Status == "done" })
+	a.Lock()
+	if got := a.Items[1].Request.Answers; !reflect.DeepEqual(got, [][]string{{"Blue"}, {"Home", "Menu"}}) {
 		t.Errorf("answers %v", got)
 	}
-	a.mu.Unlock()
-	a.check("user questions", "request Claude has questions [answered]", "text Thank you, I have your answers.")
+	a.Unlock()
+	a.Check("user questions", "request Claude has questions [answered]", "text Thank you, I have your answers.")
 
 	var told struct {
 		Response struct {
@@ -404,16 +343,16 @@ func TestQuestions(t *testing.T) {
 			}
 		}
 	}
-	line := a.told("control_response", 1)
+	line := a.Told(`"type":"control_response"`, 1)
 	json.Unmarshal([]byte(line[0]), &told)
 	answers := map[string]any{"Which colour should the button have?": "Blue", "Where should it appear?": "Home, Menu"}
 	if r := told.Response.Response; len(line) != 1 || r.Behavior != "allow" || !reflect.DeepEqual(r.Input["answers"], answers) || len(r.Input["questions"].([]any)) != 2 {
 		t.Errorf("Claude got %s", line)
 	}
 
-	a.tell(conversation.FromApp{T: "restart"})
-	a.until("the restart", func() bool { return a.state.Status == "idle" })
-	a.check("user questions", "text Which colour should the button have?\n\nBlue\n\nWhere should it appear?\n\nHome, Menu",
+	a.Tell(conversation.FromApp{T: "restart"})
+	a.Until("the restart", func() bool { return a.State.Status == "idle" })
+	a.Check("user questions", "text Which colour should the button have?\n\nBlue\n\nWhere should it appear?\n\nHome, Menu",
 		"text Thank you, I have your answers.")
 }
 
@@ -439,17 +378,17 @@ func TestAPlan(t *testing.T) {
 	} {
 		t.Run(c.choice, func(t *testing.T) {
 			a := standinWithLog(t, conversation.Start{Mode: "plan"})
-			a.say("plan")
-			id, got := a.request()
+			a.Say("plan")
+			id, got := a.Request()
 			if got.Ask != "plan" || got.Text != "# Three columns\n\n1. Change the grid in `layout.go`.\n2. Update the brief.\n3. Run the tests." ||
-				!slices.Equal(labels(got.Choices), []string{"edits: Yes, and allow edits", "ask: Yes, and ask before each edit", "keep: Keep planning"}) {
+				!slices.Equal(conversationtest.Labels(got.Choices), []string{"edits: Yes, and allow edits", "ask: Yes, and ask before each edit", "keep: Keep planning"}) {
 				t.Errorf("request %+v", got)
 			}
-			a.check("user plan", "request Claude has a plan []")
-			a.answer(id, c.choice)
-			a.untilOutcome(id, c.choice)
-			a.until("the end in mode "+c.mode, func() bool { return a.state.Status == "done" && a.state.Mode == c.mode })
-			if got := a.told("control_response", 1); len(got) != 1 || !strings.Contains(got[0], `"response":`+c.response) {
+			a.Check("user plan", "request Claude has a plan []")
+			a.Answer(id, c.choice)
+			a.UntilOutcome(id, c.choice)
+			a.Until("the end in mode "+c.mode, func() bool { return a.State.Status == "done" && a.State.Mode == c.mode })
+			if got := a.Told(`"type":"control_response"`, 1); len(got) != 1 || !strings.Contains(got[0], `"response":`+c.response) {
 				t.Errorf("Claude got\n%s\nwant\n%s", got, c.response)
 			}
 		})
@@ -461,14 +400,14 @@ func TestAMessageRefusesWhatWaits(t *testing.T) {
 	a := asking(t, turnBegins, bash("r1", "ls"),
 		why,
 		`{"type":"control_request","request_id":"r3","request":{"subtype":"can_use_tool","tool_name":"ExitPlanMode","tool_use_id":"t3","input":{"plan":"Do it"}}}`)
-	a.until("all three", func() bool { return len(a.items) == 3 })
-	a.say("Use pwd")
-	a.untilOutcome("request/r1", "refused")
-	a.untilOutcome("request/t2", "refused")
-	a.untilOutcome("request/t3", "refused")
-	a.untilStatus("idle", "working", "waiting", "working")
+	a.Until("all three", func() bool { return len(a.Items) == 3 })
+	a.Say("Use pwd")
+	a.UntilOutcome("request/r1", "refused")
+	a.UntilOutcome("request/t2", "refused")
+	a.UntilOutcome("request/t3", "refused")
+	a.UntilStatus("idle", "working", "waiting", "working")
 	a.checkAnswers(answerTo("r1", refusal), answerTo("r2", refusal), answerTo("r3", refusal))
-	log := contents(t, filepath.Join(a.folder, "log"))
+	log := conversationtest.Contents(t, filepath.Join(a.Folder, "log"))
 	if message := strings.Index(log, `"content":"Use pwd"`); message < 0 || message > strings.Index(log, "control_response") {
 		t.Errorf("Claude got %s", log)
 	}
@@ -477,22 +416,22 @@ func TestAMessageRefusesWhatWaits(t *testing.T) {
 func TestClaudeWithdrawsARequest(t *testing.T) {
 	a := asking(t, turnBegins, bash("r1", "ls"), bash("r2", "pwd"),
 		`{"type":"control_cancel_request","request_id":"r1"}`, `{"type":"control_cancel_request","request_id":"r9"}`)
-	a.untilOutcome("request/r1", "cancelled")
-	if id, _ := a.request(); id != "request/r2" {
+	a.UntilOutcome("request/r1", "cancelled")
+	if id, _ := a.Request(); id != "request/r2" {
 		t.Errorf("%s waits", id)
 	}
-	a.answer("request/r1", "allow")
-	a.untilRefused(errNotWaiting.Error())
+	a.Answer("request/r1", "allow")
+	a.UntilRefused(conversation.ErrNotWaiting.Error())
 	a.checkAnswers()
 }
 
 func TestStopRefusesWhatWaits(t *testing.T) {
 	a := asking(t, turnBegins, bash("r1", "ls"), `{"type":"control_request","request_id":"r2","request":{"subtype":"hologram"}}`)
-	a.until("both", func() bool { return len(a.items) == 2 })
-	a.tell(conversation.FromApp{T: "stop"})
-	a.untilOutcome("request/r1", "cancelled")
-	a.untilStatus("idle", "working", "waiting", "working")
-	got := a.told("control_response", 2)
+	a.Until("both", func() bool { return len(a.Items) == 2 })
+	a.Tell(conversation.FromApp{T: "stop"})
+	a.UntilOutcome("request/r1", "cancelled")
+	a.UntilStatus("idle", "working", "waiting", "working")
+	got := a.Told(`"type":"control_response"`, 2)
 	slices.Sort(got)
 	want := []string{
 		`{"response":{"error":"The user stopped this.","request_id":"r2","subtype":"error"},"type":"control_response"}`,
@@ -503,54 +442,24 @@ func TestStopRefusesWhatWaits(t *testing.T) {
 	}
 }
 
-func TestStopWhileARequestWaits(t *testing.T) {
-	a := standinWithLog(t, conversation.Start{})
-	a.say("command")
-	id, _ := a.request()
-	a.tell(conversation.FromApp{T: "stop"})
-	a.untilOutcome(id, "cancelled")
-	a.until("the end", func() bool { return a.state.Status == "idle" })
-	a.checkTurns(0)
-	a.say("hello")
-	a.until("the next answer", func() bool { return a.state.Status == "done" })
-}
-
 func TestCloseCancelsWhatWaits(t *testing.T) {
 	a := asking(t, turnBegins, bash("r1", "ls"))
-	id, _ := a.request()
+	id, _ := a.Request()
 	a.adapter.Close()
-	a.untilOutcome(id, "cancelled")
-	if err := a.adapter.Answer(id, conversation.Answer{Choice: "allow"}); err != errNotWaiting {
+	a.UntilOutcome(id, "cancelled")
+	if err := a.adapter.Answer(id, conversation.Answer{Choice: "allow"}); err != conversation.ErrNotWaiting {
 		t.Errorf("error %v", err)
 	}
 }
 
 func TestAnAnswerThatClaudeDoesNotGet(t *testing.T) {
-	a := open(t, script(t, "read initialize; exec </dev/null; cat <<'E'\n"+turnBegins+"\n"+why+"\nE\nexec sleep 60"), conversation.Start{})
-	id, _ := a.request()
-	a.answer(id, "", []string{"Because"})
-	a.untilRefused(errNotRunning.Error())
-	if waiting, got := a.request(); waiting != id || got.Answers != nil {
+	a := open(t, conversationtest.Script(t, "read initialize; exec </dev/null; cat <<'E'\n"+turnBegins+"\n"+why+"\nE\nexec sleep 60"), conversation.Start{})
+	id, _ := a.Request()
+	a.Answer(id, "", []string{"Because"})
+	a.UntilRefused(errNotRunning.Error())
+	if waiting, got := a.Request(); waiting != id || got.Answers != nil {
 		t.Errorf("%s waits with %+v", waiting, got)
 	}
-}
-
-func TestSomethingUnknown(t *testing.T) {
-	const notice = "notice Claude asked for something this version of AgentMon doesn't know. (offers terminal)"
-	a := standinWithLog(t, conversation.Start{})
-	a.say("unknown")
-	a.until("waiting", func() bool { return a.state.Status == "waiting" })
-	a.check("user unknown", "text One moment.", notice)
-	a.answer(a.items[2].ID, "allow")
-	a.untilRefused(errNotWaiting.Error())
-	a.say("What was that?")
-	a.until("the message", func() bool { return len(a.items) == 4 })
-	a.checkAnswers()
-	if status := a.now().Status; status != "waiting" {
-		t.Errorf("status %s", status)
-	}
-	a.tell(conversation.FromApp{T: "stop"})
-	a.until("the next answer", func() bool { return a.state.Status == "done" })
 }
 
 func TestAQuestionOrPlanThatCannotBeRead(t *testing.T) {
@@ -561,17 +470,17 @@ func TestAQuestionOrPlanThatCannotBeRead(t *testing.T) {
 		{planTool, `{"plan":" "}`},
 	} {
 		a := asking(t, turnBegins, `{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"`+c.tool+`","tool_use_id":"t1","input":`+c.input+`}}`)
-		a.until("waiting", func() bool { return a.state.Status == "waiting" })
-		a.check("notice Claude asked for something this version of AgentMon doesn't know. (offers terminal)")
-		a.answer("request/r1", "edits")
-		a.untilRefused(errNotWaiting.Error())
+		a.Until("waiting", func() bool { return a.State.Status == "waiting" })
+		a.Check("notice Claude asked for something this version of AgentMon doesn't know. (offers terminal)")
+		a.Answer("request/r1", "edits")
+		a.UntilRefused(conversation.ErrNotWaiting.Error())
 		a.checkAnswers()
 	}
 }
 
 func TestWhatCanBeChosen(t *testing.T) {
-	a := open(t, standin, conversation.Start{})
-	a.until("the answer to initialize", func() bool { return len(a.state.Models) > 0 && a.state.Mode != "" })
+	a := open(t, conversationtest.Claude, conversation.Start{})
+	a.Until("the answer to initialize", func() bool { return len(a.State.Models) > 0 && a.State.Mode != "" })
 	want := conversation.State{
 		Mode: "default",
 		Models: []conversation.Model{
@@ -584,81 +493,81 @@ func TestWhatCanBeChosen(t *testing.T) {
 			{Name: "review", Detail: "Review the changes"},
 		},
 	}
-	now := a.now()
+	now := a.Now()
 	if got := (conversation.State{Mode: now.Mode, Models: now.Models, Commands: now.Commands}); !reflect.DeepEqual(got, want) {
 		t.Errorf("state\n%+v\nwant\n%+v", got, want)
 	}
-	a.untilStatus("idle")
-	a.say("hello")
-	a.until("the end", func() bool { return a.state.Status == "done" })
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	a.UntilStatus("idle")
+	a.Say("hello")
+	a.Until("the end", func() bool { return a.State.Status == "done" })
+	a.Lock()
+	defer a.Unlock()
 	for _, private := range []string{"example.com", "Example", "account"} {
-		if strings.Contains(a.received.String(), private) {
-			t.Errorf("%s was passed on: %s", private, a.received.String())
+		if strings.Contains(a.Received.String(), private) {
+			t.Errorf("%s was passed on: %s", private, a.Received.String())
 		}
 	}
 }
 
 func TestChangingModeAndModel(t *testing.T) {
-	a := open(t, standin, conversation.Start{Mode: "manual", Model: "haiku"})
-	if mode := a.now().Mode; mode != "default" {
+	a := open(t, conversationtest.Claude, conversation.Start{Mode: "manual", Model: "haiku"})
+	if mode := a.Now().Mode; mode != "default" {
 		t.Errorf("mode %s", mode)
 	}
 	for _, mode := range []string{"bypassPermissions", "manual", "plan"} {
-		a.tell(conversation.FromApp{T: "mode", Value: mode})
-		a.until("the mode "+mode, func() bool { return a.state.Mode == usual(mode) })
+		a.Tell(conversation.FromApp{T: "mode", Value: mode})
+		a.Until("the mode "+mode, func() bool { return a.State.Mode == usual(mode) })
 	}
-	a.tell(conversation.FromApp{T: "mode", Value: "careless"})
-	a.untilRefused("Unknown permission mode careless")
-	if mode := a.now().Mode; mode != "plan" {
+	a.Tell(conversation.FromApp{T: "mode", Value: "careless"})
+	a.UntilRefused("Unknown permission mode careless")
+	if mode := a.Now().Mode; mode != "plan" {
 		t.Errorf("mode %s", mode)
 	}
-	a.tell(conversation.FromApp{T: "model", Value: "opus"})
-	a.until("the model", func() bool { return a.state.Model == "opus" })
-	a.say("hello")
-	a.until("the end", func() bool { return a.state.Status == "done" })
-	a.check("user hello", "text You wrote: hello")
+	a.Tell(conversation.FromApp{T: "model", Value: "opus"})
+	a.Until("the model", func() bool { return a.State.Model == "opus" })
+	a.Say("hello")
+	a.Until("the end", func() bool { return a.State.Status == "done" })
+	a.Check("user hello", "text You wrote: hello")
 }
 
 func TestAChangeCountsOnceClaudeConfirmsIt(t *testing.T) {
 	confirm := `echo "$change" | sed 's/.*"request_id":"\([^"]*\)".*/{"type":"control_response","response":{"subtype":"SUBTYPE","request_id":"\1","response":{"mode":"plan"}}}/'`
-	a := open(t, script(t, `read initialize
+	a := open(t, conversationtest.Script(t, `read initialize
 read change; while [ ! -e go ]; do sleep 0.01; done; `+strings.Replace(confirm, "SUBTYPE", "success", 1)+`
 read change; `+strings.Replace(confirm, "SUBTYPE", "error", 1)+`
 exec cat >/dev/null`), conversation.Start{Mode: "default", Model: "haiku"})
 	a.adapter.patience = 50 * time.Millisecond
-	a.tell(conversation.FromApp{T: "mode", Value: "plan"})
-	a.untilRefused(errNoAnswer.Error())
-	if mode := a.now().Mode; mode != "default" {
+	a.Tell(conversation.FromApp{T: "mode", Value: "plan"})
+	a.UntilRefused(errNoAnswer.Error())
+	if mode := a.Now().Mode; mode != "default" {
 		t.Errorf("mode %s before it is confirmed", mode)
 	}
-	os.WriteFile(filepath.Join(a.folder, "go"), nil, 0o600)
-	a.until("the late confirmation", func() bool { return a.state.Mode == "plan" })
+	os.WriteFile(filepath.Join(a.Folder, "go"), nil, 0o600)
+	a.Until("the late confirmation", func() bool { return a.State.Mode == "plan" })
 	a.adapter.patience = 5 * time.Second
-	a.tell(conversation.FromApp{T: "model", Value: "opus"})
-	a.untilRefused(errNoAnswer.Error(), errRefused.Error())
-	if model := a.now().Model; model != "haiku" {
+	a.Tell(conversation.FromApp{T: "model", Value: "opus"})
+	a.UntilRefused(errNoAnswer.Error(), errRefused.Error())
+	if model := a.Now().Model; model != "haiku" {
 		t.Errorf("model %s after a refusal", model)
 	}
 }
 
 func TestWhatClaudeChangesByItself(t *testing.T) {
-	a := open(t, script(t, `read initialize; cat <<'E'
+	a := open(t, conversationtest.Script(t, `read initialize; cat <<'E'
 {"type":"system","subtype":"init","permissionMode":"default","model":"large-1"}
 {"type":"system","subtype":"status","status":null,"permissionMode":"dontAsk"}
 E
 read next; echo '{"type":"system","subtype":"init","permissionMode":"plan","model":"small-1"}'
 exec cat >/dev/null`), conversation.Start{Model: "large"})
-	a.until("the first mode", func() bool { return a.state.Mode == "dontAsk" })
-	now := a.now()
+	a.Until("the first mode", func() bool { return a.State.Mode == "dontAsk" })
+	now := a.Now()
 	if last := now.Modes[len(now.Modes)-1]; last != (conversation.Mode{ID: "dontAsk", Name: "dontAsk"}) || now.Model != "large" {
 		t.Errorf("state %+v", now)
 	}
-	a.say("next")
-	a.until("the second mode", func() bool { return a.state.Mode == "plan" && a.state.Model == "small-1" })
-	if slices.ContainsFunc(a.now().Modes, func(m conversation.Mode) bool { return m.ID == "dontAsk" }) {
-		t.Errorf("modes %+v", a.now().Modes)
+	a.Say("next")
+	a.Until("the second mode", func() bool { return a.State.Mode == "plan" && a.State.Model == "small-1" })
+	if slices.ContainsFunc(a.Now().Modes, func(m conversation.Mode) bool { return m.ID == "dontAsk" }) {
+		t.Errorf("modes %+v", a.Now().Modes)
 	}
 }
 
@@ -714,13 +623,13 @@ func TestAsRoot(t *testing.T) {
 		before, want string
 	}{{true, "", "1"}, {true, "0", "1"}, {false, "0", "0"}, {false, "", ""}} {
 		t.Setenv("IS_SANDBOX", c.before)
-		a := New(conversation.New("claude", time.Now), script(t, `echo "$IS_SANDBOX" >sandbox; exec cat >/dev/null`)).(*adapter)
+		a := New(conversation.New("claude", time.Now), conversationtest.Script(t, `echo "$IS_SANDBOX" >sandbox; exec cat >/dev/null`)).(*adapter)
 		a.root = c.root
 		folder := t.TempDir()
 		if err := a.Start(conversation.Start{Folder: folder}); err != nil {
 			t.Fatal(err)
 		}
-		if got := strings.TrimSpace(contents(t, filepath.Join(folder, "sandbox"))); got != c.want {
+		if got := strings.TrimSpace(conversationtest.Contents(t, filepath.Join(folder, "sandbox"))); got != c.want {
 			t.Errorf("root %v: IS_SANDBOX went from %q to %q", c.root, c.before, got)
 		}
 		a.Close()
@@ -728,16 +637,16 @@ func TestAsRoot(t *testing.T) {
 }
 
 func TestAChosenModelKeepsItsShortName(t *testing.T) {
-	a := open(t, script(t, `read initialize; echo '{"type":"system","subtype":"init","model":"large-1"}'
+	a := open(t, conversationtest.Script(t, `read initialize; echo '{"type":"system","subtype":"init","model":"large-1"}'
 read change; echo "$change" | sed 's/.*"request_id":"\([^"]*\)".*/{"type":"control_response","response":{"subtype":"success","request_id":"\1"}}/'
 read message; echo '{"type":"system","subtype":"init","permissionMode":"plan","model":"small-1"}'
 exec cat >/dev/null`), conversation.Start{})
-	a.until("the host's own model", func() bool { return a.state.Model == "large-1" })
-	a.tell(conversation.FromApp{T: "model", Value: "small"})
-	a.until("the chosen model", func() bool { return a.state.Model == "small" })
-	a.say("hello")
-	a.until("the next turn", func() bool { return a.state.Mode == "plan" })
-	if model := a.now().Model; model != "small" {
+	a.Until("the host's own model", func() bool { return a.State.Model == "large-1" })
+	a.Tell(conversation.FromApp{T: "model", Value: "small"})
+	a.Until("the chosen model", func() bool { return a.State.Model == "small" })
+	a.Say("hello")
+	a.Until("the next turn", func() bool { return a.State.Mode == "plan" })
+	if model := a.Now().Model; model != "small" {
 		t.Errorf("model %s", model)
 	}
 }

@@ -9,132 +9,50 @@ import (
 	"agentmon/agent/internal/conversation"
 )
 
-const (
-	running = "running"
-	done    = "done"
-	failed  = "failed"
-)
-
-// steps turns Claude's tool calls and their results into items. Helpers that
-// Claude starts one after the other are one item.
+// steps turns Claude's tool calls and their results into items.
 type steps struct {
-	put     func(conversation.Item)
-	running map[string]conversation.Step // by tool call
-	helpers map[string]*helper           // by tool call
-	group   *group                       // where the next helper belongs, if any
-}
-
-type helper struct {
-	group      *group
-	state      string
-	background bool
-}
-
-type group struct {
-	id      string
-	helpers []*helper
+	*conversation.Steps
+	background map[string]bool // helpers that go on after the turn
 }
 
 func newSteps(put func(conversation.Item)) *steps {
-	return &steps{put: put, running: map[string]conversation.Step{}, helpers: map[string]*helper{}}
+	return &steps{Steps: conversation.NewSteps(put), background: map[string]bool{}}
 }
 
 func (s *steps) use(b block) {
 	verb, title := describe(b.Name, b.Input)
 	if verb == "helper" {
-		if s.group == nil {
-			s.group = &group{id: b.ID}
-		}
-		h := &helper{group: s.group, state: running}
-		s.helpers[b.ID] = h
-		s.group.helpers = append(s.group.helpers, h)
-		s.showGroup(s.group)
+		s.Helper(b.ID, b.ID)
 		return
 	}
-	s.closeGroup()
-	s.running[b.ID] = conversation.Step{Verb: verb, Title: title, State: running}
-	s.show(b.ID, s.running[b.ID])
+	s.Begin(b.ID, conversation.Step{Verb: verb, Title: title})
 }
-
-// closeGroup says that another item follows, so the next helper is a new step.
-func (s *steps) closeGroup() { s.group = nil }
 
 func (s *steps) result(b block, detail json.RawMessage) {
 	var d struct {
 		IsAsync bool `json:"isAsync"`
 	}
-	if h := s.helpers[b.ToolUseID]; h != nil {
+	step, running := s.Running(b.ToolUseID)
+	if !running {
 		json.Unmarshal(detail, &d)
-		if h.background = d.IsAsync; !h.background {
-			s.helperEnded(b.ToolUseID, b.IsError)
+		if s.background[b.ToolUseID] = d.IsAsync; !d.IsAsync {
+			s.HelperEnded(b.ToolUseID, b.IsError)
 		}
 		return
 	}
-	step, known := s.running[b.ToolUseID]
-	if !known {
-		return
-	}
-	delete(s.running, b.ToolUseID)
-	step.State = done
+	step.State = conversation.StepDone
 	if b.IsError {
-		step.State = failed
+		step.State = conversation.StepFailed
 	} else if step.Verb == "edit" {
 		step.Changes = changes(detail)
 	}
 	if step.Changes == nil {
 		step.Output = output(b.Content)
 	}
-	s.show(b.ToolUseID, step)
+	s.Finish(b.ToolUseID, step)
 }
 
-func (s *steps) helperEnded(id string, badly bool) {
-	h := s.helpers[id]
-	if h == nil || h.state != running {
-		return
-	}
-	h.state = done
-	if badly {
-		h.state = failed
-	}
-	s.showGroup(h.group)
-}
-
-// end is for steps that get no result because Claude stopped or, with all, is
-// gone. Otherwise helpers in the background go on.
-func (s *steps) end(all bool) {
-	for id, step := range s.running {
-		step.State = failed
-		s.show(id, step)
-	}
-	clear(s.running)
-	for id, h := range s.helpers {
-		if all || !h.background {
-			s.helperEnded(id, true)
-		}
-	}
-	s.closeGroup()
-}
-
-func (s *steps) show(id string, step conversation.Step) {
-	s.put(conversation.Item{ID: id, Kind: "step", Step: &step})
-}
-
-func (s *steps) showGroup(g *group) {
-	step := conversation.Step{Verb: "helper", Title: "1 helper", State: done}
-	if n := len(g.helpers); n > 1 {
-		step.Title = fmt.Sprintf("%d helpers", n)
-	}
-	for _, h := range g.helpers {
-		if h.state == running {
-			step.State = running
-			break
-		}
-		if h.state == failed {
-			step.State = failed
-		}
-	}
-	s.show(g.id, step)
-}
+func (s *steps) turnEnded() { s.End(func(id string) bool { return s.background[id] }) }
 
 // input has the fields that name what a tool works on.
 type input struct {

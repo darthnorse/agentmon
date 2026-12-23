@@ -1,0 +1,339 @@
+// Package conversationtest has what the tests of the adapters share: the
+// stand-in for the programs, and an app that is connected to a conversation.
+package conversationtest
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+
+	"agentmon/agent/internal/conversation"
+)
+
+// Where Main puts the stand-in.
+var Claude, Codex string
+
+// Main builds the stand-in and runs the tests of a package.
+func Main(m *testing.M) {
+	os.Exit(func() int {
+		dir, err := os.MkdirTemp("", "standin")
+		if err != nil {
+			panic(err)
+		}
+		defer os.RemoveAll(dir)
+		Claude, Codex = filepath.Join(dir, "claude"), filepath.Join(dir, "codex")
+		if out, err := exec.Command("go", "build", "-o", Claude, "agentmon/agent/cmd/agentmon-standin").CombinedOutput(); err != nil {
+			fmt.Fprintf(os.Stderr, "go build: %v\n%s", err, out)
+			return 1
+		}
+		if err := os.Symlink("claude", Codex); err != nil {
+			panic(err)
+		}
+		return m.Run()
+	}())
+}
+
+func Eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(15 * time.Second); !ok(); time.Sleep(2 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+	}
+}
+
+// App keeps what it is told, as the real one does. Its lock guards the fields.
+type App struct {
+	T      *testing.T
+	Folder string // of the conversation
+
+	conn *websocket.Conn
+	sync.Mutex
+	State    conversation.State
+	Statuses []string
+	Items    []conversation.Item
+	Refused  []string
+	Received strings.Builder // all messages
+}
+
+// NewHome gives the programs a home of their own for one test.
+func NewHome(t *testing.T) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("CODEX_HOME", "")
+}
+
+// Open starts a conversation in a new home, or resumes one in the current home.
+// A script that says something by itself waits with that for WhenConnected, or
+// the app could miss it.
+func Open(t *testing.T, c *conversation.Conversation, adapter conversation.Adapter, s conversation.Start) *App {
+	t.Helper()
+	if s.ID == "" {
+		NewHome(t)
+	}
+	if s.Folder == "" {
+		s.Folder = t.TempDir()
+	}
+	if err := adapter.Start(s); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(adapter.Close)
+	a := Serve(t, c, adapter)
+	a.Folder = s.Folder
+	if err := os.WriteFile(filepath.Join(a.Folder, "connected"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+func Serve(t *testing.T, c *conversation.Conversation, adapter conversation.Adapter) *App {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "agentmon-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	socket := filepath.Join(dir, "sockets", "1.sock")
+	ctx, cancel := context.WithCancel(context.Background())
+	served := make(chan error, 1)
+	go func() { served <- conversation.Serve(ctx, socket, c, adapter) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-served; err != nil {
+			t.Errorf("Serve: %v", err)
+		}
+	})
+	a := &App{T: t}
+	Eventually(t, "a connection", func() bool {
+		a.conn, err = conversation.Dial(ctx, socket)
+		return err == nil
+	})
+	t.Cleanup(func() { a.conn.Close() })
+	go a.listen()
+	a.Until("the first state", func() bool { return a.State.Version != 0 })
+	return a
+}
+
+func (a *App) listen() {
+	for {
+		_, data, err := a.conn.ReadMessage()
+		if err != nil {
+			return
+		}
+		var m struct {
+			T      string `json:"t"`
+			ID     string `json:"id"`
+			Text   string `json:"text"`
+			Reason string `json:"reason"`
+			Item   conversation.Item
+			Items  []conversation.Item
+		}
+		json.Unmarshal(data, &m)
+		a.Lock()
+		a.Received.Write(data)
+		at := func(id string) int {
+			return slices.IndexFunc(a.Items, func(item conversation.Item) bool { return item.ID == id })
+		}
+		switch m.T {
+		case "state":
+			a.State = conversation.State{}
+			json.Unmarshal(data, &a.State)
+			if n := len(a.Statuses); n == 0 || a.Statuses[n-1] != a.State.Status {
+				a.Statuses = append(a.Statuses, a.State.Status)
+			}
+			if m.Items != nil {
+				a.Items = m.Items
+			}
+		case "item":
+			if i := at(m.Item.ID); i >= 0 {
+				a.Items[i] = m.Item
+			} else {
+				a.Items = append(a.Items, m.Item)
+			}
+		case "text":
+			a.Items[at(m.ID)].Text += m.Text
+		case "refused":
+			a.Refused = append(a.Refused, m.Reason)
+		}
+		a.Unlock()
+	}
+}
+
+func (a *App) Until(what string, ok func() bool) {
+	a.T.Helper()
+	Eventually(a.T, what, func() bool {
+		a.Lock()
+		defer a.Unlock()
+		return ok()
+	})
+}
+
+func (a *App) UntilStatus(statuses ...string) {
+	a.T.Helper()
+	a.Until(strings.Join(statuses, ", "), func() bool { return slices.Equal(a.Statuses, statuses) })
+}
+
+func (a *App) Tell(m conversation.FromApp) {
+	a.T.Helper()
+	if err := a.conn.WriteJSON(m); err != nil {
+		a.T.Fatal(err)
+	}
+}
+
+func (a *App) Say(text string) (id string) {
+	a.T.Helper()
+	id = conversation.NewID()
+	a.Tell(conversation.FromApp{T: "send", ID: id, Text: text})
+	return id
+}
+
+func (a *App) Answer(id, choice string, answers ...[]string) {
+	a.T.Helper()
+	a.Tell(conversation.FromApp{T: "answer", ID: id, Choice: choice, Answers: answers})
+}
+
+// Request waits for a request, and returns the oldest one.
+func (a *App) Request() (id string, r conversation.Request) {
+	a.T.Helper()
+	a.Until("a request", func() bool {
+		for _, item := range a.Items {
+			if item.Request != nil && item.Request.Outcome == "" && a.State.Status == "waiting" {
+				id, r = item.ID, *item.Request
+				return true
+			}
+		}
+		return false
+	})
+	return id, r
+}
+
+func (a *App) UntilOutcome(id, outcome string) {
+	a.T.Helper()
+	a.Until(id+" to be "+outcome, func() bool {
+		return slices.ContainsFunc(a.Items, func(item conversation.Item) bool {
+			return item.ID == id && item.Request != nil && item.Request.Outcome == outcome
+		})
+	})
+}
+
+func (a *App) UntilRefused(want ...string) {
+	a.T.Helper()
+	a.Until("the refusal", func() bool { return slices.Equal(a.Refused, want) })
+}
+
+// Now is the state that the app was last told.
+func (a *App) Now() conversation.State {
+	a.Lock()
+	defer a.Unlock()
+	return a.State
+}
+
+func (a *App) Shown() []string {
+	a.Lock()
+	defer a.Unlock()
+	var out []string
+	for _, item := range a.Items {
+		out = append(out, Words(item))
+	}
+	return out
+}
+
+// Words puts an item in one line.
+func Words(item conversation.Item) string {
+	line := item.Kind
+	if item.Unread {
+		line += " (unread)"
+	}
+	if s := item.Step; s != nil {
+		line += fmt.Sprintf(" %s, %s: %s", s.Verb, s.State, s.Title)
+	}
+	if r := item.Request; r != nil {
+		line += " " + r.Title + " [" + r.Outcome + "]"
+	}
+	if item.Text != "" {
+		line += " " + item.Text
+	}
+	if item.Offer != "" {
+		line += " (offers " + item.Offer + ")"
+	}
+	return line
+}
+
+func Labels(choices []conversation.Choice) (out []string) {
+	for _, c := range choices {
+		out = append(out, c.ID+": "+strings.TrimSpace(c.Label+" "+c.Detail))
+	}
+	return out
+}
+
+func (a *App) Check(want ...string) {
+	a.T.Helper()
+	if got := a.Shown(); !slices.Equal(got, want) {
+		a.T.Errorf("shows\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+	}
+}
+
+func (a *App) CheckTurns(want uint64) {
+	a.T.Helper()
+	if got := a.Now().Turns; got != want {
+		a.T.Errorf("%d turns, want %d", got, want)
+	}
+}
+
+// Told returns the messages with this text in them that the program got, once
+// there are n. The program is the stand-in with a log, or writes them to a file
+// named log in its folder.
+func (a *App) Told(text string, n int) []string {
+	a.T.Helper()
+	log := filepath.Join(a.Folder, "log")
+	if folder := os.Getenv("STANDIN_LOG"); folder != "" {
+		log = filepath.Join(folder, filepath.Base(a.Folder))
+	}
+	var got []string
+	Eventually(a.T, fmt.Sprintf("%d of %s", n, text), func() bool {
+		data, _ := os.ReadFile(log)
+		got = nil
+		for line := range strings.Lines(string(data)) {
+			if strings.HasSuffix(line, "\n") && strings.Contains(line, text) {
+				got = append(got, strings.TrimSuffix(line, "\n"))
+			}
+		}
+		return len(got) >= n
+	})
+	return got
+}
+
+// Script writes a shell program that takes the place of the real one.
+func Script(t *testing.T, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "script")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// WhenConnected is for a script, and waits until the app sees what it does.
+const WhenConnected = "while [ ! -e connected ]; do sleep 0.01; done\n"
+
+// Contents waits until a file has a whole line.
+func Contents(t *testing.T, path string) string {
+	t.Helper()
+	var data []byte
+	Eventually(t, path, func() bool {
+		data, _ = os.ReadFile(path)
+		return strings.HasSuffix(string(data), "\n")
+	})
+	return string(data)
+}

@@ -1,0 +1,4 @@
+{"out":{"method":"item/started","params":{"item":{"type":"plan","id":"$turn-plan","text":""},"threadId":"$thread","turnId":"$turn","startedAtMs":0}}}
+{"out":{"method":"item/plan/delta","params":{"threadId":"$thread","turnId":"$turn","itemId":"$turn-plan","delta":"# Three columns"}}}
+{"out":{"method":"item/plan/delta","params":{"threadId":"$thread","turnId":"$turn","itemId":"$turn-plan","delta":"1. Change the grid in `layout.go`.\n2. Update the brief.\n3. Run the tests."}}}
+{"out":{"method":"item/completed","params":{"item":{"type":"plan","id":"$turn-plan","text":"# Three columns\n\n1. Change the grid in `layout.go`.\n2. Update the brief.\n3. Run the tests."},"threadId":"$thread","turnId":"$turn","completedAtMs":0}}}

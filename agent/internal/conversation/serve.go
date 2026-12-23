@@ -61,9 +61,8 @@ const readLimit = 1 << 20
 
 // Shown to the user as they are.
 var (
-	errBusy       = errors.New("The agent is working or waiting for an answer.")
-	errEnded      = errors.New("The agent is not running.")
-	errNotWaiting = errors.New("This no longer waits for an answer.")
+	errBusy  = errors.New("The agent is working or waiting for an answer.")
+	errEnded = errors.New("The agent is not running.")
 )
 
 type server struct {
@@ -227,7 +226,7 @@ func (s *server) send(l *listener, id, text string) error {
 
 func (s *server) answer(id string, a Answer) error {
 	if !s.c.isWaiting(id) {
-		return errNotWaiting
+		return ErrNotWaiting
 	}
 	return s.a.Answer(id, a)
 }

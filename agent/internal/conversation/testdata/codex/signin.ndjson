@@ -1,0 +1,4 @@
+{"out":{"method":"error","params":{"error":{"message":"Reconnecting... 1/5","codexErrorInfo":"unauthorized","additionalDetails":null},"willRetry":true,"threadId":"$thread","turnId":"$turn"}}}
+{"wait":100}
+{"out":{"method":"error","params":{"error":{"message":"Your session has ended. Please run codex login.","codexErrorInfo":"unauthorized","additionalDetails":null},"willRetry":false,"threadId":"$thread","turnId":"$turn"}}}
+{"out":{"method":"turn/completed","params":{"threadId":"$thread","turn":{"id":"$turn","items":[],"itemsView":"notLoaded","status":"failed","error":{"message":"Your session has ended. Please run codex login.","codexErrorInfo":"unauthorized","additionalDetails":null}}}}}

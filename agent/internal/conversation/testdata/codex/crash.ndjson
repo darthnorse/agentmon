@@ -1,0 +1,5 @@
+{"out":{"method":"item/started","params":{"item":{"type":"agentMessage","id":"msg_$play_1","text":"","phase":null,"memoryCitation":null,"delivery":null,"questions":null},"threadId":"$thread","turnId":"$turn","startedAtMs":0}}}
+{"out":{"method":"item/agentMessage/delta","params":{"threadId":"$thread","turnId":"$turn","itemId":"msg_$play_1","delta":"The build "}}}
+{"out":{"method":"item/agentMessage/delta","params":{"threadId":"$thread","turnId":"$turn","itemId":"msg_$play_1","delta":"needs a moment, "}}}
+{"wait":100}
+{"exit":1,"error":"Warning: memory is low\nFatal error: out of memory"}

@@ -52,7 +52,7 @@ func history(home, id string) (items []conversation.Item, folder string, err err
 		json.Unmarshal(line, &r)
 		p.add(r)
 	}
-	p.steps.end(true)
+	p.steps.EndAll()
 	return items, folder, nil
 }
 
@@ -209,9 +209,9 @@ func (p *past) add(r record) {
 		for _, b := range blocks(r.Message.Content) {
 			switch {
 			case b.Name == planTool && b.Input.Plan != "":
-				p.put(conversation.Item{ID: cardID(b.ID), Kind: "text", Text: b.Input.Plan})
+				p.put(conversation.Item{ID: conversation.CardID(b.ID), Kind: "text", Text: b.Input.Plan})
 			case b.Name == questionTool && len(b.Input.Questions) > 0:
-				p.put(conversation.Item{ID: cardID(b.ID), Kind: "text", Text: questionsAndAnswers(b.Input.Questions, nil)})
+				p.put(conversation.Item{ID: conversation.CardID(b.ID), Kind: "text", Text: questionsAndAnswers(b.Input.Questions, nil)})
 			}
 		}
 	case r.Type == "user":
@@ -225,12 +225,12 @@ func (p *past) add(r record) {
 					Answers   map[string]string `json:"answers"`
 				}
 				if json.Unmarshal(r.Detail, &d) == nil && len(d.Questions) > 0 && len(d.Answers) > 0 {
-					p.put(conversation.Item{ID: cardID(b.ToolUseID), Kind: "text", Text: questionsAndAnswers(d.Questions, d.Answers)})
+					p.put(conversation.Item{ID: conversation.CardID(b.ToolUseID), Kind: "text", Text: questionsAndAnswers(d.Questions, d.Answers)})
 				}
 			}
 		}
 		if !results {
-			p.steps.closeGroup()
+			p.steps.CloseGroup()
 			p.said(r.UUID, textOf(r.Message.Content), r.Origin)
 		}
 	case r.Subtype == "local_command":
@@ -252,12 +252,12 @@ func questionsAndAnswers(questions []question, answers map[string]string) string
 	for _, q := range questions {
 		texts = append(texts, q.Text, answers[q.Text])
 	}
-	return paragraphs(texts...)
+	return conversation.Paragraphs(texts...)
 }
 
 func (p *past) said(id, text string, by origin) {
 	if strings.HasPrefix(text, "<task-notification>") {
-		p.steps.helperEnded(tag(text, "tool-use-id"), tag(text, "status") != "completed")
+		p.steps.HelperEnded(tag(text, "tool-use-id"), tag(text, "status") != "completed")
 		return
 	}
 	if text = typed(text); text != "" && (by.Kind == "" || by.Kind == "human") {

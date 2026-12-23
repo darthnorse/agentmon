@@ -22,7 +22,7 @@ func TestToolsBecomeSteps(t *testing.T) {
 		b := block{ID: "t1", Name: c.tool}
 		json.Unmarshal([]byte(c.input), &b.Input)
 		s.use(b)
-		if got.ID != "t1" || got.Kind != "step" || got.Step.Verb != c.verb || got.Step.Title != c.title || got.Step.State != running {
+		if got.ID != "t1" || got.Kind != "step" || got.Step.Verb != c.verb || got.Step.Title != c.title || got.Step.State != conversation.StepRunning {
 			t.Errorf("%s: %+v %+v", c.tool, got, got.Step)
 		}
 	}
@@ -48,7 +48,7 @@ func TestResultsOfTools(t *testing.T) {
 		for _, change := range got.Step.Changes {
 			diff += change.Diff
 		}
-		if (got.Step.State == failed) != c.isError || got.Step.Output != c.output || diff != c.diff {
+		if (got.Step.State == conversation.StepFailed) != c.isError || got.Step.Output != c.output || diff != c.diff {
 			t.Errorf("%s: %+v", c.name, got.Step)
 		}
 	}

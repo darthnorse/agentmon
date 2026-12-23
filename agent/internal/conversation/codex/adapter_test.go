@@ -1,0 +1,562 @@
+package codex
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"agentmon/agent/internal/conversation"
+	"agentmon/agent/internal/conversation/conversationtest"
+)
+
+func TestMain(m *testing.M) { conversationtest.Main(m) }
+
+type app struct {
+	*conversationtest.App
+	adapter *adapter
+}
+
+func open(t *testing.T, command string, s conversation.Start) app {
+	t.Helper()
+	c := conversation.New("codex", time.Now)
+	adapter := New(c, command).(*adapter)
+	return app{conversationtest.Open(t, c, adapter, s), adapter}
+}
+
+func standinWithLog(t *testing.T, s conversation.Start) app {
+	t.Helper()
+	t.Setenv("STANDIN_LOG", t.TempDir())
+	return open(t, conversationtest.Codex, s)
+}
+
+// begins is a program up to where it waits for the user, with thread t1. Our
+// requests are numbered, so the first turn/start has id 5.
+const begins = `read initialize; echo '{"id":1,"result":{}}'; read initialized
+read thread; echo '{"id":2,"result":{"thread":{"id":"t1"},"model":"big","cwd":"/work","approvalPolicy":"on-request","sandbox":{"type":"workspaceWrite"},"reasoningEffort":"high"}}'
+read models; read skills
+` + conversationtest.WhenConnected
+
+const turnBegins = `{"method":"turn/started","params":{"threadId":"t1","turn":{"id":"u1"}}}`
+
+func turnEnds(status string) string {
+	return `{"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"u1","status":"` + status + `"}}}`
+}
+
+func itemIs(what, item string) string {
+	return `{"method":"item/` + what + `","params":{"threadId":"t1","turnId":"u1","item":` + item + `}}`
+}
+
+func says(lines ...string) string { return "cat <<'E'\n" + strings.Join(lines, "\n") + "\nE\n" }
+
+// asking starts a program that sends these lines in a turn, and then only
+// listens.
+func asking(t *testing.T, lines ...string) app {
+	t.Helper()
+	return open(t, conversationtest.Script(t, begins+says(append([]string{turnBegins}, lines...)...)+"exec cat >log"), conversation.Start{})
+}
+
+func (a app) checkTold(text string, want ...string) {
+	a.T.Helper()
+	if got := a.Told(text, len(want)); !slices.Equal(got, want) {
+		a.T.Errorf("Codex got\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+	}
+}
+
+func TestHowCodexIsStarted(t *testing.T) {
+	t.Setenv("TMUX", "inherited")
+	t.Setenv("KEPT", "inherited")
+	script := conversationtest.Script(t, `echo "$@" >args; env | grep =inherited >env; ps -o pgid= -p $$ >group; echo $$ >pid
+read a; echo "$a" >log; echo '{"id":1,"result":{}}'
+read b; echo "$b" >>log
+read c; echo "$c" >>log; echo '{"id":2,"result":{"thread":{"id":"t9"},"model":"big","cwd":"/elsewhere","approvalPolicy":"on-request","sandbox":{"type":"readOnly"}}}'
+read d; echo "$d" >>log; echo '{"id":3,"result":{"thread":{"turns":[]}}}'
+exec cat >/dev/null`)
+	const begin = `{"id":1,"method":"initialize","params":{"capabilities":{"experimentalApi":true},"clientInfo":{"name":"agentmon","title":"AgentMon","version":"1"}}}` +
+		"\n" + `{"method":"initialized"}` + "\n"
+	for _, c := range []struct {
+		start conversation.Start
+		want  string
+		state conversation.Start
+	}{
+		{conversation.Start{Folder: "FOLDER"},
+			`{"id":2,"method":"thread/start","params":{"approvalsReviewer":"user","cwd":"FOLDER"}}`,
+			conversation.Start{ID: "t9", Folder: "FOLDER", Model: "big", Mode: "on-request/read-only"}},
+		{conversation.Start{Folder: "FOLDER", Model: "small", Mode: "never/danger-full-access"},
+			`{"id":2,"method":"thread/start","params":{"approvalPolicy":"never","approvalsReviewer":"user","cwd":"FOLDER","model":"small","sandbox":"danger-full-access"}}`,
+			conversation.Start{ID: "t9", Folder: "FOLDER", Model: "big", Mode: "on-request/read-only"}},
+		{conversation.Start{Folder: "FOLDER", Mode: "plan"},
+			`{"id":2,"method":"thread/start","params":{"approvalsReviewer":"user","cwd":"FOLDER"}}`,
+			conversation.Start{ID: "t9", Folder: "FOLDER", Model: "big", Mode: "plan"}},
+		{conversation.Start{ID: "t9", Folder: "FOLDER"},
+			`{"id":2,"method":"thread/resume","params":{"approvalsReviewer":"user","excludeTurns":true,"threadId":"t9"}}` +
+				"\n" + `{"id":3,"method":"thread/read","params":{"includeTurns":true,"threadId":"t9"}}`,
+			conversation.Start{ID: "t9", Folder: "/elsewhere", Model: "big", Mode: "on-request/read-only"}},
+		{conversation.Start{ID: "t9", Folder: "FOLDER", Mode: "granular/external-sandbox"},
+			`{"id":2,"method":"thread/resume","params":{"approvalsReviewer":"user","excludeTurns":true,"threadId":"t9"}}` +
+				"\n" + `{"id":3,"method":"thread/read","params":{"includeTurns":true,"threadId":"t9"}}`,
+			conversation.Start{ID: "t9", Folder: "/elsewhere", Model: "big", Mode: "on-request/read-only"}},
+	} {
+		folder := t.TempDir()
+		c.start.Folder, c.want = folder, strings.ReplaceAll(c.want, "FOLDER", folder)
+		if c.state.Folder == "FOLDER" {
+			c.state.Folder = folder
+		}
+		a := open(t, script, c.start)
+		in := func(file string) string {
+			return strings.TrimSpace(conversationtest.Contents(t, filepath.Join(folder, file)))
+		}
+		a.Told(`"id":`, strings.Count(c.want, `"id":`)+1)
+		if got := in("log"); !strings.HasPrefix(got, begin+c.want) {
+			t.Errorf("Codex got\n%s\nwant\n%s", got, begin+c.want)
+		}
+		if s := a.Now(); s.Status != "idle" || (conversation.Start{ID: s.ID, Folder: s.Folder, Model: s.Model, Mode: s.Mode}) != c.state {
+			t.Errorf("state %+v, want %+v", s, c.state)
+		}
+		if got := in("args"); got != "app-server" {
+			t.Errorf("arguments %s", got)
+		}
+		if got := in("env"); got != "KEPT=inherited" {
+			t.Errorf("environment has %q", got)
+		}
+		if group, pid := in("group"), in("pid"); group != pid {
+			t.Errorf("process %s is in group %s", pid, group)
+		}
+	}
+}
+
+func TestAStartThatFails(t *testing.T) {
+	for script, want := range map[string]string{
+		`read a; echo '{"id":1,"result":{}}'; read b; read c; echo '{"id":2,"error":{"code":-32600,"message":"no rollout found"}}'; exec cat >/dev/null`: "no rollout found",
+		`read a; echo Warning >&2; echo "Bad settings" >&2; exit 1`:                                                                                      "Bad settings",
+		`exit 3`: "exit status 3",
+	} {
+		c := conversation.New("codex", time.Now)
+		a := New(c, conversationtest.Script(t, script))
+		start := conversation.Start{ID: "t9", Folder: t.TempDir(), Model: "big", Mode: "plan"}
+		if err := a.Start(start); err == nil || err.Error() != want {
+			t.Errorf("error %v, want %s", err, want)
+		}
+		if s := c.State(); (conversation.Start{ID: s.ID, Folder: s.Folder, Model: s.Model, Mode: s.Mode}) != start {
+			t.Errorf("state %+v", s)
+		}
+		if err := a.Send("m1", "hello"); err != errNotRunning {
+			t.Errorf("error %v", err)
+		}
+		a.Close()
+	}
+}
+
+func TestStartAgainAfterAStartThatFailed(t *testing.T) {
+	conversationtest.NewHome(t)
+	c := conversation.New("codex", time.Now)
+	a := New(c, filepath.Join(t.TempDir(), "codex")).(*adapter)
+	defer a.Close()
+	folder := t.TempDir()
+	if err := a.Start(conversation.Start{Folder: folder, Mode: "on-request/read-only"}); err == nil {
+		t.Error("it started")
+	}
+	a.command = conversationtest.Codex
+	now := c.State()
+	if err := a.Start(conversation.Start{ID: now.ID, Folder: now.Folder, Model: now.Model, Mode: now.Mode}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Send("m1", "hello"); err != nil {
+		t.Fatal(err)
+	}
+	conversationtest.Eventually(t, "the answer", func() bool { return c.State().Status == "done" })
+	if s := c.State(); s.ID == "" || s.Folder != folder || s.Mode != "on-request/read-only" {
+		t.Errorf("state %+v", s)
+	}
+}
+
+func TestAMessageWhileCodexWorksSteersTheTurn(t *testing.T) {
+	a := standinWithLog(t, conversation.Start{})
+	first := a.Say("long")
+	a.Until("some text", func() bool { return len(a.Items) == 2 })
+	second := a.Say("second")
+	var m struct {
+		Params struct {
+			ThreadID, ExpectedTurnID, ClientUserMessageID string
+			Input                                         json.RawMessage
+		}
+	}
+	json.Unmarshal([]byte(a.Told("turn/steer", 1)[0]), &m)
+	if p := m.Params; p.ThreadID != a.Now().ID || p.ExpectedTurnID == "" || p.ClientUserMessageID != second || string(p.Input) != `[{"text":"second","text_elements":[],"type":"text"}]` {
+		t.Errorf("steered with %+v", p)
+	}
+	if got := a.Told("turn/start", 1); len(got) != 1 || !strings.Contains(got[0], first) {
+		t.Errorf("started %q", got)
+	}
+}
+
+// steering has a turn, and answers turn/steer with this.
+func steering(t *testing.T, answer string, after string) app {
+	t.Helper()
+	return open(t, conversationtest.Script(t, begins+says(turnBegins)+`read message; echo "$message" >log
+echo '{"id":5,`+answer+`}'
+`+after+`exec cat >>log`), conversation.Start{})
+}
+
+func TestAMessageForATurnThatHasJustEnded(t *testing.T) {
+	for _, why := range []string{"no active turn to steer", "expected active turn id `u1` but found `u2`"} {
+		a := steering(t, `"error":{"code":-32600,"message":"`+why+`"}`,
+			`read message; echo "$message" >>log; echo '{"id":6,"result":{"turn":{"id":"u2"}}}'`+"\n")
+		a.UntilStatus("idle", "working")
+		id := a.Say("hello")
+		message := `"clientUserMessageId":"` + id + `","input":[{"text":"hello","text_elements":[],"type":"text"}],"threadId":"t1"}}`
+		a.checkTold("clientUserMessageId",
+			`{"id":5,"method":"turn/steer","params":{"clientUserMessageId":"`+id+`","expectedTurnId":"u1","input":[{"text":"hello","text_elements":[],"type":"text"}],"threadId":"t1"}}`,
+			`{"id":6,"method":"turn/start","params":{`+message)
+		a.Check("user (unread) hello")
+	}
+}
+
+func TestAMessageThatCodexRefuses(t *testing.T) {
+	a := steering(t, `"error":{"code":-32600,"message":"cannot steer a review turn"}`, "")
+	a.UntilStatus("idle", "working")
+	a.Say("hello")
+	a.UntilRefused("cannot steer a review turn")
+	a.Check()
+	a.adapter.patience = 100 * time.Millisecond
+	a.Say("again")
+	a.Told("turn/steer", 2)
+	a.checkTold("turn/start")
+}
+
+func TestAMessageThatTheEndOfTheTurnCutOff(t *testing.T) {
+	a := steering(t, `"result":{"turnId":"u1"}`, says(turnEnds("interrupted")))
+	a.UntilStatus("idle", "working")
+	id := a.Say("hello")
+	if got := a.Told("turn/start", 1); len(got) != 1 || !strings.Contains(got[0], id) {
+		t.Errorf("Codex got %q", got)
+	}
+	a.Check("user (unread) hello", "notice Stopped")
+
+	a = open(t, conversationtest.Script(t, begins+`read message
+echo '{"id":5,"result":{"turn":{"id":"u1"}}}'
+`+says(turnBegins, turnEnds("interrupted"))+"exec cat >log"), conversation.Start{})
+	a.Say("hello")
+	a.UntilStatus("idle", "working", "idle")
+	a.Check("user hello", "notice Stopped")
+	a.adapter.patience = 100 * time.Millisecond
+	a.Say("again")
+	if got := a.Told("clientUserMessageId", 1); len(got) != 1 || !strings.Contains(got[0], `"again"`) {
+		t.Errorf("Codex got %q", got)
+	}
+}
+
+func TestAStoppedMessageCanBeRefusedLater(t *testing.T) {
+	a := steering(t, `"result":{"turnId":"u1"}`, says(turnEnds("interrupted"))+
+		`read message; echo '{"id":6,"error":{"code":-32600,"message":"The limit is reached"}}'`+"\n")
+	a.UntilStatus("idle", "working")
+	a.Say("hello")
+	a.Until("the notice", func() bool {
+		return len(a.Items) == 2 && a.Items[1].Text == "The limit is reached\n\nThis was not sent:\n\nhello"
+	})
+}
+
+func serving(id, process string) string {
+	return `{"type":"commandExecution","id":"` + id + `","command":"serve ` + id + `","processId":` + process + `,"status":"inProgress"}`
+}
+
+func TestStopEndsTheCommandsOfThisTurnOnly(t *testing.T) {
+	a := open(t, conversationtest.Script(t, begins+says(
+		turnBegins, itemIs("started", serving("c1", `"101"`)), turnEnds("completed"),
+		strings.ReplaceAll(turnBegins, "u1", "u2"),
+		strings.ReplaceAll(itemIs("started", serving("c2", `"102"`)), "u1", "u2"),
+		strings.ReplaceAll(itemIs("started", serving("c3", `"103"`)), "u1", "u2"),
+		strings.ReplaceAll(itemIs("completed", strings.Replace(serving("c3", `"103"`), "inProgress", "completed", 1)), "u1", "u2"),
+		strings.ReplaceAll(itemIs("started", serving("c4", "null")), "u1", "u2"),
+	)+`read stop; echo "$stop" >log
+`+says(
+		strings.ReplaceAll(itemIs("started", serving("c5", `"105"`)), "u1", "u2"),
+		strings.ReplaceAll(turnEnds("interrupted"), "u1", "u2"),
+		strings.ReplaceAll(itemIs("completed", strings.Replace(serving("c2", `"102"`), "inProgress", "failed", 1)), "u1", "u2"),
+	)+"exec cat >>log"), conversation.Start{})
+	a.Until("the commands", func() bool { return len(a.Items) == 4 })
+	a.Tell(conversation.FromApp{T: "stop"})
+	a.Until("the end", func() bool { return a.State.Status == "idle" && a.Items[1].Step.State == "failed" })
+	got := a.Told(`"id":`, 3)
+	slices.SortFunc(got[1:], func(a, b string) int { return strings.Compare(a[7:], b[7:]) })
+	want := []string{`"method":"turn/interrupt","params":{"threadId":"t1","turnId":"u2"}}`,
+		`"method":"thread/backgroundTerminals/terminate","params":{"processId":"102","threadId":"t1"}}`,
+		`"method":"thread/backgroundTerminals/terminate","params":{"processId":"105","threadId":"t1"}}`}
+	if len(got) != 3 || !strings.HasSuffix(got[0], want[0]) || !strings.HasSuffix(got[1], want[1]) || !strings.HasSuffix(got[2], want[2]) {
+		t.Errorf("Codex got\n  %s", strings.Join(got, "\n  "))
+	}
+	a.Check("step run, running: serve c1", "step run, failed: serve c2", "step run, done: serve c3", "step run, failed: serve c4",
+		"step run, running: serve c5", "notice Stopped")
+}
+
+func (a app) runningCommand() (pid int) {
+	a.T.Helper()
+	conversationtest.Eventually(a.T, "the command", func() bool {
+		out, _ := exec.Command("pgrep", "-P", strconv.Itoa(a.adapter.run.process.Pid)).Output()
+		pid, _ = strconv.Atoi(strings.TrimSpace(string(out)))
+		return pid != 0
+	})
+	return pid
+}
+
+func untilGone(t *testing.T, pid int) {
+	t.Helper()
+	conversationtest.Eventually(t, "the command to go", func() bool { return syscall.Kill(pid, 0) == syscall.ESRCH })
+}
+
+func TestStopAndCloseEndARunningCommand(t *testing.T) {
+	a := open(t, conversationtest.Codex, conversation.Start{})
+	a.Say("runs")
+	pid := a.runningCommand()
+	a.Tell(conversation.FromApp{T: "stop"})
+	untilGone(t, pid)
+	a.UntilStatus("idle", "working", "idle")
+	a.Until("the step to end", func() bool { return a.Items[1].Step.State == "failed" })
+
+	a.Say("runs")
+	pid = a.runningCommand()
+	start := time.Now()
+	a.adapter.Close()
+	a.adapter.Close()
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("it took %v", took)
+	}
+	untilGone(t, pid)
+	if s := a.adapter.c.State(); s.Status != "working" || s.EndedBecause != "" {
+		t.Errorf("state %+v", s)
+	}
+	a.Until("the second step to end", func() bool { return a.Items[len(a.Items)-1].Step.State == "failed" })
+}
+
+func TestARestartGetsEveryMessageToCodexOnce(t *testing.T) {
+	a := standinWithLog(t, conversation.Start{})
+	a.Say("long")
+	a.Until("some text", func() bool { return len(a.Items) == 2 })
+	a.Say("second")
+	a.Told("turn/steer", 1)
+	a.adapter.run.process.Kill()
+	a.UntilStatus("idle", "working", "ended")
+	a.Tell(conversation.FromApp{T: "restart"})
+	a.UntilStatus("idle", "working", "ended", "idle", "working", "done")
+	got := a.Told("turn/start", 2)
+	if len(got) != 2 || !strings.Contains(got[0], `"long"`) || !strings.Contains(got[1], `"second"`) {
+		t.Errorf("Codex got %q", got)
+	}
+	// The history has the first message only, so what it lacks follows that one.
+	if shown := a.Shown(); shown[0] != "user long" || !slices.Contains(shown, "user second") || shown[len(shown)-1] != "text You wrote: second" {
+		t.Errorf("shows %q", shown)
+	}
+}
+
+func TestATurnThatStartsByItself(t *testing.T) {
+	a := open(t, conversationtest.Codex, conversation.Start{})
+	a.Say("wakes")
+	a.UntilStatus("idle", "working", "done", "working", "done")
+	a.CheckTurns(2)
+	a.Check("user wakes", "step run, done: sleep 1 && echo built", "text The build is running.", "text The build has finished.")
+}
+
+func TestHelpersAreOneStep(t *testing.T) {
+	a := open(t, conversationtest.Codex, conversation.Start{})
+	a.Say("helpers")
+	a.Until("the helpers", func() bool { return len(a.Items) == 3 })
+	a.Check("user helpers", "step helper, running: 2 helpers", "text Two helpers are reading the code.")
+	a.UntilStatus("idle", "working", "done")
+	a.Check("user helpers", "step helper, done: 2 helpers", "text Two helpers are reading the code.",
+		"text The server keeps the sessions, and the app shows them.")
+}
+
+func TestWarnings(t *testing.T) {
+	a := asking(t,
+		`{"method":"warning","params":{"threadId":null,"message":"The settings are old"}}`,
+		`{"method":"warning","params":{"threadId":"t1","message":"The context is nearly full"}}`,
+		`{"method":"warning","params":{"threadId":"t2","message":"A helper's own"}}`,
+		`{"method":"guardianWarning","params":{"threadId":"t1","message":"That was risky"}}`,
+		itemIs("completed", `{"type":"commandExecution","id":"c1","command":"rm -rf *","status":"declined","aggregatedOutput":"Blocked by policy"}`),
+		turnEnds("completed"))
+	a.UntilStatus("idle", "working", "done")
+	a.Check("notice The settings are old", "notice The context is nearly full", "notice That was risky", "step run, failed: rm -rf *")
+	if got := a.Items[3].Step.Output; got != "Blocked by policy" {
+		t.Errorf("output %q", got)
+	}
+}
+
+func TestNothingAboutTheAccountIsPassedOn(t *testing.T) {
+	a := open(t, conversationtest.Codex, conversation.Start{})
+	a.Say("limit")
+	a.UntilStatus("idle", "working", "done")
+	a.Lock()
+	defer a.Unlock()
+	for _, private := range []string{"standin-plan", "chatgpt", "codexHome", os.Getenv("HOME") + "/.codex"} {
+		if strings.Contains(a.Received.String(), private) {
+			t.Errorf("%s was passed on: %s", private, a.Received.String())
+		}
+	}
+}
+
+func TestAProgramThatDoesNotReadIsEnded(t *testing.T) {
+	a := open(t, conversationtest.Script(t, begins+"exec sleep 60"), conversation.Start{})
+	a.adapter.patience = 50 * time.Millisecond
+	a.Say(strings.Repeat("long ", 50_000))
+	a.UntilStatus("idle", "ended")
+	a.UntilRefused("Codex did not take the message.")
+	if got := a.Shown(); len(got) != 1 || !strings.HasPrefix(got[0], "notice Codex ended") {
+		t.Errorf("shows %.200q", got)
+	}
+}
+
+func TestAMessageThatCodexAnswersTooLate(t *testing.T) {
+	a := open(t, conversationtest.Script(t, begins+`read message
+while [ ! -e go ]; do sleep 0.01; done
+id=$(echo "$message" | sed 's/.*"clientUserMessageId":"\([^"]*\)".*/\1/')
+echo '{"id":5,"result":{"turn":{"id":"u1"}}}'
+`+says(turnBegins)+`echo '{"method":"item/started","params":{"threadId":"t1","turnId":"u1","item":{"type":"userMessage","clientId":"'$id'","content":[{"type":"text","text":"hello"}]}}}'
+exec cat >/dev/null`), conversation.Start{})
+	a.adapter.patience = 50 * time.Millisecond
+	a.Say("hello")
+	a.UntilRefused(errNoAnswer.Error())
+	a.Check()
+	os.WriteFile(filepath.Join(a.Folder, "go"), nil, 0o600)
+	a.Until("the message", func() bool { return len(a.Items) == 1 })
+	a.Check("user hello")
+}
+
+func TestASkill(t *testing.T) {
+	a := standinWithLog(t, conversation.Start{})
+	a.Until("the skills", func() bool { return len(a.State.Commands) > 0 })
+	a.Say("/review the last commit")
+	a.UntilStatus("idle", "working", "done")
+	a.Check("user /review the last commit", "text You wrote: /review the last commit")
+	want := `"input":[{"text":"/review the last commit","text_elements":[],"type":"text"},{"name":"review","path":"/skills/review/SKILL.md","type":"skill"}]`
+	if got := a.Told("turn/start", 1)[0]; !strings.Contains(got, want) {
+		t.Errorf("Codex got %s", got)
+	}
+}
+
+func TestWhatCanBeChosen(t *testing.T) {
+	a := open(t, conversationtest.Codex, conversation.Start{})
+	a.Until("both lists", func() bool { return len(a.State.Models) > 0 && len(a.State.Commands) > 0 })
+	now := a.Now()
+	if want := []conversation.Model{{ID: "codex-big", Name: "Big", Detail: "For hard work"}, {ID: "codex-small", Name: "Small", Detail: "For quick answers"}}; !slices.Equal(now.Models, want) {
+		t.Errorf("models %+v", now.Models)
+	}
+	if want := []conversation.Command{{Name: "review", Detail: "Review the changes"}, {Name: "deploy", Detail: "Deploy it"}}; !slices.Equal(now.Commands, want) {
+		t.Errorf("commands %+v", now.Commands)
+	}
+	if want := []conversation.Mode{
+		{ID: "on-request/read-only", Name: "Read only"},
+		{ID: "on-request/workspace-write", Name: "Works in this folder"},
+		{ID: "never/danger-full-access", Name: "Skips all checks", Unsafe: true},
+		{ID: "plan", Name: "Plans only"},
+	}; !slices.Equal(now.Modes, want) || now.Mode != "on-request/workspace-write" || now.Model != "codex-standin" {
+		t.Errorf("mode %s of %+v, model %s", now.Mode, now.Modes, now.Model)
+	}
+}
+
+// overrides are the settings that each turn was started with.
+func (a app) overrides(turns int) (out []string) {
+	a.T.Helper()
+	for _, line := range a.Told("turn/start", turns) {
+		var m struct{ Params map[string]json.RawMessage }
+		json.Unmarshal([]byte(line), &m)
+		for _, name := range []string{"threadId", "clientUserMessageId", "input"} {
+			delete(m.Params, name)
+		}
+		text, _ := json.Marshal(m.Params)
+		out = append(out, string(text))
+	}
+	return out
+}
+
+func TestAChangeAppliesFromTheNextTurn(t *testing.T) {
+	a := standinWithLog(t, conversation.Start{})
+	turns := uint64(0)
+	hello := func() {
+		a.Say("hello")
+		turns++
+		a.Until("the answer", func() bool { return a.State.Turns == turns })
+	}
+	change := func(kind, value string) {
+		a.Tell(conversation.FromApp{T: kind, Value: value})
+		a.Until("the change", func() bool { return a.State.Mode == value || a.State.Model == value })
+	}
+	hello()
+	change("model", "codex-small")
+	change("mode", "never/danger-full-access")
+	change("mode", "on-request/read-only")
+	hello()
+	hello()
+	change("mode", "plan")
+	hello()
+	change("model", "codex-big")
+	hello()
+	change("mode", "on-request/workspace-write")
+	hello()
+	hello()
+	plan := func(mode, model, effort string) string {
+		return fmt.Sprintf(`"collaborationMode":{"mode":%q,"settings":{"developer_instructions":null,"model":%q,"reasoning_effort":%s}}`, mode, model, effort)
+	}
+	want := []string{
+		`{}`,
+		`{"approvalPolicy":"on-request","model":"codex-small","sandboxPolicy":{"type":"readOnly"}}`,
+		`{}`,
+		`{` + plan("plan", "codex-small", `"medium"`) + `}`,
+		`{` + plan("plan", "codex-big", `null`) + `,"model":"codex-big"}`,
+		// The sandbox is as the host set it up, not as the mode's id says.
+		`{"approvalPolicy":"on-request",` + plan("default", "codex-big", `"medium"`) + `,"sandboxPolicy":{"networkAccess":false,"type":"workspaceWrite"}}`,
+		`{}`,
+	}
+	if got := a.overrides(len(want)); !slices.Equal(got, want) {
+		t.Errorf("turns started with\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+	}
+	if now := a.Now(); now.Mode != "on-request/workspace-write" || now.Model != "codex-big" {
+		t.Errorf("state %+v", now)
+	}
+	a.Tell(conversation.FromApp{T: "mode", Value: "untrusted/read-only"})
+	a.UntilRefused(conversation.ErrNoChoice.Error())
+}
+
+func TestAChangeWhileCodexWorks(t *testing.T) {
+	a := asking(t, `{"method":"thread/settings/updated","params":{"threadId":"t1","threadSettings":{"model":"small","approvalPolicy":"never","sandboxPolicy":{"type":"readOnly"}}}}`)
+	a.Until("the first settings", func() bool { return a.State.Mode == "never/read-only" && a.State.Model == "small" })
+	a.Tell(conversation.FromApp{T: "mode", Value: "plan"})
+	a.Until("the change", func() bool { return a.State.Mode == "plan" })
+	if got := a.Now().Modes; got[len(got)-1] != (conversation.Mode{ID: "never/read-only", Name: "never/read-only"}) {
+		t.Errorf("modes %+v", got)
+	}
+}
+
+func TestARefusedTurnKeepsTheChange(t *testing.T) {
+	a := open(t, conversationtest.Script(t, begins+`read message; echo '{"id":5,"error":{"code":-32600,"message":"not now"}}'; exec cat >log`), conversation.Start{})
+	a.Tell(conversation.FromApp{T: "mode", Value: "on-request/read-only"})
+	a.Say("hello")
+	a.UntilRefused("not now")
+	a.adapter.patience = 100 * time.Millisecond
+	a.Say("hello")
+	if got := a.overrides(1); got[0] != `{"approvalPolicy":"on-request","sandboxPolicy":{"type":"readOnly"}}` {
+		t.Errorf("started with %s", got)
+	}
+}
+
+func TestTheHostsOwnSettings(t *testing.T) {
+	for _, c := range []struct{ policy, sandbox, id string }{
+		{`"untrusted"`, `{"type":"workspaceWrite"}`, "untrusted/workspace-write"},
+		{`{"granular":{"rules":true}}`, `{"type":"externalSandbox"}`, "granular/external-sandbox"},
+		{`"never"`, `{"type":"newKind"}`, "never/newKind"},
+		{`null`, `{"type":"readOnly"}`, ""},
+	} {
+		if got := (permissions{json.RawMessage(c.policy), json.RawMessage(c.sandbox)}).mode(); got != c.id {
+			t.Errorf("%s and %s are %q, want %q", c.policy, c.sandbox, got, c.id)
+		}
+	}
+	if modes := offered("on-request/danger-full-access", "plan", ""); len(modes) != 5 || modes[4] != (conversation.Mode{ID: "on-request/danger-full-access", Name: "on-request/danger-full-access", Unsafe: true}) {
+		t.Errorf("offers %+v", modes)
+	}
+}

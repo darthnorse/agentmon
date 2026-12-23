@@ -2,29 +2,21 @@
 package claude
 
 import (
-	"bufio"
 	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
-	"os/exec"
-	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"agentmon/agent/internal/conversation"
 )
 
-// Shown to the user as they are.
-var (
-	errNotRunning = errors.New("Claude is not running.")
-	errNotReading = errors.New("Claude did not take the message.")
-)
+// Shown to the user as it is.
+var errNotRunning = errors.New("Claude is not running.")
 
 type adapter struct {
 	c        *conversation.Conversation
@@ -119,19 +111,14 @@ func (a *adapter) Close() {
 
 // run is one process, from its start to its end.
 type run struct {
-	c      *conversation.Conversation
-	cmd    *exec.Cmd
-	stdin  *os.File
-	stdout *io.PipeReader
-	stderr tail
-	exited chan error
-	gone   chan struct{} // closed once it says nothing more to the conversation
+	c       *conversation.Conversation
+	process *conversation.Process
+	gone    chan struct{} // closed once it says nothing more to the conversation
 
 	mu      sync.Mutex
-	unread  map[string]string         // texts of the user's messages, by id
-	asked   map[string]request        // what waits for the user, by item id
+	unread  map[string]string // texts of the user's messages, by id
+	asked   conversation.Asked[request]
 	sent    map[string]func(response) // our requests that Claude has not answered
-	turn    string                    // the status when nothing waits
 	modes   []string
 	model   string // as Claude last named it
 	closing bool
@@ -156,62 +143,27 @@ func (a *adapter) start(s conversation.Start, stored bool) (*run, error) {
 		args = append(args, "--model", s.Model)
 	}
 
-	in, stdin, err := os.Pipe()
+	var env []string
+	if a.root {
+		// Without it Claude refuses to start as root with the flag above.
+		env = []string{"IS_SANDBOX=1"}
+	}
+	process, err := conversation.StartProcess("Claude", s.Folder, env, a.command, args...)
 	if err != nil {
 		return nil, err
 	}
-	defer in.Close()
-	stdout, out := io.Pipe()
-	r := &run{
-		c: a.c, cmd: exec.Command(a.command, args...), stdin: stdin, stdout: stdout,
-		exited: make(chan error, 1), gone: make(chan struct{}),
-		unread: map[string]string{}, asked: map[string]request{}, sent: map[string]func(response){},
-		turn: conversation.StatusIdle, replies: newReplies(a.c.Put),
-	}
-	r.cmd.Dir = s.Folder
-	r.cmd.Env = slices.DeleteFunc(r.cmd.Environ(), func(variable string) bool {
-		name, _, _ := strings.Cut(variable, "=")
-		return slices.Contains([]string{"TMUX", "TMUX_PANE", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"}, name)
-	})
-	if a.root {
-		// Without it Claude refuses to start as root with the flag above.
-		r.cmd.Env = append(r.cmd.Env, "IS_SANDBOX=1")
-	}
-	r.cmd.Stdin, r.cmd.Stdout, r.cmd.Stderr = in, out, &r.stderr
-	r.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	// Something that Claude left running may keep its output open.
-	r.cmd.WaitDelay = time.Second
-	if err := r.cmd.Start(); err != nil {
-		stdin.Close()
-		return nil, err
-	}
-	go func() {
-		err := r.cmd.Wait()
-		r.kill()
-		r.exited <- err
-		out.Close()
-	}()
-	return r, nil
+	return &run{
+		c: a.c, process: process, gone: make(chan struct{}),
+		unread: map[string]string{}, asked: conversation.NewAsked[request](a.c), sent: map[string]func(response){},
+		replies: newReplies(a.c.Put),
+	}, nil
 }
 
-// kill ends every process in Claude's group.
-func (r *run) kill() { syscall.Kill(-r.cmd.Process.Pid, syscall.SIGKILL) }
-
-// close asks Claude to end with SIGTERM, on which it also ends the commands it
-// runs. They have process groups of their own, so killing Claude leaves them,
-// and with only its input closed it goes on until they have finished.
 func (r *run) close(patience time.Duration) {
 	r.mu.Lock()
 	r.closing = true
 	r.mu.Unlock()
-	r.stdin.Close()
-	r.cmd.Process.Signal(syscall.SIGTERM)
-	select {
-	case <-r.gone:
-	case <-time.After(patience):
-		r.kill()
-		<-r.gone
-	}
+	r.process.Close(patience, r.gone)
 }
 
 func (r *run) send(id, text string, patience time.Duration) error {
@@ -219,7 +171,7 @@ func (r *run) send(id, text string, patience time.Duration) error {
 	r.unread[id] = text
 	r.c.Put(conversation.Item{ID: id, Kind: "user", Text: text, Unread: true})
 	r.mu.Unlock()
-	err := r.write(patience, map[string]any{
+	err := r.process.Write(patience, map[string]any{
 		"type":               "user",
 		"uuid":               id,
 		"message":            map[string]any{"role": "user", "content": text},
@@ -232,54 +184,27 @@ func (r *run) send(id, text string, patience time.Duration) error {
 }
 
 func (r *run) interrupt(patience time.Duration) error {
-	return r.write(patience, map[string]any{
+	return r.process.Write(patience, map[string]any{
 		"type":       "control_request",
 		"request_id": conversation.NewID(),
 		"request":    map[string]any{"subtype": "interrupt"},
 	})
 }
 
-func (r *run) write(patience time.Duration, message any) error {
-	data, err := encode(message)
-	if err != nil {
-		return err
-	}
-	r.stdin.SetWriteDeadline(time.Now().Add(patience))
-	_, err = r.stdin.Write(append(data, '\n'))
-	if errors.Is(err, os.ErrDeadlineExceeded) {
-		// Half of the message may be in the pipe, so no other can follow it.
-		r.kill()
-		return errNotReading
-	}
-	if err != nil {
-		return errNotRunning
-	}
-	return nil
-}
-
 func (r *run) listen() {
 	defer close(r.gone)
-	lines := bufio.NewReader(r.stdout)
-	for {
-		line, err := lines.ReadBytes('\n')
+	reason := r.process.Read(func(line []byte) {
 		// An error is ignored: a field of an unexpected type stays empty while
 		// the others are read, and what is not JSON gives an empty message.
 		var m message
 		json.Unmarshal(line, &m)
 		r.unlessClosing(func() { r.handle(m) })
-		if err != nil {
-			break
-		}
-	}
-	err := <-r.exited
+	})
 	r.mu.Lock()
-	r.steps.end(true)
-	for item := range r.asked {
-		r.c.Resolve(item, "cancelled")
-	}
-	clear(r.asked)
+	r.steps.EndAll()
+	r.asked.End()
 	r.mu.Unlock()
-	r.unlessClosing(func() { r.ended(err) })
+	r.unlessClosing(func() { r.ended(reason) })
 }
 
 func (r *run) unlessClosing(do func()) {
@@ -290,14 +215,7 @@ func (r *run) unlessClosing(do func()) {
 	}
 }
 
-func (r *run) ended(err error) {
-	reason := r.stderr.lastLine()
-	if reason == "" && err != nil {
-		reason = err.Error()
-	}
-	if reason == "" {
-		reason = "it gave no reason"
-	}
+func (r *run) ended(reason string) {
 	r.notice(conversation.NewID(), fmt.Sprintf("Claude ended: %s", reason), "restart")
 	r.c.Update(func(state *conversation.State) { state.EndedBecause = reason })
 	r.c.SetStatus(conversation.StatusEnded)
@@ -385,12 +303,11 @@ func (r *run) handle(m message) {
 		case "init":
 			r.inMode(m.Mode)
 			r.withModel(m.Model)
-			r.turn = conversation.StatusWorking
-			r.showStatus()
+			r.asked.Turn(conversation.StatusWorking)
 		case "status":
 			r.inMode(m.Mode)
 		case "task_notification":
-			r.steps.helperEnded(m.ToolUseID, m.Status != "completed")
+			r.steps.HelperEnded(m.ToolUseID, m.Status != "completed")
 		}
 	case "stream_event":
 		r.stream(m.Event)
@@ -419,7 +336,7 @@ func (r *run) stream(e event) {
 			return
 		}
 		r.writing = r.nextText()
-		r.steps.closeGroup()
+		r.steps.CloseGroup()
 		r.c.Put(conversation.Item{ID: r.writing, Kind: "text", Text: e.Delta.Text})
 	}
 }
@@ -455,7 +372,7 @@ func (r *replies) replied(m message) {
 	for _, b := range m.Message.Content {
 		switch {
 		case b.Type == "tool_use" && (b.Name == questionTool || b.Name == planTool):
-			r.steps.closeGroup()
+			r.steps.CloseGroup()
 		case b.Type == "tool_use":
 			r.steps.use(b)
 		case b.Type == "text" && m.Error != "":
@@ -467,7 +384,7 @@ func (r *replies) replied(m message) {
 					r.reply, r.texts = m.Message.ID, 0
 				}
 				r.writing = r.nextText()
-				r.steps.closeGroup()
+				r.steps.CloseGroup()
 			}
 			r.put(conversation.Item{ID: r.writing, Kind: "text", Text: b.Text})
 			r.writing = ""
@@ -485,30 +402,15 @@ func (r *replies) nextText() string {
 }
 
 func (r *run) turnEnded(m message) {
-	r.steps.end(false)
+	r.steps.turnEnded()
 	if m.Subtype == "error_during_execution" && strings.HasPrefix(m.Reason, "aborted_") {
 		r.notice(m.UUID, "Stopped", "")
-		r.turn = conversation.StatusIdle
+		r.asked.Turn(conversation.StatusIdle)
 	} else {
 		if m.IsError && !r.failed {
 			r.notice(m.UUID, cmp.Or(m.Result, strings.Join(m.Errors, "\n"), m.Subtype), "terminal")
 		}
-		r.turn = conversation.StatusDone
+		r.asked.Turn(conversation.StatusDone)
 	}
-	r.showStatus()
 	r.writing, r.failed = "", false
-}
-
-// tail keeps the end of what is written to it.
-type tail struct{ data []byte }
-
-func (t *tail) Write(data []byte) (int, error) {
-	t.data = append(t.data, data...)
-	t.data = t.data[max(0, len(t.data)-4<<10):]
-	return len(data), nil
-}
-
-func (t *tail) lastLine() string {
-	text := strings.TrimSpace(string(t.data))
-	return text[strings.LastIndex(text, "\n")+1:]
 }
