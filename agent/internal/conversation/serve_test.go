@@ -1,0 +1,536 @@
+package conversation
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+// fakeAdapter keeps the promises in Adapter's doc comment and notes each call.
+type fakeAdapter struct {
+	c *Conversation
+
+	mu       sync.Mutex
+	calls    []string
+	fail     error
+	closing  time.Duration
+	hasEnded bool
+}
+
+func (f *fakeAdapter) note(format string, args ...any) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, fmt.Sprintf(format, args...))
+	return f.fail
+}
+
+func (f *fakeAdapter) noted() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.calls)
+}
+
+func (f *fakeAdapter) failWith(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.fail = err
+}
+
+func (f *fakeAdapter) ended() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.hasEnded
+}
+
+func (f *fakeAdapter) Start(s Start) error {
+	if err := f.note("start %s %s %s %s", s.ID, s.Folder, s.Model, s.Mode); err != nil {
+		return err
+	}
+	f.c.SetStatus(StatusIdle)
+	return nil
+}
+
+func (f *fakeAdapter) Send(id, text string) error {
+	if err := f.note("send %s %s", id, text); err != nil {
+		return err
+	}
+	f.c.Put(Item{ID: id, Kind: "user", Text: text, Unread: true})
+	return nil
+}
+
+func (f *fakeAdapter) Answer(id string, a Answer) error {
+	if err := f.note("answer %s %s %v", id, a.Choice, a.Answers); err != nil {
+		return err
+	}
+	f.c.Resolve(id, a.Choice)
+	return nil
+}
+
+func (f *fakeAdapter) Stop() error             { return f.note("stop") }
+func (f *fakeAdapter) SetModel(v string) error { return f.note("model %s", v) }
+func (f *fakeAdapter) SetMode(v string) error  { return f.note("mode %s", v) }
+
+func (f *fakeAdapter) Close() {
+	f.note("close")
+	time.Sleep(f.closing)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.hasEnded = true
+}
+
+// socketPath is short enough for macOS, where t.TempDir() is not.
+func socketPath(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "agentmon-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return filepath.Join(dir, "conversations", "1.sock")
+}
+
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); !ok(); time.Sleep(2 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+	}
+}
+
+func serve(t *testing.T, c *Conversation) (*fakeAdapter, string) {
+	t.Helper()
+	a, path := &fakeAdapter{c: c}, socketPath(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	served := make(chan error, 1)
+	go func() { served <- Serve(ctx, path, c, a) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-served; err != nil {
+			t.Errorf("Serve: %v", err)
+		}
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("the socket is still there: %v", err)
+		}
+	})
+	eventually(t, "the socket", func() bool {
+		info, err := os.Stat(path)
+		return err == nil && info.Mode().Perm() == 0o600
+	})
+	return a, path
+}
+
+func dial(t *testing.T, path string) *websocket.Conn {
+	t.Helper()
+	conn, err := Dial(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	return conn
+}
+
+func next(t *testing.T, conn *websocket.Conn) message {
+	t.Helper()
+	conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return decode(t, data)
+}
+
+// nextOf skips messages of other types.
+func nextOf(t *testing.T, conn *websocket.Conn, kind string) message {
+	t.Helper()
+	for {
+		if m := next(t, conn); m.T == kind {
+			return m
+		}
+	}
+}
+
+func connect(t *testing.T, path string) *websocket.Conn {
+	t.Helper()
+	conn := dial(t, path)
+	if m := next(t, conn); m.T != "state" || m.Items == nil {
+		t.Fatalf("the first message is %+v", m)
+	}
+	return conn
+}
+
+func say(t *testing.T, conn *websocket.Conn, m FromApp) {
+	t.Helper()
+	if err := conn.WriteJSON(m); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// settle returns once everything conn said before has been handled.
+func settle(t *testing.T, conn *websocket.Conn) {
+	t.Helper()
+	say(t, conn, FromApp{T: "open", ID: "settle"})
+	for {
+		if m := nextOf(t, conn, "refused"); m.ID == "settle" {
+			return
+		}
+	}
+}
+
+func wantCalls(t *testing.T, a *fakeAdapter, want ...string) {
+	t.Helper()
+	if got := a.noted(); !slices.Equal(got, want) {
+		t.Errorf("the adapter got %q, want %q", got, want)
+	}
+}
+
+func TestEveryConnectionGetsTheStateAndThenTheChanges(t *testing.T) {
+	c := New("claude", time.Now)
+	fill(c, 1, 3)
+	_, path := serve(t, c)
+	one, two := connect(t, path), connect(t, path)
+
+	c.SetStatus(StatusWorking)
+	c.Put(Item{ID: "4", Kind: "text"})
+	c.Append("4", "hello")
+	c.SetStatus(StatusDone)
+
+	for name, conn := range map[string]*websocket.Conn{"one": one, "two": two} {
+		var got []message
+		for range 4 {
+			got = append(got, next(t, conn))
+		}
+		if kinds(got) != "state item text state" || got[2].Text != "hello" || got[3].Turns != 1 {
+			t.Errorf("%s got %+v", name, got)
+		}
+	}
+}
+
+func TestARepeatedSendReachesTheAdapterOnce(t *testing.T) {
+	c := New("claude", time.Now)
+	c.Put(Item{ID: "old", Kind: "user", Text: "from the history"})
+	a, path := serve(t, c)
+	one, two := connect(t, path), connect(t, path)
+
+	say(t, one, FromApp{T: "send", ID: "m1", Text: "hello"})
+	say(t, one, FromApp{T: "send", ID: "m1", Text: "hello"})
+	say(t, one, FromApp{T: "send", ID: "old", Text: "from the history"})
+	settle(t, one)
+	say(t, two, FromApp{T: "send", ID: "m1", Text: "hello"})
+	settle(t, two)
+	wantCalls(t, a, "send m1 hello")
+}
+
+func TestASendThatFailsIsRefusedAndCanBeRepeated(t *testing.T) {
+	c := New("claude", time.Now)
+	a, path := serve(t, c)
+	conn := connect(t, path)
+
+	a.failWith(errors.New("broken pipe"))
+	say(t, conn, FromApp{T: "send", ID: "m1", Text: "hello"})
+	if m := next(t, conn); m.T != "refused" || m.ID != "m1" || m.Reason != "broken pipe" {
+		t.Errorf("got %+v", m)
+	}
+	a.failWith(nil)
+	say(t, conn, FromApp{T: "send", ID: "m1", Text: "hello"})
+	if m := next(t, conn); m.T != "item" || m.Item.ID != "m1" {
+		t.Errorf("got %+v", m)
+	}
+}
+
+func TestASendRefusesEveryWaitingRequest(t *testing.T) {
+	c := New("claude", time.Now)
+	c.Put(command("r1"))
+	c.Put(command("r2"))
+	c.Put(command("r3"))
+	c.Resolve("r2", "allow")
+	a, path := serve(t, c)
+	conn := connect(t, path)
+
+	say(t, conn, FromApp{T: "send", ID: "m1", Text: "no, use make"})
+	settle(t, conn)
+	wantCalls(t, a, "send m1 no, use make", "answer r1 refuse []", "answer r3 refuse []")
+}
+
+func TestOnlyTheFirstAnswerCounts(t *testing.T) {
+	c := New("claude", time.Now)
+	c.Put(command("r1"))
+	a, path := serve(t, c)
+	one, two := connect(t, path), connect(t, path)
+
+	say(t, one, FromApp{T: "answer", ID: "r1", Choice: "allow"})
+	settle(t, one)
+	say(t, two, FromApp{T: "answer", ID: "r1", Choice: "deny"})
+	if m := nextOf(t, two, "refused"); m.ID != "r1" || m.Reason == "" {
+		t.Errorf("got %+v", m)
+	}
+	wantCalls(t, a, "answer r1 allow []")
+}
+
+func TestAnswersToQuestionsArriveWhole(t *testing.T) {
+	c := New("claude", time.Now)
+	c.Put(Item{ID: "q", Kind: "request", Request: &Request{Ask: "question"}})
+	a, path := serve(t, c)
+	conn := connect(t, path)
+	say(t, conn, FromApp{T: "answer", ID: "q", Answers: [][]string{{"Blue"}, {"A", "B"}}})
+	settle(t, conn)
+	wantCalls(t, a, "answer q  [[Blue] [A B]]")
+}
+
+func TestAnAnswerAfterAStopIsRefused(t *testing.T) {
+	c := New("claude", time.Now)
+	c.Put(command("r1"))
+	a, path := serve(t, c)
+	one, two := connect(t, path), connect(t, path)
+
+	say(t, one, FromApp{T: "stop"})
+	settle(t, one)
+	if m := nextOf(t, two, "item"); m.Item.Request.Outcome != "cancelled" {
+		t.Errorf("outcome = %q", m.Item.Request.Outcome)
+	}
+	say(t, two, FromApp{T: "answer", ID: "r1", Choice: "allow"})
+	if m := nextOf(t, two, "refused"); m.ID != "r1" {
+		t.Errorf("got %+v", m)
+	}
+	wantCalls(t, a, "stop")
+}
+
+func TestAStopThatFailsLeavesTheRequestWaiting(t *testing.T) {
+	c := New("claude", time.Now)
+	c.Put(command("r1"))
+	a, path := serve(t, c)
+	conn := connect(t, path)
+	a.failWith(errors.New("broken pipe"))
+	say(t, conn, FromApp{T: "stop"})
+	if m := next(t, conn); m.T != "refused" || m.Reason != "broken pipe" {
+		t.Errorf("got %+v", m)
+	}
+	if len(c.Waiting()) != 1 {
+		t.Error("the request no longer waits")
+	}
+}
+
+func TestModelAndModeGoToTheAdapter(t *testing.T) {
+	c := New("claude", time.Now)
+	a, path := serve(t, c)
+	one, two := connect(t, path), connect(t, path)
+	say(t, one, FromApp{T: "model", Value: "opus"})
+	say(t, one, FromApp{T: "mode", Value: "plan"})
+	settle(t, one)
+	wantCalls(t, a, "model opus", "mode plan")
+
+	a.failWith(errors.New("no such mode"))
+	say(t, one, FromApp{T: "mode", Value: "other"})
+	if m := next(t, one); m.T != "refused" || m.Reason != "no such mode" {
+		t.Errorf("got %+v", m)
+	}
+	c.SetStatus(StatusWorking)
+	if m := next(t, two); m.T != "state" {
+		t.Errorf("the refusal also went to the other connection: %+v", m)
+	}
+}
+
+func TestOlderAndOpenOverTheSocket(t *testing.T) {
+	c := New("claude", time.Now)
+	fill(c, 1, 150)
+	_, path := serve(t, c)
+	conn := connect(t, path)
+	say(t, conn, FromApp{T: "older", Before: "51"})
+	if m := next(t, conn); m.T != "older" || ids(m.Items) != "1..50 (50)" {
+		t.Errorf("got %s %s", m.T, ids(m.Items))
+	}
+	say(t, conn, FromApp{T: "open", ID: "7"})
+	if m := next(t, conn); m.T != "full" || m.Item.ID != "7" {
+		t.Errorf("got %+v", m)
+	}
+}
+
+func TestUnknownMessagesAreIgnored(t *testing.T) {
+	c := New("claude", time.Now)
+	a, path := serve(t, c)
+	conn := connect(t, path)
+	for _, text := range []string{`{"t":"dance"}`, `not json`, `{"t":"open","id":"x","new":1}`} {
+		if err := conn.WriteMessage(websocket.TextMessage, []byte(text)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if m := next(t, conn); m.T != "refused" || m.ID != "x" {
+		t.Errorf("got %+v", m)
+	}
+	wantCalls(t, a)
+}
+
+func TestAConnectionThatStopsReadingIsClosed(t *testing.T) {
+	c := New("claude", time.Now)
+	c.patience = time.Second
+	_, path := serve(t, c)
+	stuck, reading := connect(t, path), connect(t, path)
+
+	const n = 20
+	go func() {
+		for i := range n {
+			c.Put(Item{ID: fmt.Sprint(i), Kind: "text", Text: strings.Repeat("x", 64<<10)})
+		}
+	}()
+	for i := range n {
+		if m := next(t, reading); m.Item.ID != fmt.Sprint(i) {
+			t.Fatalf("item %d is %q", i, m.Item.ID)
+		}
+	}
+	listeners := func() int {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return len(c.listeners)
+	}
+	if listeners() != 2 {
+		t.Error("the other connection had to wait for the stuck one")
+	}
+	eventually(t, "the stuck connection to be closed", func() bool { return listeners() == 1 })
+
+	stuck.SetReadDeadline(time.Now().Add(10 * time.Second))
+	for {
+		if _, _, err := stuck.ReadMessage(); err != nil {
+			if errors.Is(err, os.ErrDeadlineExceeded) {
+				t.Error("the stuck connection is still open")
+			}
+			break
+		}
+	}
+	c.SetStatus(StatusWorking)
+	if m := next(t, reading); m.T != "state" {
+		t.Errorf("got %+v", m)
+	}
+}
+
+func TestQuitIsRefusedWhileBusy(t *testing.T) {
+	for name, busy := range map[string]func(*Conversation){
+		"working":          func(c *Conversation) { c.SetStatus(StatusWorking) },
+		"waiting":          func(c *Conversation) { c.SetStatus(StatusWaiting) },
+		"message not read": func(c *Conversation) { c.Put(Item{ID: "m", Kind: "user", Text: "hello", Unread: true}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := New("claude", time.Now)
+			busy(c)
+			a, path := serve(t, c)
+			conn := connect(t, path)
+			say(t, conn, FromApp{T: "quit"})
+			if m := next(t, conn); m.T != "refused" || m.Reason != "The agent is working or waiting for an answer." {
+				t.Errorf("got %+v", m)
+			}
+			wantCalls(t, a)
+		})
+	}
+}
+
+func TestQuitAnswersOnceTheProgramHasGone(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status string
+		quit   FromApp
+	}{
+		"idle":           {StatusIdle, FromApp{T: "quit"}},
+		"done":           {StatusDone, FromApp{T: "quit"}},
+		"ended":          {StatusEnded, FromApp{T: "quit"}},
+		"told to stop":   {StatusWorking, FromApp{T: "quit", Stop: true}},
+		"told, not busy": {StatusIdle, FromApp{T: "quit", Stop: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := New("claude", time.Now)
+			c.Update(func(s *State) { s.ID, s.Folder, s.Model, s.Mode = "abc", "/work", "opus", "plan" })
+			c.SetStatus(tc.status)
+			if tc.status == StatusEnded {
+				c.Update(func(s *State) { s.EndedBecause = "it crashed" })
+			}
+			before := c.State()
+			a, path := serve(t, c)
+			a.closing = 50 * time.Millisecond
+			conn := connect(t, path)
+
+			say(t, conn, tc.quit)
+			m := nextOf(t, conn, "quit")
+			if !a.ended() {
+				t.Error("answered before Close had returned")
+			}
+			if m.ID != "abc" || m.Folder != "/work" || m.Model != "opus" || m.Mode != "plan" {
+				t.Errorf("got %+v", m)
+			}
+			if s := c.State(); s.Status != StatusEnded || s.Turns != before.Turns || s.EndedBecause != before.EndedBecause {
+				t.Errorf("state = %+v, was %+v", s, before)
+			}
+
+			say(t, conn, FromApp{T: "send", ID: "m1", Text: "hello"})
+			if m := next(t, conn); m.T != "refused" || m.ID != "m1" {
+				t.Errorf("a later send gave %+v", m)
+			}
+			wantCalls(t, a, "close")
+		})
+	}
+}
+
+func TestStartAgain(t *testing.T) {
+	setUp := func(t *testing.T, status string) (*Conversation, *fakeAdapter, *websocket.Conn) {
+		c := New("claude", time.Now)
+		c.Update(func(s *State) { s.ID, s.Folder, s.Model, s.Mode = "abc", "/work", "opus", "plan" })
+		c.SetStatus(status)
+		a, path := serve(t, c)
+		return c, a, connect(t, path)
+	}
+
+	t.Run("after it ended", func(t *testing.T) {
+		c, a, conn := setUp(t, StatusEnded)
+		say(t, conn, FromApp{T: "restart"})
+		settle(t, conn)
+		wantCalls(t, a, "close", "start abc /work opus plan")
+		if s := c.State().Status; s != StatusIdle {
+			t.Errorf("status = %s", s)
+		}
+	})
+	t.Run("while working", func(t *testing.T) {
+		_, a, conn := setUp(t, StatusWorking)
+		say(t, conn, FromApp{T: "restart"})
+		if m := next(t, conn); m.T != "refused" {
+			t.Errorf("got %+v", m)
+		}
+		wantCalls(t, a)
+	})
+	t.Run("and it fails", func(t *testing.T) {
+		c, a, conn := setUp(t, StatusIdle)
+		a.failWith(errors.New("claude was not found on this host"))
+		say(t, conn, FromApp{T: "restart"})
+		settle(t, conn)
+		if s := c.State(); s.Status != StatusEnded || s.EndedBecause != "claude was not found on this host" {
+			t.Errorf("state = %+v", s)
+		}
+	})
+}
+
+func TestTheSocketIsPrivate(t *testing.T) {
+	_, path := serve(t, New("claude", time.Now))
+	for name, want := range map[string]os.FileMode{filepath.Dir(path): 0o700, path: 0o600} {
+		info, err := os.Stat(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got != want {
+			t.Errorf("%s is %o, want %o", name, got, want)
+		}
+	}
+}
+
+func TestATooLongSocketPathIsNamed(t *testing.T) {
+	dir := filepath.Dir(filepath.Dir(socketPath(t)))
+	path := filepath.Join(dir, strings.Repeat("a", 104-len(dir)-1))
+	c := New("claude", time.Now)
+	err := Serve(t.Context(), path, c, &fakeAdapter{c: c})
+	if err == nil || !strings.Contains(err.Error(), path) {
+		t.Errorf("a path of %d bytes gave %v", len(path), err)
+	}
+}

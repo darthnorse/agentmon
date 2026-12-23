@@ -1,0 +1,254 @@
+package conversation
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+// Adapter speaks to one program. It calls the Conversation as things happen,
+// and the status follows what the program reports, not what was sent to it.
+//
+// Its methods are called one at a time, and must not wait for a turn to end.
+// The text of an error is shown to the user.
+type Adapter interface {
+	// Start starts the program: a new conversation, or a resumed one when
+	// Start.ID is set. It is called again on the same Adapter after Close,
+	// with the conversation's current id, folder, model and mode.
+	Start(Start) error
+	// Send puts the user's item under this id before it returns, unread until
+	// the program has read it. That item is how a repeated send is recognised,
+	// so after an error there must be none.
+	Send(id, text string) error
+	// Answer answers a waiting request and calls Resolve for it before it
+	// returns. The choice "refuse" means that the user sent a message instead;
+	// the program has been given that message already.
+	Answer(id string, a Answer) error
+	// Stop interrupts the turn. The caller cancels the waiting requests.
+	Stop() error
+	SetModel(value string) error
+	SetMode(value string) error
+	// Close ends the program and waits until it has gone, which may already be
+	// so. The caller sets the status.
+	Close()
+}
+
+type Start struct{ ID, Folder, Model, Mode string }
+
+type Answer struct {
+	Choice  string
+	Answers [][]string
+}
+
+// maxSocketPath is what macOS allows; Linux allows a few bytes more.
+const maxSocketPath = 103
+
+const readLimit = 1 << 20
+
+// Shown to the user as they are.
+var (
+	errBusy       = errors.New("The agent is working or waiting for an answer.")
+	errEnded      = errors.New("The agent is not running.")
+	errNotWaiting = errors.New("This no longer waits for an answer.")
+)
+
+type server struct {
+	c *Conversation
+	a Adapter
+
+	// acting is held from checking what the conversation is doing until the
+	// adapter has acted on it, across all connections.
+	acting sync.Mutex
+}
+
+// Serve accepts connections on a unix socket until ctx ends, and then removes
+// the socket. Every request is upgraded to a WebSocket.
+func Serve(ctx context.Context, path string, c *Conversation, a Adapter) error {
+	if len(path) > maxSocketPath {
+		return fmt.Errorf("socket path is longer than %d bytes: %s", maxSocketPath, path)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	socket, err := net.Listen("unix", path)
+	if err != nil {
+		return err
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		socket.Close()
+		return err
+	}
+	s := &server{c: c, a: a}
+	web := &http.Server{
+		Handler:     http.HandlerFunc(s.connect),
+		BaseContext: func(net.Listener) context.Context { return ctx },
+	}
+	defer context.AfterFunc(ctx, func() { web.Close() })()
+	if err := web.Serve(socket); ctx.Err() == nil {
+		return err
+	}
+	return nil
+}
+
+func (s *server) connect(w http.ResponseWriter, r *http.Request) {
+	upgrader := websocket.Upgrader{}
+	conn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	conn.SetReadLimit(readLimit)
+
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	l := s.c.listen()
+	defer s.c.leave(l)
+	go s.write(ctx, conn, l)
+
+	for {
+		_, data, err := conn.ReadMessage()
+		if err != nil {
+			return
+		}
+		var m FromApp
+		if json.Unmarshal(data, &m) == nil {
+			s.handle(l, m)
+		}
+	}
+}
+
+// write gives a connection everything that waits for it under one deadline, so
+// one that stops reading, or cannot keep up, is closed and its queue freed.
+func (s *server) write(ctx context.Context, conn *websocket.Conn, l *listener) {
+	defer conn.Close()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-l.wake:
+		}
+		conn.SetWriteDeadline(time.Now().Add(s.c.patience))
+		for _, data := range l.take() {
+			if err := conn.WriteMessage(websocket.TextMessage, data); err != nil {
+				return
+			}
+		}
+	}
+}
+
+func (s *server) handle(l *listener, m FromApp) {
+	switch m.T {
+	case "older":
+		s.c.older(l, m.Before)
+	case "open":
+		s.c.open(l, m.ID)
+	case "send", "answer", "stop", "restart", "model", "mode", "quit":
+		s.acting.Lock()
+		defer s.acting.Unlock()
+		if err := s.act(l, m); err != nil {
+			s.refuse(l, m.ID, err)
+		}
+	}
+}
+
+func (s *server) act(l *listener, m FromApp) error {
+	switch m.T {
+	case "send":
+		return s.send(l, m.ID, m.Text)
+	case "answer":
+		return s.answer(m.ID, Answer{Choice: m.Choice, Answers: m.Answers})
+	case "restart":
+		return s.restart()
+	case "quit":
+		return s.quit(l, m.Stop)
+	}
+	if s.c.State().Status == StatusEnded {
+		return errEnded
+	}
+	switch m.T {
+	case "stop":
+		return s.stop()
+	case "model":
+		return s.a.SetModel(m.Value)
+	default:
+		return s.a.SetMode(m.Value)
+	}
+}
+
+func (s *server) refuse(l *listener, id string, err error) {
+	s.c.reply(l, RefusedMessage{T: "refused", ID: id, Reason: err.Error()})
+}
+
+func (s *server) send(l *listener, id, text string) error {
+	if s.c.has(id) {
+		return nil
+	}
+	if s.c.State().Status == StatusEnded {
+		return errEnded
+	}
+	waiting := s.c.Waiting()
+	if err := s.a.Send(id, text); err != nil {
+		return err
+	}
+	for _, request := range waiting {
+		if err := s.answer(request.ID, Answer{Choice: "refuse"}); err != nil {
+			s.refuse(l, request.ID, err)
+		}
+	}
+	return nil
+}
+
+func (s *server) answer(id string, a Answer) error {
+	if !s.c.isWaiting(id) {
+		return errNotWaiting
+	}
+	return s.a.Answer(id, a)
+}
+
+func (s *server) stop() error {
+	waiting := s.c.Waiting()
+	if err := s.a.Stop(); err != nil {
+		return err
+	}
+	for _, request := range waiting {
+		s.c.Resolve(request.ID, "cancelled")
+	}
+	return nil
+}
+
+func (s *server) restart() error {
+	if s.c.busy() {
+		return errBusy
+	}
+	s.a.Close()
+	now := s.c.State()
+	if err := s.a.Start(Start{ID: now.ID, Folder: now.Folder, Model: now.Model, Mode: now.Mode}); err != nil {
+		s.c.Update(func(state *State) { state.EndedBecause = err.Error() })
+		s.c.SetStatus(StatusEnded)
+	}
+	return nil
+}
+
+func (s *server) quit(l *listener, stop bool) error {
+	if !stop && s.c.busy() {
+		return errBusy
+	}
+	s.a.Close()
+	if s.c.State().Status == StatusWorking {
+		// Ending while working would count a turn, which alerts the user.
+		s.c.SetStatus(StatusIdle)
+	}
+	s.c.SetStatus(StatusEnded)
+	now := s.c.State()
+	s.c.reply(l, QuitMessage{T: "quit", ID: now.ID, Folder: now.Folder, Model: now.Model, Mode: now.Mode})
+	return nil
+}

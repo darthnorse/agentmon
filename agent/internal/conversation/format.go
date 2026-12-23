@@ -1,0 +1,157 @@
+// Package conversation keeps one conversation with a coding agent and serves
+// it to any number of connections. The programs themselves are spoken to by
+// adapters in other packages, which import this one.
+package conversation
+
+const version = 1
+
+const (
+	StatusWorking = "working"
+	StatusWaiting = "waiting"
+	StatusDone    = "done"
+	StatusIdle    = "idle"
+	StatusEnded   = "ended"
+)
+
+type Item struct {
+	ID      string   `json:"id"`
+	Kind    string   `json:"kind"` // user, text, step, request, notice
+	Text    string   `json:"text,omitempty"`
+	Unread  bool     `json:"unread,omitempty"` // user: not read by the agent yet
+	Offer   string   `json:"offer,omitempty"`  // notice: "terminal" or "restart"
+	Step    *Step    `json:"step,omitempty"`
+	Request *Request `json:"request,omitempty"`
+}
+
+type Step struct {
+	Verb    string   `json:"verb"`  // read, edit, run, search, web, helper, other
+	Title   string   `json:"title"` // the command, file name or pattern
+	State   string   `json:"state"` // running, done, failed
+	Output  string   `json:"output,omitempty"`
+	Changes []Change `json:"changes,omitempty"`
+	Cut     bool     `json:"cut,omitempty"` // ask with "open" for all of it
+}
+
+type Change struct {
+	Path string `json:"path"`
+	Diff string `json:"diff"` // unified hunks
+}
+
+type Request struct {
+	Ask       string     `json:"ask"` // command, edit, tool, question, plan
+	Title     string     `json:"title"`
+	Command   string     `json:"command,omitempty"`
+	Changes   []Change   `json:"changes,omitempty"`
+	Text      string     `json:"text,omitempty"`    // the reason, or the plan
+	Warning   string     `json:"warning,omitempty"` // the program's own warning that this is dangerous
+	Choices   []Choice   `json:"choices,omitempty"`
+	Questions []Question `json:"questions,omitempty"`
+	Outcome   string     `json:"outcome,omitempty"` // empty while waiting; else a choice id, "answered", "refused" or "cancelled"
+}
+
+type Choice struct {
+	ID     string `json:"id"`
+	Label  string `json:"label"`
+	Detail string `json:"detail"`
+}
+
+type Question struct {
+	Title   string   `json:"title"`
+	Text    string   `json:"text"`
+	Options []Option `json:"options"`
+	Several bool     `json:"several"`
+}
+
+type Option struct {
+	Label  string `json:"label"`
+	Detail string `json:"detail"`
+}
+
+type Model struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Detail string `json:"detail"`
+}
+
+type Mode struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Unsafe bool   `json:"unsafe"`
+}
+
+type Command struct {
+	Name   string `json:"name"`
+	Detail string `json:"detail"`
+	Hint   string `json:"hint"`
+}
+
+// State is everything about a conversation except its items.
+type State struct {
+	Version      int       `json:"version"`
+	Agent        string    `json:"agent"`
+	ID           string    `json:"id"`
+	Folder       string    `json:"folder"`
+	Status       string    `json:"status"`
+	Since        int64     `json:"since"` // unix seconds
+	Turns        uint64    `json:"turns"`
+	Changes      uint64    `json:"changes"`
+	EndedBecause string    `json:"endedBecause"`
+	Model        string    `json:"model"`
+	Mode         string    `json:"mode"`
+	Models       []Model   `json:"models"`
+	Modes        []Mode    `json:"modes"`
+	Commands     []Command `json:"commands"`
+}
+
+// StateMessage has Items and Earlier only when it is the first message on a
+// connection. Absent means unchanged.
+type StateMessage struct {
+	T string `json:"t"`
+	State
+	Items   []Item `json:"items,omitzero"`
+	Earlier *bool  `json:"earlier,omitempty"`
+}
+
+type ItemMessage struct {
+	T    string `json:"t"` // item or full
+	Item Item   `json:"item"`
+}
+
+type TextMessage struct {
+	T    string `json:"t"`
+	ID   string `json:"id"`
+	Text string `json:"text"`
+}
+
+type OlderMessage struct {
+	T       string `json:"t"`
+	Items   []Item `json:"items"`
+	Earlier bool   `json:"earlier"`
+}
+
+// RefusedMessage has an empty ID when what was refused had none.
+type RefusedMessage struct {
+	T      string `json:"t"`
+	ID     string `json:"id"`
+	Reason string `json:"reason"`
+}
+
+type QuitMessage struct {
+	T      string `json:"t"`
+	ID     string `json:"id"`
+	Folder string `json:"folder"`
+	Model  string `json:"model"`
+	Mode   string `json:"mode"`
+}
+
+// FromApp is any message from the app; T says which fields count.
+type FromApp struct {
+	T       string     `json:"t"` // send, answer, stop, restart, model, mode, older, open, quit
+	ID      string     `json:"id,omitempty"`
+	Text    string     `json:"text,omitempty"`
+	Choice  string     `json:"choice,omitempty"`
+	Answers [][]string `json:"answers,omitempty"`
+	Value   string     `json:"value,omitempty"`
+	Before  string     `json:"before,omitempty"`
+	Stop    bool       `json:"stop,omitempty"`
+}
