@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"time"
 
 	"agentmon/agent/internal/api"
@@ -17,6 +18,7 @@ import (
 	"agentmon/agent/internal/report"
 	"agentmon/agent/internal/state"
 	"agentmon/agent/internal/tmux"
+	"agentmon/agent/internal/uploads"
 	"agentmon/agent/internal/usage"
 	"agentmon/agent/internal/worktree"
 )
@@ -127,6 +129,13 @@ func main() {
 		},
 	}
 	mux.Handle("GET /panes/{paneId}/io", api.RequireBearer(cfg.HubToken, paneIO.Handler()))
+
+	if home, err := os.UserHomeDir(); err != nil {
+		log.Printf("uploads disabled: %v", err)
+	} else {
+		store := uploads.Store{Dir: filepath.Join(home, ".agentmon", "uploads"), Now: time.Now}
+		mux.Handle("POST /uploads", api.RequireBearer(cfg.HubToken, api.UploadHandler(store.Save)))
+	}
 
 	if cfg.HookToken != "" {
 		if cfg.HookTokenFile != "" {
