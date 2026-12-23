@@ -66,8 +66,10 @@ import Observation
             let list = try await client.servers()
             guard requestedAt >= serversListedAt else { return }
             serversListedAt = requestedAt
-            servers = list
-            isOffline = false
+            // Assigning redraws every list, even when nothing has changed, and a
+            // menu open over one loses the tap it is being given.
+            if servers != list { servers = list }
+            if isOffline { isOffline = false }
         } catch {
             fail(error)
             if !(error is CancellationError), error as? HubError != .unauthorized { isOffline = true }
@@ -92,7 +94,7 @@ import Observation
             // since it was asked for.
             guard requestedAt >= listedAt[serverID] ?? .distantPast else { return }
             listedAt[serverID] = requestedAt
-            sessions[serverID] = list
+            if sessions[serverID] != list { sessions[serverID] = list }
             for session in tracked.values where session.ref.serverID == serverID { report(to: session) }
             onListed?()
         } catch {

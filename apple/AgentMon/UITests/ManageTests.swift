@@ -26,13 +26,13 @@ import XCTest
         XCTAssertTrue(app.textViews["Message \(name)"].exists)
 
         if app.buttons["All sessions"].exists { app.buttons["All sessions"].tap() }
-        choose("Rename", for: name)
+        choose("Rename", for: name, expecting: app.textFields["name"])
         app.textFields["name"].tap()
         app.textFields["name"].typeText("x")
         app.buttons["Rename"].firstMatch.tap()
         XCTAssertTrue(row(name + "x").waitForExistence(timeout: 5))
 
-        choose("Kill", for: name + "x")
+        choose("Kill", for: name + "x", expecting: app.alerts.buttons["Kill"])
         app.alerts.buttons["Kill"].tap()
         XCTAssertTrue(waitUntil { !row(name + "x").exists })
     }
@@ -48,19 +48,22 @@ import XCTest
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS 'Working'", Hub.session)).firstMatch.waitForExistence(timeout: 10))
         Hub.report("done", for: Hub.session)
         XCTAssertTrue(app.buttons["alert"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["alert"].label.hasPrefix("\(Hub.session) finished"))
+        // It may tell of a session that another device's test finished just now.
         app.buttons["alert"].tap()
-        XCTAssertTrue(app.textViews["Message \(Hub.session)"].waitForExistence(timeout: 5))
-        XCTAssertTrue(waitUntil { !app.buttons["alert"].exists })
+        XCTAssertTrue(app.message.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.message.label.hasPrefix("Message device"), app.message.label)
     }
 
     private func row(_ name: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name + ",")).firstMatch
     }
 
-    private func choose(_ action: String, for name: String) {
+    private func choose(_ action: String, for name: String, expecting result: XCUIElement) {
         XCTAssertTrue(row(name).waitForExistence(timeout: 5))
         row(name).press(forDuration: 1)
-        app.buttons[action].firstMatch.tap()
+        let item = app.buttons[action].firstMatch
+        item.tap()
+        // Another device's test changing the list just then rebuilds the menu.
+        if !result.waitForExistence(timeout: 2) { item.tap() }
     }
 }
