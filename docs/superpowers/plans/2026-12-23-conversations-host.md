@@ -55,7 +55,7 @@ Tried while writing this plan, with Claude Code 2.1.357 and Codex 0.178.0 on the
 - `--session-id <uuid>` fixes the conversation id before the first message.
 - `set_permission_mode` to `bypassPermissions` works only when started with `--allow-dangerously-skip-permissions`, which leaves the starting mode alone. As root, Claude exits with code 1 when given that flag, unless `IS_SANDBOX=1` is in its environment. With it, starting in the usual mode and switching both ways work (tried on the Linux host). This is how the owner runs Claude there by hand.
 - The owner usually runs `claude --dangerously-skip-permissions` and `codex --yolo`. Those are the modes `bypassPermissions` and `never/danger-full-access`. Questions and plans still wait for an answer in them.
-- **Warnings about dangerous commands, while skipping all checks (tried on the Mac).** Claude still asks before `rm -rf *` and `rm -rf ..`, as an ordinary `can_use_tool` with `decision_reason_type: "safetyCheck"`, the warning in `decision_reason` ("Dangerous rm operation on working directory or its ancestor: …"), no suggestions and `suppress_always_allow_rule: true`. It also still asks for `ask` rules in the settings. Codex never asks in that mode: it refused `rm -rf *` itself, sent no item or event for it, and only its reply said so. Its format also has `warning` and `guardianWarning` messages, which were not seen.
+- **Warnings about dangerous commands, while skipping all checks (tried on the Mac).** Claude still asks before `rm -rf *` and `rm -rf ..`, as an ordinary `can_use_tool` with `decision_reason_type: "safetyCheck"`, the warning in `decision_reason` ("Dangerous rm operation on working directory or its ancestor: …"), no suggestions and `suppress_always_allow_rule: true`. It also still asks for `ask` rules in the settings. Codex never asks in that mode: it refused `rm -rf *` itself, sent no item or event for it, and only its reply said so. Its format also has `warning` and `guardianWarning` messages, which were not seen. In a combined command such as `echo start; rm -rf * | cat` the type is `subcommandResults` instead, with the same kind of text; both have `classifier_approvable: false`, which ordinary requests lack (tried). So a request is dangerous when the type is `safetyCheck` or `classifier_approvable` is present, and then it never gets a wider button.
 - `manual` and `default` are the same mode; it is reported as `default`, and both are accepted as `--permission-mode`.
 - Plan approval is `can_use_tool` for `ExitPlanMode`, with the text in `input.plan`. Refusing it with a message keeps Claude planning.
 - After `set_model` a user message starting `<local-command-stdout>` is echoed; hide it. Many other `system` subtypes and `rate_limit_event` appear and are skipped.
@@ -134,6 +134,7 @@ type Request struct {
 	Choices   []Choice   `json:"choices,omitempty"`
 	Questions []Question `json:"questions,omitempty"`
 	Outcome   string     `json:"outcome,omitempty"` // empty while waiting; else a choice id, "answered", "refused" or "cancelled"
+	Answers   [][]string `json:"answers,omitempty"` // with "answered": what was picked or typed, one list per question
 }
 type Choice struct{ ID, Label, Detail string }         // json: id, label, detail
 type Question struct {
