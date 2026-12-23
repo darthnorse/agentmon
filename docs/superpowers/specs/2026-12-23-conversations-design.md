@@ -160,7 +160,7 @@ The window's menu has **Open in terminal**, or **Open as conversation** when it 
 
 The new-session form gets a kind: **Claude**, **Codex** or **Terminal**. It offers only programs found on that host. Claude is the default, then whatever was used last. **[Call]** Conversations take a server, a name and a folder; Terminal also keeps the optional command.
 
-Permission mode and model start as the host's own Claude or Codex settings say. They are changed from the message box, for that conversation only. The modes offered are the program's own, including skipping all permission checks, since sessions can run that way today. That one is named plainly and always asks before it is turned on. **[Call]**
+The form has a **Permissions** choice for Claude and Codex: **Skips all checks**, which is the default, or **As set on the host**. Each device remembers the last choice for each program. **[Owner, 2026-12-23]** The model starts as the host's own settings say. Both are changed from the message box, for that conversation only. The modes offered are the program's own, including skipping all permission checks, since sessions can run that way today. That one is named plainly, and turning it on from the message box asks first. **[Call]** Whatever the program still asks about in that mode, such as a dangerous command, is shown with the program's own warning and answered by the owner. AgentMon never answers by itself. **[Owner, 2026-12-23]**
 
 Claude asks in a terminal whether a new folder is trusted, but not when another program runs it. The form therefore says that starting an agent in a folder lets the folder's own settings run.
 
