@@ -10,6 +10,7 @@
         let shownSize: GridSize?
         let fontSize: CGFloat
         let theme: TerminalTheme
+        let router: InputRouter
 
         func makeNSView(context: Context) -> TerminalContainer { TerminalContainer() }
 
@@ -17,6 +18,7 @@
             let host = TerminalHost.host(for: session)
             host.fontSize = fontSize
             host.apply(theme)
+            host.router = router
             container.show(host, session)
         }
     }

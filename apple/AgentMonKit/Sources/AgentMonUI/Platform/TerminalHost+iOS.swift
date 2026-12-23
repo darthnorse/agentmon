@@ -11,6 +11,7 @@
         let shownSize: GridSize?
         let fontSize: CGFloat
         let theme: TerminalTheme
+        let router: InputRouter
 
         func makeUIView(context: Context) -> TerminalContainer { TerminalContainer() }
 
@@ -18,6 +19,7 @@
             let host = TerminalHost.host(for: session)
             host.fontSize = fontSize
             host.apply(theme)
+            host.router = router
             container.show(host, session)
         }
     }
@@ -25,7 +27,7 @@
     /// Shows a terminal at its own size when that fits. When another device has
     /// made it larger it is scaled down to the container's width, and can be
     /// pinched up to its own size and panned.
-    final class TerminalContainer: UIView, UIScrollViewDelegate {
+    final class TerminalContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         private let scroller = UIScrollView()
         private let scaled = UIView()
         private var host: TerminalHost?
@@ -43,7 +45,20 @@
             scroller.maximumZoomScale = 1
             scroller.addSubview(scaled)
             addSubview(scroller)
+
+            // SwiftTerm gives the tap to a program that tracks the mouse and then
+            // never shows the keyboard, so take the focus here as well.
+            let tap = UITapGestureRecognizer(target: self, action: #selector(focusTerminal))
+            tap.cancelsTouchesInView = false
+            tap.delegate = self
+            addGestureRecognizer(tap)
         }
+
+        @objc private func focusTerminal() { host?.focus() }
+
+        func gestureRecognizer(
+            _ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+        ) -> Bool { true }
 
         @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 

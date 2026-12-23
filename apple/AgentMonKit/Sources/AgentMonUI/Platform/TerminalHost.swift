@@ -22,10 +22,9 @@ import SwiftUI
     private weak var session: TerminalSession?
     private var grid = GridSize(cols: 80, rows: 24)
 
-    /// Set by the paste path; the view's own paste would skip its checks.
-    var onPaste: (() -> Void)? {
-        get { view.onPaste }
-        set { view.onPaste = newValue }
+    /// Where the view sends pastes and shortcuts instead of handling them itself.
+    var router: InputRouter? {
+        didSet { if router !== oldValue { view.attach(router) } }
     }
 
     static func host(for session: TerminalSession) -> TerminalHost {
@@ -56,6 +55,18 @@ import SwiftUI
             // The new font reflowed the text before the frame caught up with it.
             session?.repaint()
         }
+    }
+
+    func focus() {
+        #if os(macOS)
+            view.window?.makeFirstResponder(view)
+        #else
+            _ = view.becomeFirstResponder()
+        #endif
+    }
+
+    func copySelection() {
+        if view.getSelection()?.isEmpty == false { view.copy(self) }
     }
 
     var cellSize: CGSize {
@@ -95,7 +106,7 @@ import SwiftUI
 }
 
 final class SessionTerminalView: TerminalView {
-    fileprivate(set) var onPaste: (() -> Void)?
+    private weak var router: InputRouter?
 
     /// Mouse reports and answers to the program's questions both come through
     /// here; typed input does not. tmux already answers the questions, and with
@@ -107,12 +118,41 @@ final class SessionTerminalView: TerminalView {
     }
 
     #if os(macOS)
-        override func paste(_ sender: Any) { onPaste?() }
+        fileprivate func attach(_ router: InputRouter?) { self.router = router }
         fileprivate func applyFrame() {}
+
+        override func paste(_ sender: Any) { router?.pasteClipboard() }
     #else
-        override func paste(_ sender: Any?) { onPaste?() }
+        fileprivate func attach(_ router: InputRouter?) {
+            self.router = router
+            inputAccessoryView = router.map(KeyboardBar.init)
+            keyboardAppearance = .dark
+        }
+
         // Output must not be parsed at the old grid while a layout pass is due.
         fileprivate func applyFrame() { layoutIfNeeded() }
+
+        override func paste(_ sender: Any?) { router?.pasteClipboard() }
+
+        @objc var inlinePredictionType: UITextInlinePredictionType { .no }
+
+        override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            if let command = presses.first?.key?.appCommand {
+                router?.perform(command)
+            } else {
+                super.pressesBegan(presses, with: event)
+            }
+        }
+
+        /// Listed for the overlay that appears while ⌘ is held.
+        override var keyCommands: [UIKeyCommand]? {
+            [
+                UIKeyCommand(title: "Escape", action: #selector(sendEscape), input: ".", modifierFlags: .command),
+                UIKeyCommand(title: "Paste", action: #selector(paste(_:)), input: "v", modifierFlags: .command),
+            ] + (super.keyCommands ?? [])
+        }
+
+        @objc private func sendEscape() { router?.perform(.esc) }
     #endif
 }
 

@@ -21,9 +21,11 @@ struct TerminalPane: View {
     var fontSize = TerminalHost.defaultFontSize
     var theme = TerminalTheme.dark
     var onClose: (() -> Void)?
+    @Environment(InputRouter.self) private var router
 
     var body: some View {
-        TerminalContainerView(session: session, shownSize: session.shownSize, fontSize: fontSize, theme: theme)
+        TerminalContainerView(
+            session: session, shownSize: session.shownSize, fontSize: fontSize, theme: theme, router: router)
             .background(theme.background.color)
             .overlay { condition }
             .overlay(alignment: .topTrailing) {

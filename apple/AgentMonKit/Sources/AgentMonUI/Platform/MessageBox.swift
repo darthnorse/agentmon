@@ -1,0 +1,171 @@
+import AgentMonCore
+import SwiftUI
+
+#if os(macOS)
+    /// The Mac types straight into the terminal.
+    struct MessageBox: View {
+        let session: TerminalSession
+        let name: String
+        @Binding var draft: Draft
+
+        var body: some View { EmptyView() }
+    }
+#else
+    import UIKit
+
+    struct MessageBox: View {
+        let session: TerminalSession
+        let name: String
+        @Binding var draft: Draft
+        @Environment(InputRouter.self) private var router
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .bottom, spacing: 2) {
+                    MessageField(text: $draft.text, placeholder: "Message \(name)", router: router, onSend: send)
+                        .padding(.leading, 12)
+                    button("keyboard", "Type straight into the terminal") {
+                        TerminalHost.host(for: session).focus()
+                    }
+                    sendButton
+                }
+                if isBlockedByConnection {
+                    Text("Not connected")
+                        .font(.footnote)
+                        .foregroundStyle(Palette.secondaryText)
+                        .padding(.leading, 16)
+                        .padding(.bottom, 8)
+                }
+            }
+            .padding(4)
+            .background(Palette.raised, in: .rect(cornerRadius: 26))
+            .overlay { RoundedRectangle(cornerRadius: 26).strokeBorder(Palette.ring) }
+            .frame(maxWidth: 860)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+        }
+
+        private var canSend: Bool { !draft.text.isEmpty && session.phase == .live }
+        private var isBlockedByConnection: Bool { !draft.text.isEmpty && session.phase != .live }
+
+        private func send() {
+            guard canSend else { return }
+            session.sendText(draft.text, submit: true)
+            draft = Draft()
+        }
+
+        private var sendButton: some View {
+            Button(action: send) {
+                Image(systemName: "arrow.up")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Palette.background)
+                    .frame(width: 38, height: 38)
+                    .background(Palette.text.opacity(canSend ? 1 : 0.35), in: .circle)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .disabled(!canSend)
+            .accessibilityLabel("Send")
+        }
+
+        private func button(_ symbol: String, _ name: String, _ action: @escaping () -> Void) -> some View {
+            Button(action: action) {
+                Image(systemName: symbol)
+                    .font(.system(size: 18))
+                    .foregroundStyle(Palette.text)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(name)
+        }
+    }
+
+    /// A text view rather than a SwiftUI field, which can't carry the key row.
+    private struct MessageField: UIViewRepresentable {
+        @Binding var text: String
+        let placeholder: String
+        let router: InputRouter
+        let onSend: () -> Void
+
+        func makeCoordinator() -> Coordinator { Coordinator() }
+
+        func makeUIView(context: Context) -> MessageTextView {
+            let view = MessageTextView()
+            view.delegate = context.coordinator
+            view.font = .preferredFont(forTextStyle: .body)
+            view.adjustsFontForContentSizeCategory = true
+            view.textColor = RGB(0xf5f5f7).platform
+            view.backgroundColor = .clear
+            view.keyboardAppearance = .dark
+            view.textContainerInset = UIEdgeInsets(top: 11, left: 0, bottom: 11, right: 0)
+            view.accessibilityIdentifier = "message"
+            view.inputAccessoryView = KeyboardBar(router: router)
+            view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            return view
+        }
+
+        func updateUIView(_ view: MessageTextView, context: Context) {
+            context.coordinator.onChange = { text = $0 }
+            view.router = router
+            view.onSend = onSend
+            view.placeholder.text = placeholder
+            view.accessibilityLabel = placeholder
+            if view.text != text { view.text = text }
+            view.placeholder.isHidden = !text.isEmpty
+        }
+
+        func sizeThatFits(_ proposal: ProposedViewSize, uiView: MessageTextView, context: Context) -> CGSize? {
+            guard let width = proposal.width, width.isFinite else { return nil }
+            let line = uiView.font?.lineHeight ?? 20
+            let limit = (line * 6 + 22).rounded(.up)
+            let height = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+            uiView.isScrollEnabled = height > limit
+            return CGSize(width: width, height: min(max(height, 44), limit))
+        }
+
+        final class Coordinator: NSObject, UITextViewDelegate {
+            var onChange: ((String) -> Void)?
+
+            func textViewDidChange(_ view: UITextView) { onChange?(view.text) }
+        }
+    }
+
+    private final class MessageTextView: UITextView {
+        weak var router: InputRouter?
+        var onSend: (() -> Void)?
+        let placeholder = UILabel()
+
+        init() {
+            super.init(frame: .zero, textContainer: nil)
+            placeholder.font = .preferredFont(forTextStyle: .body)
+            placeholder.adjustsFontForContentSizeCategory = true
+            placeholder.textColor = RGB(0xa9a9b2).platform
+            placeholder.isAccessibilityElement = false
+            addSubview(placeholder)
+        }
+
+        @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            let x = textContainer.lineFragmentPadding
+            let height = placeholder.intrinsicContentSize.height
+            placeholder.frame = CGRect(x: x, y: textContainerInset.top, width: bounds.width - 2 * x, height: height)
+        }
+
+        override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            guard let key = presses.first?.key, markedTextRange == nil else {
+                return super.pressesBegan(presses, with: event)
+            }
+            switch key.appCommand {
+            case .esc: router?.perform(.esc)
+            case .selectTile(let number): router?.perform(.selectTile(number))
+            case nil where key.charactersIgnoringModifiers == "\r" && key.modifierFlags.isDisjoint(with: [.control, .alternate, .command]):
+                onSend?()
+            default: super.pressesBegan(presses, with: event)
+            }
+        }
+    }
+#endif
