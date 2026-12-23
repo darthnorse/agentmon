@@ -1,0 +1,213 @@
+@testable import AgentMonCore
+import Foundation
+import Testing
+
+private func ref(_ number: Int, server: String = "s1") -> PaneRef {
+    PaneRef(serverID: server, target: "default", paneID: "%\(number)")
+}
+
+private func listing(_ panes: [(Int, String)], server: String = "s1") -> StubURLProtocol.Reply {
+    .json("[" + panes.map { number, name in
+        #"{"name":"\#(name)","server":"\#(server)","target":"default","cwd":"/","command":"claude","windows":["#
+            + #"{"id":"@\#(number)","index":"0","name":"w","panes":[{"id":"%\#(number)","command":"claude","cwd":"/","width":80,"height":24}]}]}"#
+    }.joined(separator: ",") + "]")
+}
+
+@MainActor @Suite struct WorkspaceTests {
+    @MainActor final class Fixture {
+        let hub = StubHub()
+        let settings: Settings
+        let states: SessionStates
+        let clock = Clock()
+        let fleet: Fleet
+        var connections: [PaneRef: RecordingConnection] = [:]
+        var seen: [String] = []
+        private(set) var workspace: Workspace!
+
+        final class Clock { var now = Date(timeIntervalSince1970: 0) }
+
+        init(_ presentation: Presentation = .wide, defaults: UserDefaults = UserDefaults(suiteName: UUID().uuidString)!) throws {
+            settings = Settings(defaults)
+            let clock = clock
+            states = SessionStates { clock.now }
+            hub.set("servers", .json(#"""
+                [{"id":"s1","name":"one","labels":[],"enabled":true},{"id":"s2","name":"two","labels":[],"enabled":true}]
+                """#))
+            hub.set("servers/s1/sessions", listing((1...6).map { ($0, "session\($0)") }))
+            fleet = Fleet(client: try hub.client())
+            workspace = Workspace(fleet: fleet, states: states, settings: settings) { [weak self] ref in
+                let connection = RecordingConnection()
+                self?.connections[ref] = connection
+                return TerminalSession(ref: ref, connection: connection, snapshot: { Data() }, refresh: {}, onState: { _ in })
+            } onSeen: { [weak self] in self?.seen.append($0.session) }
+            workspace.presentation = presentation
+        }
+
+        func open(_ numbers: Int...) { for number in numbers { workspace.openSession(ref(number)) } }
+        var roles: [TerminalSession.Role] { workspace.open.map { workspace.session(for: $0).role } }
+
+        func status(_ number: Int, _ state: SessionState, at time: TimeInterval = 0) {
+            clock.now = Date(timeIntervalSince1970: time)
+            states.apply(.change(StateEventFrame(server: "s1", target: "default", session: "session\(number)", state: state)))
+        }
+    }
+
+    @Test func openingTwiceOnlyActivates() throws {
+        let it = try Fixture()
+        it.open(1, 2, 1)
+        #expect(it.workspace.open == [ref(1), ref(2)])
+        #expect(it.workspace.active == ref(1))
+    }
+
+    @Test func closingActivatesTheRightNeighbourElseTheLeft() throws {
+        let it = try Fixture()
+        it.open(1, 2, 3)
+        it.workspace.activate(ref(2))
+        it.workspace.close(ref(2))
+        #expect(it.workspace.active == ref(3))
+        it.workspace.close(ref(3))
+        #expect(it.workspace.active == ref(1))
+        #expect(it.connections[ref(3)]?.log.last == "close")
+        it.workspace.close(ref(1))
+        #expect(it.workspace.active == nil)
+        #expect(it.workspace.open == [])
+    }
+
+    @Test func closingAnotherKeepsTheActiveOne() throws {
+        let it = try Fixture()
+        it.open(1, 2)
+        it.workspace.close(ref(1))
+        #expect(it.workspace.active == ref(2))
+    }
+
+    @Test func theListSurvivesARelaunchAndDraftsDoNot() throws {
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let first = try Fixture(defaults: defaults)
+        first.open(1, 2, 3)
+        first.workspace.move(ref(3), to: 0)
+        first.workspace.drafts[ref(1)] = Draft(text: "half")
+        let second = try Fixture(defaults: defaults)
+        #expect(second.workspace.open == [ref(3), ref(1), ref(2)])
+        #expect(second.workspace.active == ref(3))
+        #expect(second.workspace.drafts.isEmpty)
+    }
+
+    @Test func aRestoredPaneWaitsForItsServer() async throws {
+        let it = try Fixture()
+        it.workspace.openSession(ref(1, server: "s2"))
+        it.open(1, 9)
+        await it.fleet.refresh()
+        #expect(it.workspace.session(for: ref(1, server: "s2")).phase == .connecting)
+        #expect(it.workspace.session(for: ref(1)).phase == .connecting)
+        #expect(it.workspace.session(for: ref(9)).phase == .ended)
+        #expect(it.workspace.open.count == 3)
+    }
+
+    @Test func aRenameKeepsTheEntry() async throws {
+        let it = try Fixture()
+        it.open(1)
+        await it.fleet.refresh()
+        #expect(it.fleet.row(for: ref(1))?.session.name == "session1")
+        #expect(it.seen == ["session1"])
+        it.hub.set("servers/s1/sessions", listing([(1, "renamed")]))
+        await it.fleet.refresh()
+        #expect(it.workspace.open == [ref(1)])
+        #expect(it.fleet.row(for: ref(1))?.session.name == "renamed")
+        it.states.apply(.change(StateEventFrame(server: "s1", target: "default", session: "renamed", state: .done)))
+        #expect(it.states.state(of: SessionKey(serverID: "s1", target: "default", session: "renamed"), fallback: nil) == .idle)
+    }
+
+    @Test func leavingTheGridAndComingBackRestoresIt() throws {
+        let it = try Fixture()
+        it.open(1, 2, 3)
+        it.workspace.activate(ref(1))
+        it.workspace.gridPosition = ref(2)
+        it.workspace.show(ref(3), as: .maximized)
+        #expect(it.workspace.arrangement == .maximized)
+        #expect(it.workspace.active == ref(3))
+        #expect(it.roles == [.visible, .visible, .active])
+        it.workspace.showGrid()
+        #expect(it.workspace.open == [ref(1), ref(2), ref(3)])
+        #expect(it.workspace.active == ref(1))
+        #expect(it.workspace.gridPosition == ref(2))
+        #expect(it.roles == [.active, .visible, .visible])
+    }
+
+    @Test func focusSwapsWithTheRail() throws {
+        let it = try Fixture()
+        it.open(1, 2, 3)
+        it.workspace.show(ref(1), as: .focus)
+        #expect(it.roles == [.active, .watching, .watching])
+        it.workspace.activate(ref(2))
+        #expect(it.workspace.arrangement == .focus)
+        #expect(it.roles == [.watching, .active, .watching])
+        #expect(it.workspace.open == [ref(1), ref(2), ref(3)])
+    }
+
+    @Test func narrowKeepsTheFourMostRecentConnected() throws {
+        let it = try Fixture(.narrowSession)
+        it.open(1, 2, 3, 4, 5, 6)
+        #expect(it.roles == [.closed, .closed, .warm, .warm, .warm, .active])
+        it.workspace.activate(ref(1))
+        #expect(it.roles == [.active, .closed, .closed, .warm, .warm, .warm])
+    }
+
+    @Test func homeHoldsNoSize() throws {
+        let it = try Fixture(.narrowSession)
+        it.open(1, 2, 3, 4, 5)
+        it.workspace.presentation = .narrowHome
+        #expect(it.roles == [.closed, .closed, .warm, .warm, .warm])
+        #expect(it.workspace.active == ref(5))
+    }
+
+    @Test func foldingKeepsTheSameSessions() throws {
+        let it = try Fixture()
+        it.open(1, 2)
+        it.workspace.drafts[ref(2)] = Draft(text: "half")
+        let sessions = it.workspace.open.map { it.workspace.session(for: $0) }
+        for presentation in [Presentation.narrowSession, .wide, .narrowSession, .wide] {
+            it.workspace.presentation = presentation
+        }
+        #expect(zip(sessions, it.workspace.open).allSatisfy { $0 === it.workspace.session(for: $1) })
+        #expect(it.workspace.active == ref(2))
+        #expect(it.workspace.drafts[ref(2)]?.text == "half")
+        #expect(it.connections[ref(1)]?.log == ["open"])
+        #expect(it.connections[ref(2)]?.log == ["open"])
+    }
+
+    @Test func theLongestBlockedIsTheEarliest() async throws {
+        let it = try Fixture()
+        await it.fleet.refresh()
+        #expect(it.workspace.longestBlocked == nil)
+        it.status(2, .blocked, at: 20)
+        it.status(4, .blocked, at: 10)
+        it.status(5, .working, at: 5)
+        #expect(it.workspace.longestBlocked?.session.name == "session4")
+    }
+
+    @Test func onlyASessionBeingLookedAtCountsAsSeen() async throws {
+        let it = try Fixture(.narrowHome)
+        it.open(1)
+        await it.fleet.refresh()
+        #expect(it.seen == [])
+        it.workspace.presentation = .narrowSession
+        #expect(it.seen == ["session1"])
+        it.workspace.isInFront = false
+        it.status(1, .done)
+        #expect(it.states.state(of: SessionKey(serverID: "s1", target: "default", session: "session1"), fallback: nil) == .done)
+        it.workspace.isInFront = true
+        #expect(it.seen == ["session1", "session1"])
+    }
+
+    @Test func theBackgroundClosesEveryTerminal() throws {
+        let it = try Fixture()
+        it.open(1, 2)
+        it.workspace.suspend()
+        #expect(it.connections.values.allSatisfy { $0.log == ["open", "close"] })
+        it.workspace.resume()
+        #expect(it.connections.values.allSatisfy { $0.log == ["open", "close", "open"] })
+        it.workspace.closeAll()
+        #expect(it.connections.values.allSatisfy { $0.log.last == "close" })
+        #expect(it.settings.openPanes == [ref(1), ref(2)])
+    }
+}

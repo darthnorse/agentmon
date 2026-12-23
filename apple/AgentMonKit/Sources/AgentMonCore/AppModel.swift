@@ -9,37 +9,34 @@ import Observation
     }
 
     public private(set) var phase = Phase.launching
-    public private(set) var hubAddress: String
+    public let settings: Settings
     public let states = SessionStates()
     /// Nil while signed out.
     public private(set) var fleet: Fleet?
-    public private(set) var current: TerminalSession?
+    /// Nil while signed out.
+    public private(set) var workspace: Workspace?
 
     @ObservationIgnored private var client: HubClient?
     @ObservationIgnored private var stream: EventStream?
     @ObservationIgnored private var network: NWPathMonitor?
-    @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let allowLocalHTTP: Bool
     @ObservationIgnored private let configuration: URLSessionConfiguration
     @ObservationIgnored private let makeTokens: (HubAddress) -> any TokenStore
     @ObservationIgnored private let makeConnection: @MainActor (PaneRef, HubClient) -> any TerminalConnecting
 
-    private static let addressKey = "hubAddress"
-
     public init(
-        defaults: UserDefaults = .standard, allowLocalHTTP: Bool = AppModel.isDebugBuild,
+        settings: Settings = Settings(), allowLocalHTTP: Bool = AppModel.isDebugBuild,
         configuration: URLSessionConfiguration = .ephemeral,
         makeTokens: @escaping (HubAddress) -> any TokenStore = { KeychainTokenStore(address: $0) },
         makeConnection: @escaping @MainActor (PaneRef, HubClient) -> any TerminalConnecting = {
             TerminalConnection(ref: $0, client: $1)
         }
     ) {
-        self.defaults = defaults
+        self.settings = settings
         self.allowLocalHTTP = allowLocalHTTP
         self.configuration = configuration
         self.makeTokens = makeTokens
         self.makeConnection = makeConnection
-        hubAddress = defaults.string(forKey: Self.addressKey) ?? ""
     }
 
     /// The local test hub has no certificate.
@@ -55,7 +52,7 @@ import Observation
 
     public func launch() async {
         guard phase == .launching else { return }
-        guard let client = try? makeClient(hubAddress), await client.isSignedIn else {
+        guard let client = try? makeClient(settings.hubAddress), await client.isSignedIn else {
             phase = .signedOut
             return
         }
@@ -73,8 +70,7 @@ import Observation
         let client = try makeClient(address)
         let info = try await client.login(username: username, password: password)
         self.client = client
-        hubAddress = client.address.url.absoluteString
-        defaults.set(hubAddress, forKey: Self.addressKey)
+        settings.hubAddress = client.address.url.absoluteString
         enter(info)
     }
 
@@ -102,8 +98,12 @@ import Observation
         guard let client else { return }
         let fleet = Fleet(client: client)
         fleet.onUnauthorized = { [weak self] in self?.signedOut() }
-        fleet.onListed = { [weak self] in self?.updateFocus() }
         self.fleet = fleet
+        workspace = Workspace(fleet: fleet, states: states, settings: settings) { [unowned self] in
+            makeSession($0, client: client, fleet: fleet)
+        } onSeen: { key in
+            Task { try? await client.markSeen(key) }
+        }
         stream = EventStream(
             client: client,
             onEvent: { [weak self] in self?.receive($0) },
@@ -122,11 +122,11 @@ import Observation
     }
 
     private func signedOut() {
-        closeCurrent()
+        workspace?.closeAll()
         stream?.stop()
         fleet?.stop()
         network?.cancel()
-        (stream, fleet, network, client) = (nil, nil, nil, nil)
+        (stream, workspace, fleet, network, client) = (nil, nil, nil, nil, nil)
         states.reset()
         phase = .signedOut
     }
@@ -135,7 +135,7 @@ import Observation
 
     /// Closing the terminals gives their sizes back to other devices.
     public func enteredBackground() {
-        current?.suspend()
+        workspace?.suspend()
         stream?.stop()
         fleet?.stop()
     }
@@ -143,69 +143,39 @@ import Observation
     public func enteredForeground() {
         stream?.start(background: false)
         fleet?.start()
-        current?.resume()
+        workspace?.resume()
     }
 
     /// For the Mac, which keeps running behind other apps. The hub sends push
     /// notifications to other devices only while nothing here is in front.
     public func isInFront(_ inFront: Bool) {
+        workspace?.isInFront = inFront
         stream?.start(background: !inFront)
         if inFront { retryNow() }
     }
 
     private func retryNow() {
         stream?.retryNow()
-        current?.retryNow()
+        workspace?.retryNow()
         if let fleet { Task { await fleet.refresh() } }
     }
 
     // MARK: Sessions
 
-    public func open(_ ref: PaneRef) {
-        guard let client, let fleet else { return }
-        closeCurrent()
-        let session = TerminalSession(
+    private func makeSession(_ ref: PaneRef, client: HubClient, fleet: Fleet) -> TerminalSession {
+        TerminalSession(
             ref: ref, connection: makeConnection(ref, client),
             snapshot: { try await TerminalConnection.snapshot(of: ref, client: client) },
             refresh: { [weak fleet] in Task { await fleet?.refresh(serverID: ref.serverID) } },
             onState: { [weak self] in self?.receive(.change($0)) })
-        fleet.track(session)
-        session.role = .active
-        current = session
-        updateFocus()
-    }
-
-    public func closeCurrent() {
-        guard let session = current else { return }
-        session.role = .closed
-        fleet?.untrack(session.ref)
-        current = nil
-        updateFocus()
     }
 
     func receive(_ event: HubEvent) {
         states.apply(event)
         // The hub knows only what it was told: a session that finishes while in
         // view still counts as unseen on other devices.
-        if case .change(let frame) = event, frame.state == .done, frame.key == focus { postSeen(frame.key) }
-    }
-
-    @ObservationIgnored private var focus: SessionKey?
-
-    /// Status is kept by session name, so a rename moves the focus along.
-    private func updateFocus() {
-        let key = current.flatMap { fleet?.row(for: $0.ref)?.key }
-        guard key != focus else { return }
-        focus = key
-        states.focus(key)
-        if let key {
-            states.markSeen(key)
-            postSeen(key)
+        if case .change(let frame) = event, frame.state == .done, frame.key == workspace?.focus, let client {
+            Task { try? await client.markSeen(frame.key) }
         }
-    }
-
-    private func postSeen(_ key: SessionKey) {
-        guard let client else { return }
-        Task { try? await client.markSeen(key) }
     }
 }

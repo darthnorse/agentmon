@@ -3,16 +3,25 @@ import SwiftUI
 
 struct SessionScreen: View {
     let app: AppModel
+    let workspace: Workspace
     let session: TerminalSession
-    @State private var draft = Draft()
 
     private var row: SessionRow? { app.fleet?.row(for: session.ref) }
     private var name: String { row?.session.name ?? "session" }
 
+    private var draft: Binding<Draft> {
+        Binding { workspace.drafts[session.ref] ?? Draft() } set: { workspace.drafts[session.ref] = $0 }
+    }
+
+    private func close() {
+        workspace.close(session.ref)
+        workspace.presentation = .narrowHome
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Button { app.closeCurrent() } label: {
+                Button { workspace.presentation = .narrowHome } label: {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 18, weight: .semibold))
                         .frame(width: 44, height: 44)
@@ -33,8 +42,8 @@ struct SessionScreen: View {
             .zIndex(1)
 
             VStack(spacing: 0) {
-                TerminalPane(session: session, onClose: app.closeCurrent)
-                MessageBox(session: session, name: name, draft: $draft)
+                TerminalPane(session: session, onClose: close)
+                MessageBox(session: session, name: name, draft: draft)
             }
             .background(TerminalTheme.dark.background.color)
             .liftedByKeyboard()

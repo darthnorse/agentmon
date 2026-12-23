@@ -17,7 +17,11 @@ public struct RootView: View {
             .followsLifecycle(of: app)
             .preferredColorScheme(.dark)
             .task { await app.launch() }
-            .onChange(of: app.current?.ref) { router.session = app.current }
+            .onChange(of: activeSession?.ref, initial: true) { router.session = activeSession }
+    }
+
+    private var activeSession: TerminalSession? {
+        app.workspace.flatMap { workspace in workspace.active.map(workspace.session) }
     }
 
     @ViewBuilder private var content: some View {
@@ -26,10 +30,12 @@ public struct RootView: View {
         case .signedOut: LoginView(app: app)
         case .mustChangePassword: ChangePasswordView(app: app)
         case .ready:
-            if let session = app.current {
-                SessionScreen(app: app, session: session).id(session.ref)
-            } else if let fleet = app.fleet {
-                SessionListView(app: app, fleet: fleet)
+            if let workspace = app.workspace, let fleet = app.fleet {
+                if workspace.presentation == .narrowSession, let session = activeSession {
+                    SessionScreen(app: app, workspace: workspace, session: session).id(session.ref)
+                } else {
+                    SessionListView(app: app, fleet: fleet, workspace: workspace)
+                }
             }
         }
     }

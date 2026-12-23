@@ -1,0 +1,188 @@
+import Foundation
+import Observation
+
+public enum Presentation: Sendable {
+    /// Several sessions side by side.
+    case wide
+    /// One session fills the screen.
+    case narrowSession
+    /// The list, with no session on screen.
+    case narrowHome
+}
+
+/// How the open sessions are laid out when there is room for several.
+public enum Arrangement: Sendable {
+    case grid
+    /// The active session fills the grid's place.
+    case maximized
+    /// The active session is large, with the others in a rail beside it.
+    case focus
+}
+
+/// This device's open sessions: tiles when wide, tabs when narrow.
+@MainActor @Observable public final class Workspace {
+    public private(set) var open: [PaneRef]
+    public private(set) var active: PaneRef?
+    public private(set) var arrangement = Arrangement.grid
+    /// The tile the grid is scrolled to.
+    public var gridPosition: PaneRef?
+    public var drafts: [PaneRef: Draft] = [:]
+
+    public var presentation = Presentation.narrowHome {
+        didSet { if presentation != oldValue { update() } }
+    }
+
+    /// On the Mac, whether this is the app being used.
+    @ObservationIgnored public var isInFront = true {
+        didSet { if isInFront != oldValue { updateFocus() } }
+    }
+
+    /// The session being looked at, by the name its status goes by.
+    @ObservationIgnored public private(set) var focus: SessionKey?
+
+    /// Most recent first.
+    @ObservationIgnored private var recent: [PaneRef]
+    @ObservationIgnored private var activeInGrid: PaneRef?
+    @ObservationIgnored private var sessions: [PaneRef: TerminalSession] = [:]
+    @ObservationIgnored private let fleet: Fleet
+    @ObservationIgnored private let states: SessionStates
+    @ObservationIgnored private let settings: Settings
+    @ObservationIgnored private let makeSession: (PaneRef) -> TerminalSession
+    @ObservationIgnored private let onSeen: (SessionKey) -> Void
+
+    private static let connectedWhenNarrow = 4
+
+    /// - Parameter onSeen: Tells the hub that a session's result has been seen.
+    public init(
+        fleet: Fleet, states: SessionStates, settings: Settings,
+        makeSession: @escaping (PaneRef) -> TerminalSession, onSeen: @escaping (SessionKey) -> Void
+    ) {
+        self.fleet = fleet
+        self.states = states
+        self.settings = settings
+        self.makeSession = makeSession
+        self.onSeen = onSeen
+        let restored = settings.openPanes
+        open = restored
+        active = restored.first
+        recent = restored
+        // Status goes by session name, so a rename moves the focus along.
+        fleet.onListed = { [weak self] in self?.updateFocus() }
+        update()
+    }
+
+    public func session(for ref: PaneRef) -> TerminalSession {
+        if let session = sessions[ref] { return session }
+        let session = makeSession(ref)
+        sessions[ref] = session
+        fleet.track(session)
+        return session
+    }
+
+    /// The blocked session that has waited longest.
+    public var longestBlocked: SessionRow? {
+        fleet.rows
+            .filter { states.state(of: $0.key, fallback: $0.session.state) == .blocked }
+            .min { states.since($0.key) ?? .distantFuture < states.since($1.key) ?? .distantFuture }
+    }
+
+    // MARK: Changing what is open
+
+    public func openSession(_ ref: PaneRef) {
+        if !open.contains(ref) {
+            open.append(ref)
+            settings.openPanes = open
+        }
+        activate(ref)
+    }
+
+    public func activate(_ ref: PaneRef) {
+        guard open.contains(ref) else { return }
+        active = ref
+        recent.removeAll { $0 == ref }
+        recent.insert(ref, at: 0)
+        update()
+    }
+
+    public func close(_ ref: PaneRef) {
+        guard let index = open.firstIndex(of: ref) else { return }
+        open.remove(at: index)
+        recent.removeAll { $0 == ref }
+        settings.openPanes = open
+        discard(ref)
+        if active == ref {
+            active = open.indices.contains(index) ? open[index] : open.last
+            if let active { return activate(active) }
+            arrangement = .grid
+        }
+        update()
+    }
+
+    public func move(_ ref: PaneRef, to index: Int) {
+        guard let from = open.firstIndex(of: ref), open.indices.contains(index) else { return }
+        open.remove(at: from)
+        open.insert(ref, at: index)
+        settings.openPanes = open
+    }
+
+    // MARK: Layout
+
+    public func show(_ ref: PaneRef, as arrangement: Arrangement) {
+        if self.arrangement == .grid { activeInGrid = active }
+        self.arrangement = arrangement
+        activate(ref)
+    }
+
+    /// Back to the grid exactly as it was.
+    public func showGrid() {
+        guard arrangement != .grid else { return }
+        arrangement = .grid
+        if let activeInGrid, open.contains(activeInGrid) { activate(activeInGrid) } else { update() }
+    }
+
+    private func update() {
+        for ref in open { session(for: ref).role = role(of: ref) }
+        updateFocus()
+    }
+
+    private func role(of ref: PaneRef) -> TerminalSession.Role {
+        switch presentation {
+        case .wide:
+            ref == active ? .active : arrangement == .focus ? .watching : .visible
+        case .narrowSession:
+            ref == active ? .active : recent.prefix(Self.connectedWhenNarrow).contains(ref) ? .warm : .closed
+        case .narrowHome:
+            // One fewer, which leaves room for the preview.
+            recent.prefix(Self.connectedWhenNarrow - 1).contains(ref) ? .warm : .closed
+        }
+    }
+
+    private func updateFocus() {
+        let isLooking = isInFront && presentation != .narrowHome
+        let key = isLooking ? active.flatMap { fleet.row(for: $0)?.key } : nil
+        guard key != focus else { return }
+        focus = key
+        states.focus(key)
+        if let key {
+            states.markSeen(key)
+            onSeen(key)
+        }
+    }
+
+    // MARK: Lifecycle
+
+    /// Closing the terminals gives their sizes back to other devices.
+    public func suspend() { sessions.values.forEach { $0.suspend() } }
+    public func resume() { sessions.values.forEach { $0.resume() } }
+    public func retryNow() { sessions.values.forEach { $0.retryNow() } }
+
+    /// For signing out. The list stays, for signing in again.
+    public func closeAll() {
+        for ref in sessions.keys { discard(ref) }
+    }
+
+    private func discard(_ ref: PaneRef) {
+        sessions.removeValue(forKey: ref)?.role = .closed
+        fleet.untrack(ref)
+    }
+}

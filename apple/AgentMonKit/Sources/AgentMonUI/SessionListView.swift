@@ -4,6 +4,7 @@ import SwiftUI
 struct SessionListView: View {
     let app: AppModel
     let fleet: Fleet
+    let workspace: Workspace
 
     var body: some View {
         ScrollView {
@@ -31,7 +32,7 @@ struct SessionListView: View {
                         .padding(.vertical, 8)
                 }
 
-                ForEach(hostGroups(fleet.servers, fleet.rows, query: "", state: app.state)) { group in
+                ForEach(hostGroups(fleet.servers, fleet.rows, query: "", blockedFirst: true, state: app.state)) { group in
                     Text(group.server.name)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Palette.secondaryText)
@@ -42,7 +43,10 @@ struct SessionListView: View {
                         Text("No sessions").foregroundStyle(Palette.secondaryText).padding(.vertical, 10)
                     }
                     ForEach(group.rows) { row in
-                        Button { app.open(row.ref) } label: {
+                        Button {
+                            workspace.openSession(row.ref)
+                            workspace.presentation = .narrowSession
+                        } label: {
                             SessionRowView(row: row, state: app.state(row), since: app.states.since(row.key))
                         }
                         .buttonStyle(.plain)

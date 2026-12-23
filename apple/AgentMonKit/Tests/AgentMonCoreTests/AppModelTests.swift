@@ -28,7 +28,7 @@ private let expired = StubURLProtocol.Reply.json(#"{"error":"unauthorized"}"#, s
                   {"id":"@1","index":"0","name":"w","panes":[{"id":"%1","command":"claude","cwd":"/","width":80,"height":24}]}]}]
                 """#))
             app = AppModel(
-                defaults: defaults, allowLocalHTTP: false, configuration: hub.configuration,
+                settings: Settings(defaults), allowLocalHTTP: false, configuration: hub.configuration,
                 makeTokens: { _ in tokens },
                 makeConnection: { [weak self] _, _ in
                     let connection = RecordingConnection()
@@ -40,7 +40,8 @@ private let expired = StubURLProtocol.Reply.json(#"{"error":"unauthorized"}"#, s
         func openFirst() async throws {
             await app.launch()
             try await eventually { self.app.fleet?.rows.isEmpty == false }
-            app.open(testRef)
+            app.workspace?.presentation = .narrowSession
+            app.workspace?.openSession(testRef)
         }
 
         var seenPosts: Int { hub.received.count { $0.url.hasSuffix("/seen") } }
@@ -58,7 +59,7 @@ private let expired = StubURLProtocol.Reply.json(#"{"error":"unauthorized"}"#, s
         let it = Fixture(token: nil)
         await it.app.launch()
         #expect(it.app.phase == .signedOut)
-        #expect(it.app.hubAddress == "https://\(it.hub.host)")
+        #expect(it.app.settings.hubAddress == "https://\(it.hub.host)")
         #expect(it.hub.received.isEmpty)
         let new = Fixture(token: nil, savedAddress: false)
         await new.app.launch()
@@ -81,7 +82,7 @@ private let expired = StubURLProtocol.Reply.json(#"{"error":"unauthorized"}"#, s
         await it.app.fleet?.refresh()
         #expect(it.app.phase == .signedOut)
         #expect(it.connections[0].log == ["open", "close"])
-        #expect(it.app.current == nil)
+        #expect(it.app.workspace == nil)
         #expect(it.app.fleet == nil)
     }
 
@@ -136,7 +137,7 @@ private let expired = StubURLProtocol.Reply.json(#"{"error":"unauthorized"}"#, s
         #expect(it.app.phase == .signedOut)
         #expect(it.tokens.load() == nil)
         #expect(it.connections[0].log == ["open", "close"])
-        #expect(it.app.fleet == nil && it.app.current == nil)
+        #expect(it.app.fleet == nil && it.app.workspace == nil)
         #expect(it.hub.received.contains { $0.url.hasSuffix("/auth/logout") })
     }
 
@@ -157,7 +158,7 @@ private let expired = StubURLProtocol.Reply.json(#"{"error":"unauthorized"}"#, s
         it.app.receive(.change(StateEventFrame(server: "s1", target: "default", session: "api", state: .done)))
         #expect(it.app.states.state(of: key, fallback: nil) == .idle)
         try await eventually { it.seenPosts == 2 }
-        it.app.closeCurrent()
+        it.app.workspace?.close(testRef)
         it.app.receive(.change(StateEventFrame(server: "s1", target: "default", session: "api", state: .done)))
         #expect(it.app.states.state(of: key, fallback: nil) == .done)
     }
@@ -188,9 +189,9 @@ private let expired = StubURLProtocol.Reply.json(#"{"error":"unauthorized"}"#, s
         return SessionRow(server: servers[server], session: session, pane: pane, paneCount: 1)
     }
 
-    private func groups(_ states: [String: SessionState], query: String = "") -> [String] {
+    private func groups(_ states: [String: SessionState], query: String = "", blockedFirst: Bool = true) -> [String] {
         let rows = [row(0, "x"), row(0, "y"), row(1, "z")]
-        return hostGroups(servers, rows, query: query) { states[$0.session.name] ?? .idle }
+        return hostGroups(servers, rows, query: query, blockedFirst: blockedFirst) { states[$0.session.name] ?? .idle }
             .map { "\($0.server.id): \($0.rows.map(\.session.name).joined(separator: " "))" }
     }
 
@@ -201,6 +202,10 @@ private let expired = StubURLProtocol.Reply.json(#"{"error":"unauthorized"}"#, s
     @Test func blockedSessionsAndTheirHostsComeFirst() {
         #expect(groups(["y": .blocked]) == ["a: y x", "b: z", "c: "])
         #expect(groups(["z": .blocked, "y": .working]) == ["b: z", "a: y x", "c: "])
+    }
+
+    @Test func theOrderCanStayPut() {
+        #expect(groups(["z": .blocked, "y": .blocked], blockedFirst: false) == ["a: x y", "b: z", "c: "])
     }
 
     @Test func searchMatchesNameHostAndFolder() {

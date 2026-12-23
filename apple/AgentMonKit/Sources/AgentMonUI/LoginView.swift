@@ -26,7 +26,7 @@ struct LoginView: View {
                 .disabled(address.isEmpty || username.isEmpty || password.isEmpty)
         }
         .onSubmit(signIn)
-        .onAppear { address = app.hubAddress }
+        .onAppear { address = app.settings.hubAddress }
     }
 
     private func signIn() {
