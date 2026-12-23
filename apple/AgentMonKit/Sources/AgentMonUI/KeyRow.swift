@@ -33,7 +33,7 @@ struct KeyRow: View {
             arrow("→", "Right", .right)
             key("⏎", "New line", .newline)
             action("doc.on.doc", "Copy") { router.copy() }
-            action("doc.on.clipboard", "Paste") { router.pasteClipboard() }
+            PasteKey(router: router)
         }
     }
 

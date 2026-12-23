@@ -23,7 +23,8 @@ struct WideLayout: View {
                         // would leave the screen.
                         stage.offset(y: -max(0, lift - spaceBelow))
                         if let active = workspace.active {
-                            MessageBox(workspace: workspace, ref: active, name: app.name(of: active))
+                            MessageBox(
+                                workspace: workspace, ref: active, name: app.name(of: active), host: app.host(of: active))
                                 .background(Palette.background)
                                 .offset(y: -lift)
                         }

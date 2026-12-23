@@ -48,6 +48,7 @@ func appCommand(digit: Int?, characters: String, modifiers: EventModifiers) -> A
     @ObservationIgnored var onSelectTile: ((Int) -> Void)?
     /// A terminal took the keyboard.
     @ObservationIgnored var onActivate: ((PaneRef) -> Void)?
+    @ObservationIgnored var onFiles: (([IncomingFile], TerminalSession) -> Void)?
 
     func perform(_ command: AppCommand) {
         switch command {
@@ -64,8 +65,16 @@ func appCommand(digit: Int?, characters: String, modifiers: EventModifiers) -> A
         TerminalHost.host(for: session).copySelection()
     }
 
-    func pasteClipboard() {
-        if let text = Clipboard.text { paste(text) }
+    func pasteClipboard() { Clipboard.read(onFiles: attach, onText: paste) }
+
+    func attach(_ files: [IncomingFile]) {
+        if let session { onFiles?(files, session) }
+    }
+
+    func drop(_ items: [NSItemProvider], on session: TerminalSession) -> Bool {
+        let files = items.compactMap(IncomingFile.init(provider:))
+        if !files.isEmpty { onFiles?(files, session) }
+        return !files.isEmpty
     }
 
     func paste(_ text: String) {

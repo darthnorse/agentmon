@@ -88,7 +88,7 @@ private struct RailItem: View {
                 .padding(.horizontal, 13)
                 .frame(height: SessionTile.headerHeight)
                 if app.fleet?.row(for: ref)?.pane.size != nil {
-                    TerminalPane(session: workspace.session(for: ref), settings: app.settings, isActive: false)
+                    TerminalPane(workspace: workspace, ref: ref, settings: app.settings, isActive: false)
                         .frame(height: 150)
                         .allowsHitTesting(false)
                 }

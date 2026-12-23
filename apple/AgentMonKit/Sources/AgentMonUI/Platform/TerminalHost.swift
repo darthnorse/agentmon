@@ -124,6 +124,16 @@ extension TerminalContainer {
         }
     }
 
+    /// Whether what is written goes straight into the terminal. The Mac has no
+    /// message box.
+    var takesTyping: Bool {
+        #if os(macOS)
+            true
+        #else
+            SessionTerminalView.typing === view
+        #endif
+    }
+
     func focus() {
         #if os(macOS)
             view.window?.makeFirstResponder(view)
@@ -222,7 +232,7 @@ final class SessionTerminalView: TerminalView {
         @objc var inlinePredictionType: UITextInlinePredictionType { .no }
 
         override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-            if let command = presses.first?.key?.appCommand {
+            if let command = presses.first?.key?.appCommand, command != .paste {
                 router?.perform(command)
             } else {
                 super.pressesBegan(presses, with: event)
@@ -232,8 +242,10 @@ final class SessionTerminalView: TerminalView {
         /// Listed for the overlay that appears while ⌘ is held.
         override var keyCommands: [UIKeyCommand]? {
             Shortcut.all.enumerated().map {
+                // The system lets only its own paste action read the clipboard.
+                let action = $1.command == .paste ? #selector(paste(_:)) : #selector(performShortcut)
                 let command = UIKeyCommand(
-                    title: $1.title, action: #selector(performShortcut), input: $1.key,
+                    title: $1.title, action: action, input: $1.key,
                     modifierFlags: $1.modifiers.uiKit, propertyList: $0)
                 command.wantsPriorityOverSystemBehavior = true
                 return command

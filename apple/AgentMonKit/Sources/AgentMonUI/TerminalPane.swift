@@ -18,12 +18,14 @@ func terminalScale(content: CGSize, viewWidth: CGFloat) -> CGFloat {
 struct TerminalPane: View {
     static let margin = CGSize(width: 8, height: 6)
 
-    let session: TerminalSession
+    let workspace: Workspace
+    let ref: PaneRef
     let settings: AgentMonCore.Settings
     let isActive: Bool
     var onClose: (() -> Void)?
     @Environment(InputRouter.self) private var router
 
+    private var session: TerminalSession { workspace.session(for: ref) }
     private var theme: TerminalTheme { settings.usesLightTerminal ? .light : .dark }
 
     var body: some View {
@@ -34,6 +36,15 @@ struct TerminalPane: View {
             .padding(.vertical, Self.margin.height)
             .background(theme.background.color)
             .overlay { condition }
+            .overlay(alignment: .bottom) {
+                VStack(spacing: 6) {
+                    ForEach(workspace.typedFiles[ref] ?? []) { file in
+                        TypedFile(file: file) { workspace.remove(file, from: ref) }
+                    }
+                }
+                .padding(8)
+            }
+            .onDrop(of: [.item, .fileURL], isTargeted: nil) { router.drop($0, on: session) }
             .overlay(alignment: .topTrailing) {
                 if session.offersFit {
                     Button("Fit to this \(deviceName)") { session.fit() }

@@ -21,11 +21,13 @@ struct SessionScreen: View {
 
             KeyboardLifted { lift in
                 VStack(spacing: 0) {
-                    TerminalPane(session: workspace.session(for: ref), settings: app.settings, isActive: true) {
+                    TerminalPane(workspace: workspace, ref: ref, settings: app.settings, isActive: true) {
                         workspace.close(ref)
                     }
                     .id(ref)
-                    MessageBox(workspace: workspace, ref: ref, name: app.name(of: ref))
+                    MessageBox(
+                        workspace: workspace, ref: ref, name: app.name(of: ref),
+                        host: app.host(of: ref))
                 }
                 .offset(y: -lift)
             }

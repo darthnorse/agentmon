@@ -56,6 +56,8 @@ struct KeyboardLifted<Content: View>: View {
             center.addObserver(
                 self, selector: #selector(changed), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
             center.addObserver(
+                self, selector: #selector(shown), name: UIResponder.keyboardDidShowNotification, object: nil)
+            center.addObserver(
                 self, selector: #selector(hidden), name: UIResponder.keyboardWillHideNotification, object: nil)
         }
 
@@ -63,6 +65,14 @@ struct KeyboardLifted<Content: View>: View {
 
         @objc private func changed(_ note: Notification) {
             keyboard = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+            update(note)
+        }
+
+        /// Once a sheet over the app has closed, the keyboard comes back with a
+        /// frame that leaves out the key row on top of it.
+        @objc private func shown(_ note: Notification) {
+            guard let row = KeyboardBar.onScreen, let window = row.window else { return }
+            keyboard = keyboard?.union(window.screen.coordinateSpace.convert(row.bounds, from: row))
             update(note)
         }
 

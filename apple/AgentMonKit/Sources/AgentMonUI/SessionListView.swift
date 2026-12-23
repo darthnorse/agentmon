@@ -71,6 +71,7 @@ extension AppModel {
     func state(_ row: SessionRow) -> SessionState { states.state(of: row.key, listed: row.session.state) }
     /// For an open pane, which need not be listed yet.
     func state(of ref: PaneRef) -> SessionState { fleet?.row(for: ref).map(state) ?? .unknown }
+    func host(of ref: PaneRef) -> String { fleet?.row(for: ref)?.server.name ?? "the server" }
     func name(of ref: PaneRef) -> String { fleet?.row(for: ref)?.session.name ?? "session" }
 }
 

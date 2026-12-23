@@ -7,6 +7,7 @@ import SwiftUI
         let workspace: Workspace
         let ref: PaneRef
         let name: String
+        let host: String
 
         var body: some View { EmptyView() }
     }
@@ -17,6 +18,7 @@ import SwiftUI
         let workspace: Workspace
         let ref: PaneRef
         let name: String
+        let host: String
         @Environment(InputRouter.self) private var router
 
         private var session: TerminalSession { workspace.session(for: ref) }
@@ -24,18 +26,23 @@ import SwiftUI
         private var text: Binding<String> {
             Binding { draft.text } set: { workspace.drafts[ref, default: Draft()].text = $0 }
         }
+        private var isConnected: Bool { session.phase == .live }
+        private var canSend: Bool { draft.message != nil && isConnected }
 
         var body: some View {
             VStack(alignment: .leading, spacing: 0) {
+                attachments
                 HStack(alignment: .bottom, spacing: 2) {
-                    MessageField(text: text, placeholder: "Message \(name)", router: router, onSend: send)
-                        .padding(.leading, 12)
+                    AttachButton(onPick: attach)
+                    MessageField(
+                        text: text, placeholder: "Message \(name)", router: router,
+                        onSend: { workspace.sendDraft(ref) }, onPasteFiles: { Clipboard.read(onFiles: attach, onText: { _ in }) })
                     button("keyboard", "Type straight into the terminal") {
                         TerminalHost.host(for: session).focus()
                     }
                     sendButton
                 }
-                if isBlockedByConnection {
+                if !draft.isEmpty, !isConnected {
                     Text("Not connected")
                         .font(.footnote)
                         .foregroundStyle(Palette.secondaryText)
@@ -45,22 +52,37 @@ import SwiftUI
             }
             .padding(4)
             .raised(in: .rect(cornerRadius: 26))
+            .onDrop(of: [.item], isTargeted: nil) { items in
+                let files = items.compactMap(IncomingFile.init(provider:))
+                attach(files)
+                return !files.isEmpty
+            }
             .frame(maxWidth: 860)
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
         }
 
-        private var canSend: Bool { !draft.text.isEmpty && session.phase == .live }
-        private var isBlockedByConnection: Bool { !draft.text.isEmpty && session.phase != .live }
+        private func attach(_ files: [IncomingFile]) { workspace.attach(files, to: ref, typed: false) }
 
-        private func send() {
-            guard canSend else { return }
-            session.sendText(draft.text, submit: true)
-            workspace.drafts[ref] = nil
+        @ViewBuilder private var attachments: some View {
+            let files = draft.attachments
+            if !files.isEmpty {
+                let rows = VStack(spacing: 6) {
+                    ForEach(files) { file in
+                        AttachmentRow(file: file, host: host) { workspace.remove(file, from: ref) }
+                    }
+                }
+                Group {
+                    if files.count > 2 { ScrollView { rows }.frame(height: 150) } else { rows }
+                }
+                .padding(.leading, 8)
+                .padding(.top, 6)
+                .padding(.bottom, 2)
+            }
         }
 
         private var sendButton: some View {
-            Button(action: send) {
+            Button { workspace.sendDraft(ref) } label: {
                 Image(systemName: "arrow.up")
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(Palette.background)
@@ -93,6 +115,7 @@ import SwiftUI
         let placeholder: String
         let router: InputRouter
         let onSend: () -> Void
+        let onPasteFiles: () -> Void
 
         func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -115,6 +138,7 @@ import SwiftUI
             context.coordinator.onChange = { text = $0 }
             view.router = router
             view.onSend = onSend
+            view.onPasteFiles = onPasteFiles
             view.placeholder.text = placeholder
             view.accessibilityLabel = placeholder
             if view.text != text { view.text = text }
@@ -140,6 +164,7 @@ import SwiftUI
     private final class MessageTextView: UITextView {
         weak var router: InputRouter?
         var onSend: (() -> Void)?
+        var onPasteFiles: (() -> Void)?
         let placeholder = UILabel()
 
         init() {
@@ -158,6 +183,17 @@ import SwiftUI
             let x = textContainer.lineFragmentPadding
             let height = placeholder.intrinsicContentSize.height
             placeholder.frame = CGRect(x: x, y: textContainerInset.top, width: bounds.width - 2 * x, height: height)
+        }
+
+        /// Asking what is there, unlike reading it, needs no permission.
+        private var hasFiles: Bool { !UIPasteboard.general.hasStrings && UIPasteboard.general.numberOfItems > 0 }
+
+        override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+            action == #selector(paste(_:)) && hasFiles || super.canPerformAction(action, withSender: sender)
+        }
+
+        override func paste(_ sender: Any?) {
+            if hasFiles { onPasteFiles?() } else { super.paste(sender) }
         }
 
         override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {

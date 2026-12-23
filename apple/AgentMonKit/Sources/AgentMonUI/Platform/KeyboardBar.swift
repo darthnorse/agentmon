@@ -5,6 +5,8 @@
     /// The key row as an input accessory: attached to the keyboard, it shows
     /// whenever the keyboard does.
     final class KeyboardBar: UIInputView {
+        private(set) static weak var onScreen: KeyboardBar?
+
         private let row: UIHostingController<KeyRow>
 
         /// - Parameter field: The view whose keyboard this is. Asking the first
@@ -20,6 +22,11 @@
             row.view.frame = bounds
             row.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             addSubview(row.view)
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { Self.onScreen = self } else if Self.onScreen === self { Self.onScreen = nil }
         }
 
         @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }

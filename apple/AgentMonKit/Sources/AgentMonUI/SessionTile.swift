@@ -17,7 +17,7 @@ struct SessionTile: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            TerminalPane(session: workspace.session(for: ref), settings: app.settings, isActive: isActive) {
+            TerminalPane(workspace: workspace, ref: ref, settings: app.settings, isActive: isActive) {
                 workspace.close(ref)
             }
         }
