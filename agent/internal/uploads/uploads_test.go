@@ -40,7 +40,7 @@ func TestSaveNames(t *testing.T) {
 		if filepath.Dir(path) != s.Dir {
 			t.Errorf("%q: saved outside the uploads folder: %s", original, path)
 		}
-		re := regexp.MustCompile(`^20261222-153012-[0-9]+-` + regexp.QuoteMeta(want) + `$`)
+		re := regexp.MustCompile(`^agentmon-20261222-153012-[0-9]+-` + regexp.QuoteMeta(want) + `$`)
 		if !re.MatchString(filepath.Base(path)) {
 			t.Errorf("%q: name = %s, want suffix %s", original, filepath.Base(path), want)
 		}
@@ -83,10 +83,16 @@ func TestSaveFailureLeavesNothing(t *testing.T) {
 
 func TestSaveRemovesOldFiles(t *testing.T) {
 	s := testStore(t)
-	old := filepath.Join(s.Dir, "20261207-153012-1-a.txt")
-	recent := filepath.Join(s.Dir, "20261209-153012-1-a.txt")
+	old, _, err := s.Save("old.txt", strings.NewReader("x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	recent, _, err := s.Save("recent.txt", strings.NewReader("x"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	notOurs := filepath.Join(s.Dir, "keep.txt")
-	sub := filepath.Join(s.Dir, "20261122-153012-1-dir")
+	sub := filepath.Join(s.Dir, "agentmon-dir")
 	if err := os.MkdirAll(sub, 0o700); err != nil {
 		t.Fatal(err)
 	}

@@ -41,7 +41,7 @@ func TestCapturePaneCursorMatchesScreenOnBusyPane(t *testing.T) {
 	const sock = "agentmon-busy-pane"
 	_ = exec.Command("tmux", "-L", sock, "kill-server").Run()
 	t.Cleanup(func() { _ = exec.Command("tmux", "-L", sock, "kill-server").Run() })
-	redraw := `while :; do for s in x xxxx xxxxxxxx xxxxxxxxxxxx; do printf '\r\033[2K%s' $s; done; done`
+	redraw := `while :; do for s in x xxxx xxxxxxxx xxxxxxxxxxxx; do printf '\033c%s' $s; done; done`
 	if out, err := exec.Command("tmux", "-L", sock, "new-session", "-d", "-x", "80", "-y", "5", redraw).CombinedOutput(); err != nil {
 		t.Fatalf("new-session: %v: %s", err, out)
 	}
@@ -53,8 +53,10 @@ func TestCapturePaneCursorMatchesScreenOnBusyPane(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if want := fmt.Sprintf("\x1b[%dG", strings.Count(string(snap), "x")+1); !strings.HasSuffix(string(snap), want) {
-			t.Fatalf("cursor does not follow the captured text: %q, want suffix %q", snap, want)
+		rows := strings.Split(string(snap), "\r\n")
+		text := rows[len(rows)-5]
+		if want := fmt.Sprintf("\x1b[%dG", len(text)+1); !strings.HasSuffix(string(snap), want) {
+			t.Fatalf("cursor does not follow the captured text %q: got %q, want suffix %q", text, rows[len(rows)-1], want)
 		}
 	}
 }

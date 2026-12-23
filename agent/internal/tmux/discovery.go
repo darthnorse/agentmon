@@ -11,9 +11,8 @@ import (
 
 // fieldSep is the ASCII Unit Separator (0x1f) we inject into -F format templates
 // as the field delimiter. It cannot occur in a session/window name or a path, so
-// it safely separates fields that may contain spaces. tmux up to at least 3.5a prints
-// it as the literal token `\037` (delimToken), 3.8 prints it raw; splitFields accepts
-// both.
+// it safely separates fields that may contain spaces. tmux may
+// print it escaped; see delimToken.
 const fieldSep = "\x1f"
 
 // Runner executes `tmux <args...>` and returns stdout. Production uses
@@ -22,7 +21,7 @@ const fieldSep = "\x1f"
 // benign "no server running" case.
 //
 // CONTRACT: a Runner returns tmux's list-* -F output VERBATIM — Discover does all
-// de-escaping (splitFields on delimToken, unescapeName on the C-escaped name
+// de-escaping (splitFields on the delimiter, unescapeName on the C-escaped name
 // fields; command/path are emitted raw). ExecRunner returns stdout unchanged; the
 // unit-test fake emits the same faithful form (token delimiters, \\-escaped names).
 type Runner func(ctx context.Context, args ...string) ([]byte, error)

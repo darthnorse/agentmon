@@ -13,6 +13,7 @@ import (
 const (
 	maxAge     = 14 * 24 * time.Hour
 	maxNameLen = 80
+	namePrefix = "agentmon-"
 )
 
 type Store struct {
@@ -29,7 +30,7 @@ func (s Store) Save(name string, body io.Reader) (path string, size int64, err e
 	s.removeOld()
 
 	// CreateTemp opens the file 0600.
-	f, err := os.CreateTemp(s.Dir, s.Now().UTC().Format("20060102-150405")+"-*-"+safeName(name))
+	f, err := os.CreateTemp(s.Dir, namePrefix+s.Now().UTC().Format("20060102-150405")+"-*-"+safeName(name))
 	if err != nil {
 		return "", 0, err
 	}
@@ -44,15 +45,13 @@ func (s Store) Save(name string, body io.Reader) (path string, size int64, err e
 	return f.Name(), size, nil
 }
 
-var generatedName = regexp.MustCompile(`^\d{8}-\d{6}-\d+-`)
-
 func (s Store) removeOld() {
 	entries, err := os.ReadDir(s.Dir)
 	if err != nil {
 		return
 	}
 	for _, e := range entries {
-		if !generatedName.MatchString(e.Name()) {
+		if !strings.HasPrefix(e.Name(), namePrefix) {
 			continue
 		}
 		if fi, err := e.Info(); err == nil && fi.Mode().IsRegular() && s.Now().Sub(fi.ModTime()) > maxAge {

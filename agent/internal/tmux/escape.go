@@ -7,10 +7,10 @@ import (
 
 // delimToken is how tmux 3.5a renders the 0x1f (Unit Separator) byte we inject as
 // the -F field delimiter: the literal four-character text `\037`. tmux escapes the
-// control byte in the format *template* this way, so its list-* output never contains a
-// raw 0x1f to split on. (Empirically verified; see
-// the M2 probe and the M1 carry-over.) tmux 3.8 stopped escaping it and emits the
-// raw byte, so splitFields accepts either form.
+// control byte in the format *template* this way, so on 3.5a list-* output never
+// contains a raw 0x1f to split on. (Empirically verified; see the M2 probe and the M1
+// carry-over.) tmux 3.8 stopped escaping it and emits the raw byte, so splitFields
+// accepts either form.
 const delimToken = `\037`
 
 // splitFields splits one tmux -F output line into exactly want fields on the
