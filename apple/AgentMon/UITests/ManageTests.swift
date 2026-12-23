@@ -26,13 +26,13 @@ import XCTest
         XCTAssertTrue(app.textViews["Message \(name)"].exists)
 
         app.goHome()
-        choose("Rename", for: name, expecting: app.textFields["name"])
+        choose("Rename", for: name, expecting: app.staticTexts["Rename \(name)"])
         app.textFields["name"].tap()
         app.textFields["name"].typeText("x")
         app.buttons["Rename"].firstMatch.tap()
         XCTAssertTrue(app.row(name + "x").waitForExistence(timeout: 5))
 
-        choose("Kill", for: name + "x", expecting: app.alerts.buttons["Kill"])
+        choose("Kill", for: name + "x", expecting: app.alerts["Kill \(name)x?"])
         app.alerts.buttons["Kill"].tap()
         XCTAssertTrue(waitUntil { !app.row(name + "x").exists })
     }
@@ -57,11 +57,20 @@ import XCTest
     }
 
     private func choose(_ action: String, for name: String, expecting result: XCUIElement) {
-        XCTAssertTrue(app.row(name).waitForExistence(timeout: 5))
-        app.row(name).press(forDuration: 1)
-        let item = app.buttons[action].firstMatch
-        item.tap()
-        // Another device's test changing the list just then rebuilds the menu.
-        if !result.waitForExistence(timeout: 2) { item.tap() }
+        let cancel = app.buttons["Cancel"].firstMatch
+        for _ in 1...3 {
+            XCTAssertTrue(app.row(name).waitForExistence(timeout: 5))
+            app.row(name).press(forDuration: 1)
+            app.buttons[action].firstMatch.tap()
+            if result.waitForExistence(timeout: 2) { return }
+            // Another device's test changing the list just then rebuilds the menu, or
+            // moves another session under the finger.
+            if !cancel.exists {
+                app.buttons[action].firstMatch.tap()
+                if result.waitForExistence(timeout: 2) { return }
+            }
+            cancel.tap()
+        }
+        XCTFail("\(action) never opened for \(name)")
     }
 }
