@@ -9,7 +9,7 @@ simulators against a throwaway hub, agent and tmux server. "Left" needs a person
 |---|---|---|---|---|
 | 1 | Keyboard and key row always appear; the keys work in Claude Code | `KeyboardTests`: the row comes with the keyboard, every key arrives as the right bytes. Folding and unfolding the Duo: `NarrowTests` | Try the keys in Claude Code on the Duo, folded and unfolded | |
 | 2 | iPad: 20 keyboard rounds never shift the layout | `KeyboardTests.testTheTerminalComesBackToWhereItWas`; a long message leaves the terminal its size | Repeat on the iPad | |
-| 3 | Hardware keyboard on iPad and Mac | iPad: ⌘., Ctrl+C, ⌘V, ⌥1 and the menu shortcuts. There is no key row with one connected. ⌘C and the Mac: only the key mapping, in unit tests | A real keyboard on both, Return and Shift+Return above all, since the simulator can't send them | |
+| 3 | Hardware keyboard on iPad and Mac | iPad: ⌘., Ctrl+C, ⌘V, ⌥1 and the menu shortcuts. There is no key row with one connected (a simulated one), and Tab and ⇧Tab in the message box reach the session. ⌘C and the Mac: only the key mapping, in unit tests | A real keyboard on both: Return, Shift+Return, and Esc in the message box above all, since the simulator can't send them. iPad: connected and disconnected while typing, the key row goes and comes back | |
 | 4 | Two devices: Fit, and the size given back | Size rules in unit tests against recorded connections; the agent's part in Go tests | Mac grid and Duo on the same session | |
 | 5 | Current within 2 seconds after 10 minutes in the background | Reconnecting in unit tests | On a device | |
 | 6 | A session that needs input shows it, with an alert | `ManageTests.testABannerOpensItsSession`; alert rules in unit tests | Notifications on the Mac | |

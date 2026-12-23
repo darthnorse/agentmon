@@ -66,6 +66,16 @@ import XCTest
         expect([0x1b, 0x5b, 0x41], "Up") { app.typeKey(XCUIKeyboardKey.upArrow, modifierFlags: []) }
     }
 
+    /// Escape should too, but the one XCTest sends arrives nowhere.
+    func testTabReachesTheSessionFromTheMessageBox() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
+        start()
+        app.message.tap()
+        XCTAssertTrue(waitUntil { app.escapeKey.isHittable })
+        expect([0x09], "Tab") { app.typeKey(XCUIKeyboardKey.tab, modifierFlags: []) }
+        expect([0x1b, 0x5b, 0x5a], "Shift Tab") { app.typeKey(XCUIKeyboardKey.tab, modifierFlags: .shift) }
+    }
+
     /// The on-screen keyboard still comes up in the simulator, and shows that the
     /// field has focus.
     func testAHardwareKeyboardNeedsNoKeyRow() {
@@ -89,6 +99,7 @@ import XCTest
         XCTAssertTrue(waitUntil { app.escapeKey.isHittable })
         app.hideKeyboard()
         XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(waitUntil(timeout: 10) { app.frame.height > app.frame.width })
         RunLoop.current.run(until: .now + 1)
         XCTAssertEqual(app.message.frame, atBottom)
     }

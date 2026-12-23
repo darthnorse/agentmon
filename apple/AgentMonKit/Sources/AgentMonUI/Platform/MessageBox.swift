@@ -217,10 +217,14 @@ import SwiftUI
             guard let key = presses.first?.key, markedTextRange == nil else {
                 return super.pressesBegan(presses, with: event)
             }
+            let isPlain = key.modifierFlags.isDisjoint(with: [.control, .alternate, .command])
             switch key.appCommand {
             case .esc: router?.perform(.esc)
             case .selectTile(let number): router?.perform(.selectTile(number))
-            case nil where key.charactersIgnoringModifiers == "\r" && key.modifierFlags.isDisjoint(with: [.control, .alternate, .command]):
+            case nil where key.keyCode == .keyboardEscape: router?.perform(.esc)
+            case nil where key.keyCode == .keyboardTab && isPlain:
+                router?.session?.press(key.modifierFlags.contains(.shift) ? .shiftTab : .tab)
+            case nil where key.charactersIgnoringModifiers == "\r" && isPlain:
                 onSend?()
             default: super.pressesBegan(presses, with: event)
             }

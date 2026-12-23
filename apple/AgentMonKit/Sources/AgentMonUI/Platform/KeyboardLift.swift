@@ -64,7 +64,10 @@ struct KeyboardLifted<Content: View>: View {
         @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
         @objc private func changed(_ note: Notification) {
-            keyboard = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+            // Turning the device just after the keyboard has gone reports it as shown
+            // again, without animation. One that does come up like that has the key row.
+            guard keyboard != nil || note.keyboardDuration > 0 else { return }
+            keyboard = note.keyboardFrame
             update(note)
         }
 
@@ -72,7 +75,7 @@ struct KeyboardLifted<Content: View>: View {
         /// frame that leaves out the key row on top of it.
         @objc private func shown(_ note: Notification) {
             guard let row = KeyboardBar.onScreen, let window = row.window else { return }
-            keyboard = keyboard?.union(window.screen.coordinateSpace.convert(row.bounds, from: row))
+            keyboard = note.keyboardFrame?.union(window.screen.coordinateSpace.convert(row.bounds, from: row))
             update(note)
         }
 
@@ -92,10 +95,17 @@ struct KeyboardLifted<Content: View>: View {
             let next = keyboardLift(container: container, keyboard: keyboard)
             guard next != lift else { return }
             lift = next
-            let duration = note?.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0
+            let duration = note?.keyboardDuration ?? 0
             let onChange = onChange
             // Layout may be running, when SwiftUI state can't be changed.
             DispatchQueue.main.async { onChange?(next, duration > 0 ? .easeOut(duration: duration) : nil) }
+        }
+    }
+
+    extension Notification {
+        fileprivate var keyboardFrame: CGRect? { userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect }
+        fileprivate var keyboardDuration: Double {
+            userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0
         }
     }
 #endif
