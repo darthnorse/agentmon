@@ -19,7 +19,7 @@ import XCTest
         app.buttons["Focus"].tap()
         type("b", into: name)
         // The first is the one in the sidebar.
-        app.buttons.matching(identifier: "\(Hub.others[1]), Unknown").element(boundBy: 1).tap()
+        app.buttons.matching(identifier: "\(Hub.others[1]), Unknown, devhost").element(boundBy: 1).tap()
         type("c", into: Hub.others[1])
 
         app.buttons["Grid"].tap()

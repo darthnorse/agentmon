@@ -24,7 +24,7 @@ import XCTest
 
         card.tap()
         XCTAssertTrue(app.terminal.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["asks, Needs you"].isSelected)
+        XCTAssertTrue(app.buttons["asks, Needs you, devhost"].isSelected)
     }
 
     func testSixTabs() throws {
@@ -36,15 +36,15 @@ import XCTest
         app.openSession(Hub.session)
         // Each step brings the next tab into view.
         for (index, session) in Hub.others.enumerated() {
-            app.buttons["\(session), Unknown"].tap()
+            app.buttons["\(session), Unknown, devhost"].tap()
             app.message.tap()
             app.message.typeText("\(index)")
             app.buttons["Send"].tap()
             XCTAssertTrue(waitUntil { Hub.received(by: session).suffix(2) == Array("\(index)\r".utf8) }, session)
         }
         app.hideKeyboard()
-        app.buttons["\(Hub.others[4]), Unknown"].swipeRight()
-        XCTAssertTrue(waitUntil { app.buttons["\(Hub.others[3]), Unknown"].isSelected })
+        app.buttons["\(Hub.others[4]), Unknown, devhost"].swipeRight()
+        XCTAssertTrue(waitUntil { app.buttons["\(Hub.others[3]), Unknown, devhost"].isSelected })
     }
 
     func testFoldingKeepsTheDraftAndTheSession() throws {
