@@ -57,26 +57,29 @@ public struct CodeBlock: Equatable, Sendable {
 /// Two blocks of the same kind with nothing between them look like one.
 public func codeBlocks(in rows: [CellRow]) -> [CodeBlock] {
     let lines = lines(rows)
-    guard let first = lines.firstIndex(where: { !$0.isBlank }), let last = lines.lastIndex(where: { !$0.isBlank })
-    else { return [] }
+    guard let last = lines.lastIndex(where: { !$0.isBlank }) else { return [] }
     var blocks: [CodeBlock] = []
     // Replies, tool calls and what the user typed each begin in the first column.
-    let starts = [0] + lines.indices.filter { !lines[$0].cells.isEmpty && !lines[$0].cells[0].isBlank }
+    let starts = [0] + lines.indices.filter { lines[$0].isStart }
     for (start, end) in zip(starts, starts.dropFirst() + [lines.count]) where start < end {
         let part = lines[start..<end]
         if part[start].cells.first?.text == "❯" { continue }
         let longest = part.map(\.end).max() ?? 0
+        // Rows from the middle of a block can't be told from its beginning.
+        var isBeginningKnown = part[start].isStart
         var paragraphs = part.split(whereSeparator: \.isBlank).map(Paragraph.init)[...]
         while let paragraph = paragraphs.popFirst() {
-            guard let kind = paragraph.kind, paragraph.indent == replyIndent else { continue }
+            guard paragraph.indent == replyIndent else { continue }
+            guard let kind = paragraph.kind else {
+                isBeginningKnown = true
+                continue
+            }
             var code = paragraph.lines
             while let next = paragraphs.first, next.kind == kind, next.indent >= replyIndent {
                 code = lines[code.startIndex..<next.lines.endIndex]
                 paragraphs.removeFirst()
             }
-            // It may go on beyond the rows that are known.
-            guard code.startIndex > first || paragraph.startsReply, code.endIndex <= last else { continue }
-            blocks.append(block(code, longest: longest))
+            if isBeginningKnown, code.endIndex <= last { blocks.append(block(code, longest: longest)) }
         }
     }
     return blocks
@@ -96,6 +99,7 @@ private struct Line {
     var cells: [Cell]
 
     var isBlank: Bool { cells.allSatisfy(\.isBlank) }
+    var isStart: Bool { cells.first?.isBlank == false }
     var indent: Int { cells.firstIndex { !$0.isBlank } ?? cells.count }
     /// The column after the last character.
     var end: Int { (cells.lastIndex { !$0.isBlank && $0.width > 0 }).map { $0 + cells[$0].width } ?? 0 }
@@ -108,14 +112,11 @@ private struct Paragraph {
 
     init(lines: ArraySlice<Line>) {
         self.lines = lines
-        let isReply = lines.first?.cells.first?.text == "⏺"
-        startsReply = isReply
         written = lines.flatMap { line in
-            line.cells.enumerated().filter { !$1.isBlank && !(line.rows == lines.first?.rows && $0 == 0 && isReply) }
+            line.cells.enumerated().filter { !$1.isBlank && !($0 == 0 && $1.text == "⏺") }
         }
     }
 
-    let startsReply: Bool
     var indent: Int { written.map(\.offset).min() ?? 0 }
 
     enum Kind { case untagged, tagged }
@@ -134,13 +135,18 @@ private struct Paragraph {
     }
 }
 
+// Compiled on each use otherwise, which takes most of a search.
+nonisolated(unsafe) private let listItem = /([-*>]|\d+[.)]) .*/
+nonisolated(unsafe) private let sentenceEnd = /[\p{L}\d)"'’`][.:!?]$/
+nonisolated(unsafe) private let codeSign = /[;{}=]|\w\(/
+
 func readsLikeProse(_ lines: [String]) -> Bool {
     guard let first = lines.first?.drop(while: \.isWhitespace), let start = first.first,
         let word = first.split(separator: " ").first, let last = lines.last
     else { return false }
-    if !start.isASCII || first.wholeMatch(of: /([-*>]|\d+[.)]) .*/) != nil { return true }
-    if last.contains(/[\p{L}\d)"'’`][.:!?]$/) { return true }
-    if word.count > 1 && word == word.uppercased() || lines.contains(where: { $0.contains(/[;{}=]|\w\(/) }) { return false }
+    if !start.isASCII || first.wholeMatch(of: listItem) != nil { return true }
+    if last.contains(sentenceEnd) { return true }
+    if word.count > 1 && word == word.uppercased() || lines.contains(where: { $0.contains(codeSign) }) { return false }
     return start.isUppercase && word.allSatisfy { $0.isLetter || "'’,".contains($0) }
 }
 
@@ -148,6 +154,10 @@ private func lines(_ rows: [CellRow]) -> [Line] {
     var lines: [Line] = []
     for (index, row) in rows.enumerated() {
         if row.isWrapped, !lines.isEmpty {
+            // Left empty because a wide character didn't fit.
+            if row.cells.first?.width == 2, lines[lines.count - 1].cells.last?.isBlank == true {
+                lines[lines.count - 1].cells.removeLast()
+            }
             lines[lines.count - 1].cells += row.cells
             lines[lines.count - 1].rows = lines[lines.count - 1].rows.lowerBound..<index + 1
         } else {
@@ -184,5 +194,5 @@ private func wrapping(_ line: Line, _ next: Line, longest: Int) -> String? {
     guard line.end + 1 + word - replyIndent > columns else { return nil }
     let lastWord = line.end - (line.cells[..<line.end].lastIndex(where: \.isBlank).map { $0 + 1 } ?? 0)
     // A word longer than the whole width is broken where the row ends.
-    return line.end == columns && lastWord + word - replyIndent > columns - replyIndent ? "" : " "
+    return line.end > columns - next.cells[replyIndent].width && lastWord + word - replyIndent > columns - replyIndent ? "" : " "
 }

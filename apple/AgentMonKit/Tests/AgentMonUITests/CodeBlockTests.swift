@@ -143,6 +143,20 @@ import Testing
         #expect(codeBlocks(in: rows(screen, columns: 40)).isEmpty)
     }
 
+    @Test func aBlockCutOffInsideItsBodyIsLeftAlone() {
+        let screen = "      \u{1b}[36mz\u{1b}[39m = 1\n\n  \u{1b}[94mfunc\u{1b}[39m b() {}\n\n  That is all.\n\n  \u{1b}[36mls\u{1b}[39m\n\n✻ Done\n"
+        #expect(codeBlocks(in: rows(screen, columns: 40)).map(\.text) == ["ls"])
+    }
+
+    /// A wide character that doesn't fit leaves the last column empty.
+    @Test func aWideWordBrokenAtTheEdgeIsJoined() {
+        let word = String(repeating: "日本語", count: 8)
+        let code = "\u{1b}[38;5;153m\(word.prefix(19))\n  \(word.dropFirst(19))\u{1b}[39m"
+        #expect(codeBlocks(in: rows("⏺ Run this:\n\n  \(code)\n\n  That is all.\n\n✻ Done\n", columns: 41)).first?.unwrapped == word)
+        let line = "\u{1b}[38;5;153m\(word)\u{1b}[39m"
+        #expect(codeBlocks(in: rows("⏺ Run this:\n\n  \(line)\n\n  That is all.\n\n✻ Done\n", columns: 41)).first?.text == word)
+    }
+
     @Test func aWrappedWideWordIsOneWord() {
         let code = "  \u{1b}[38;5;153mecho \(String(repeating: "a", count: 29))\n  日本語日本語日本語\u{1b}[39m"
         let blocks = codeBlocks(in: rows("⏺ Run this:\n\n\(code)\n\n  That is all.\n\n✻ Done\n", columns: 40))

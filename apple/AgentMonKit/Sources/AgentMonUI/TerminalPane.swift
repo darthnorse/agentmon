@@ -23,6 +23,7 @@ struct TerminalPane: View {
     let ref: PaneRef
     let settings: AgentMonCore.Settings
     let isActive: Bool
+    var isPreview = false
     var onClose: (() -> Void)?
     @Environment(InputRouter.self) private var router
 
@@ -33,7 +34,7 @@ struct TerminalPane: View {
         TerminalContainerView(
             session: session, shownSize: session.shownSize, isActive: isActive, fontSize: settings.fontSize,
             theme: theme, router: router,
-            copiesCode: workspace.copiesCode(in: ref))
+            copiesCode: !isPreview && workspace.copiesCode(in: ref))
             .overlay { CodeBlockButtons(host: TerminalHost.host(for: session), topMargin: session.offersFit ? PillButtonStyle.minHeight + 2 * Self.fitPadding : 0) }
             .padding(.horizontal, Self.margin.width)
             .padding(.vertical, Self.margin.height)

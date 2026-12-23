@@ -2,7 +2,8 @@ import AgentMonCore
 import SwiftUI
 
 /// The question at the end of a screen: everything below the last line drawn right
-/// across, where agents start theirs. Without one, the last six lines.
+/// across, where Claude starts its own, or from the words Codex starts with. Without
+/// either, the last six lines.
 struct Question: Equatable {
     private(set) var lines: [String] = []
     /// There is more of it than fits here.
@@ -11,10 +12,10 @@ struct Question: Equatable {
     init(_ rows: [String]) {
         let rows = rows.map { String($0.trimmingCharacters(in: boxSides).reversed().drop(while: \.isWhitespace).reversed()) }
         guard let end = rows.lastIndex(where: hasWords) else { return }
-        let start = rows[...end].lastIndex(where: isTopEdge)
-        let text = rows[(start.map { $0 + 1 } ?? 0)...end].filter(hasWords)
+        let start = rows[...end].lastIndex { isTopEdge($0) || $0.hasPrefix("  Would you like to ") }
+        let text = rows[(start ?? 0)...end].filter(hasWords)
         lines = text.suffix(start == nil ? 6 : 14)
-        isCut = start != nil && text.count > lines.count
+        isCut = text.count > lines.count
         let margin = lines.map { $0.prefix(while: \.isWhitespace).count }.min() ?? 0
         lines = lines.map { String($0.dropFirst(margin)) }
     }

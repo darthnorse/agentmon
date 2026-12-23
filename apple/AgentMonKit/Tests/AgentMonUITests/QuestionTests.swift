@@ -35,7 +35,24 @@ import Testing
     @Test func plainOutputGivesItsLastSixLines() {
         let question = Question((1...9).map { "line \($0)" } + ["", ""])
         #expect(question.lines == (4...9).map { "line \($0)" })
-        #expect(!question.isCut)
+        #expect(question.isCut)
+        #expect(!Question(["one", "two"]).isCut)
         #expect(Question(["", " "]).lines == [])
+    }
+
+    /// Codex 0.178.0 draws nothing around it.
+    @Test func startsWhereCodexAsks() {
+        let asks = [
+            "  Would you like to run the following command?", "", "  Environment: local", "",
+            "  Reason: Do you approve running `touch made-by-test.txt` outside",
+            "  the read-only sandbox in the current directory?", "", "  $ touch made-by-test.txt", "",
+            "› 1. Yes, proceed (y)", "  2. Yes, and don't ask again for commands that start with `touch",
+            "     made-by-test.txt` (p)", "  3. No, and tell Codex what to do differently (esc)", "",
+            "  Press enter to confirm or esc to cancel",
+        ]
+        let question = Question([rule, "• I’ll request approval", ""] + asks)
+        #expect(question.lines.first == "  Would you like to run the following command?")
+        #expect(question.lines.count == 10)
+        #expect(!question.isCut)
     }
 }
