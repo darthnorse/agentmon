@@ -58,7 +58,7 @@ import XCTest
         XCTAssertFalse(app.buttons["Copy code block"].exists)
         app.terminate()
         app.launchSignedIn()
-        app.openSession(Hub.session.replacingOccurrences(of: "device", with: "claude"))
+        app.openSession(Hub.claude)
         let copy = app.buttons["Copy code block"].firstMatch
         XCTAssertTrue(copy.waitForExistence(timeout: 5))
         copy.tap()
@@ -66,8 +66,7 @@ import XCTest
         app.terminal.tap()
         XCTAssertTrue(app.escapeKey.waitForExistence(timeout: 5))
         app.buttons["Paste"].firstMatch.tap()
-        let session = Hub.session.replacingOccurrences(of: "device", with: "claude")
-        XCTAssertTrue(waitUntil { Hub.received(by: session) == Array("echo copied".utf8) })
+        XCTAssertTrue(waitUntil { Hub.received(by: Hub.claude) == Array("echo copied".utf8) })
     }
 
     /// Both ways the system lets an app read the clipboard without asking.

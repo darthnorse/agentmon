@@ -6,12 +6,10 @@ import SwiftUI
     import AppKit
     typealias PlatformColor = NSColor
     typealias PlatformFont = NSFont
-    typealias PlatformView = NSView
 #else
     import UIKit
     typealias PlatformColor = UIColor
     typealias PlatformFont = UIFont
-    typealias PlatformView = UIView
 #endif
 
 struct TerminalContainerView {
@@ -67,18 +65,21 @@ extension TerminalContainer {
     @ObservationIgnored private var grid = GridSize(cols: 80, rows: 24)
 
     struct Code: Equatable, Identifiable {
-        let id: Int
         let block: CodeBlock
         /// Where its first and last line on screen end, from the top of the container.
         let first: CGFloat
         let last: CGFloat
+        var id: Int { block.rows.lowerBound }
     }
 
     /// The code blocks on screen.
     private(set) var code: [Code] = []
+    /// Those around the screen, by the terminal's own count of rows, which scrolling
+    /// doesn't change.
+    @ObservationIgnored private var found: [CodeBlock] = []
     @ObservationIgnored private var search: Task<Void, Never>?
     @ObservationIgnored var findsCode = false {
-        didSet { if findsCode != oldValue { findCodeSoon(); if !findsCode { code = [] } } }
+        didSet { if findsCode != oldValue { findCode() } }
     }
 
     /// Where the view sends pastes and shortcuts instead of handling them itself.
@@ -110,8 +111,8 @@ extension TerminalContainer {
         view.onFocus = { [weak self] in
             if let self, let session = self.session { router?.onActivate?(session.ref) }
         }
-        view.onSelection = { [weak self] in self?.findCodeSoon() }
-        delegate.onScroll = { [weak self] in self?.findCodeSoon() }
+        view.onSelection = { [weak self] in self?.placeCode() }
+        delegate.onScroll = { [weak self] in self?.codeMoved() }
         delegate.onLink = { [weak self] in self?.router?.follow($0.link, isHidden: $0.isExplicit) }
         view.installColors(TerminalTheme.ansi.map {
             SwiftTerm.Color(red8: UInt16($0 >> 16), green8: UInt16($0 >> 8 & 0xff), blue8: UInt16($0 & 0xff))
@@ -188,8 +189,13 @@ extension TerminalContainer {
 
     // MARK: Code blocks
 
-    /// For when the text or its place may have changed. A program that keeps
-    /// drawing gets one search for each pause of this length.
+    func codeMoved() {
+        placeCode()
+        findCodeSoon()
+    }
+
+    /// For when the text may have changed. A program that keeps drawing gets one
+    /// search for each pause of this length.
     func findCodeSoon() {
         guard findsCode, search == nil else { return }
         search = Task { [weak self] in
@@ -200,46 +206,51 @@ extension TerminalContainer {
     }
 
     func findCode() {
-        let found = findsCode ? visibleCode() : []
-        if found != code { code = found }
+        found = findsCode ? codeAroundScreen() : []
+        placeCode()
     }
 
-    private func visibleCode() -> [Code] {
-        // The handles of a selection may be where a button would go.
-        guard let container = sequence(first: view.superview, next: \.?.superview).first(where: { $0 is TerminalContainer }) ?? nil,
-            !view.selectionActive, let screen = view.terminalContentSnapshot(region: .viewport)?.capturedRange,
-            let rows = view.terminalContentSnapshot(
-                region: .rows(max(0, screen.lowerBound - Self.codeReach)..<screen.upperBound + Self.codeReach))?.rows,
-            let first = rows.first?.absoluteRow
+    private func codeAroundScreen() -> [CodeBlock] {
+        let screen = rowsOnScreen
+        let around = max(0, screen.lowerBound - Self.codeReach)..<screen.upperBound + Self.codeReach
+        guard let rows = view.terminalContentSnapshot(region: .rows(around))?.rows, let first = rows.first?.absoluteRow
         else { return [] }
-        return codeBlocks(in: rows.map(CellRow.init)).compactMap { block in
-            let blockRows = first + block.rows.lowerBound..<first + block.rows.upperBound
-            guard blockRows.overlaps(screen) else { return nil }
-            let shown = blockRows.clamped(to: screen)
-            @MainActor func bottom(_ row: Int) -> CGFloat {
-                distanceFromTop(of: container, CGFloat(row + 1 - screen.lowerBound) * cellSize.height)
-            }
-            return Code(
-                id: blockRows.lowerBound, block: block, first: bottom(shown.lowerBound), last: bottom(shown.upperBound - 1))
-        }
+        return codeBlocks(in: rows.map(CellRow.init)).map { $0.moved(by: first) }
     }
 
     /// How many rows above and below the screen a block may reach.
     private static let codeReach = 300
 
-    private func distanceFromTop(of container: PlatformView, _ y: CGFloat) -> CGFloat {
-        #if os(macOS)
-            let inView = view.isFlipped ? view.bounds.minY + y : view.bounds.maxY - y
-            let point = container.convert(NSPoint(x: 0, y: inView), from: view)
-            return container.isFlipped ? point.y : container.bounds.height - point.y
-        #else
-            return container.convert(CGPoint(x: 0, y: view.bounds.minY + y), from: view).y
-        #endif
+    private var rowsOnScreen: Range<Int> {
+        view.terminalContentSnapshot(region: .viewport)?.capturedRange ?? 0..<0
+    }
+
+    private func placeCode() {
+        // The handles of a selection may be where a button would go.
+        let screen = found.isEmpty ? 0..<0 : rowsOnScreen
+        let placed = view.selectionActive ? [] : found.compactMap { place($0, on: screen) }
+        if placed != code { code = placed }
+    }
+
+    private func place(_ block: CodeBlock, on screen: Range<Int>) -> Code? {
+        guard block.rows.overlaps(screen),
+            let container = view.container
+        else { return nil }
+        let shown = block.rows.clamped(to: screen)
+        let height = cellSize.height
+        return Code(
+            block: block,
+            first: container.distanceFromTop(CGFloat(shown.lowerBound + 1 - screen.lowerBound) * height, in: view),
+            last: container.distanceFromTop(CGFloat(shown.upperBound - screen.lowerBound) * height, in: view))
     }
 
     // MARK: TerminalSurface
 
-    func reset() { view.resetToInitialState() }
+    func reset() {
+        view.resetToInitialState()
+        found = []
+        placeCode()
+    }
     func feed(_ data: Data) {
         view.feed(byteArray: ArraySlice(data))
         findCodeSoon()
@@ -263,6 +274,12 @@ final class SessionTerminalView: TerminalView {
     private weak var router: InputRouter?
     var onFocus: (() -> Void)?
     var onSelection: (() -> Void)?
+
+    var container: TerminalContainer? {
+        var above = superview
+        while let view = above, !(view is TerminalContainer) { above = view.superview }
+        return above as? TerminalContainer
+    }
 
     nonisolated override func selectionChanged(source: Terminal) {
         super.selectionChanged(source: source)

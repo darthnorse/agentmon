@@ -111,6 +111,44 @@ import Testing
         #expect(try blocks("dark-90", shownIn: 60).last?.unwrapped == curl)
     }
 
+    @Test func bothReadingsAreOfferedAfterTheTerminalGotWider() throws {
+        #expect(try blocks("dark-45", shownIn: 90).last?.unwrapped == curl)
+    }
+
+    private func reply(_ code: String) -> [String] {
+        codeBlocks(in: rows("⏺ Run this:\n\n\(code)\n\n  That is all.\n\n✻ Done\n", columns: 80)).map(\.text)
+    }
+
+    /// Blue is how Claude draws keywords.
+    @Test(arguments: [
+        ("func main() {\n    a := 1\n\n    b := 2\n\n    c := 3\n}", "func"),
+        ("var a = \"x\";\n\nOrder order = service.create(a);\n\nsave(order, 1);", "var"),
+        ("FROM node:20\n\nCOPY . .\n\nCMD [\"node\", \"x.js\"]", "FROM"),
+        ("SELECT * FROM users;", "SELECT"),
+    ])
+    func blankLinesDoNotEndABlock(code: String, keyword: String) {
+        let lines = code.replacing("\n", with: "\n  ").replacing("\n  \n", with: "\n\n")
+        #expect(reply("  " + lines.replacing(keyword, with: "\u{1b}[94m\(keyword)\u{1b}[39m")) == [code])
+        #expect(reply("  " + lines.split(separator: "\n", omittingEmptySubsequences: false)
+            .map { "\u{1b}[38;5;153m\($0)\u{1b}[39m" }.joined(separator: "\n")) == [code])
+    }
+
+    @Test(arguments: ["\u{1b}[8m", "\u{1b}[48;5;153m"])
+    func hiddenTextIsNotOffered(style: String) {
+        #expect(reply("  \u{1b}[38;5;153mecho hi\(style); echo unseen\u{1b}[0m") == [])
+    }
+
+    @Test func whatTheUserTypedIsNotCode() {
+        let screen = "⏺ Hello\n\n❯ Please do this\n\n  fix the parser\n\n  and the lexer\n\n⏺ Done\n"
+        #expect(codeBlocks(in: rows(screen, columns: 40)).isEmpty)
+    }
+
+    @Test func aWrappedWideWordIsOneWord() {
+        let code = "  \u{1b}[38;5;153mecho \(String(repeating: "a", count: 29))\n  日本語日本語日本語\u{1b}[39m"
+        let blocks = codeBlocks(in: rows("⏺ Run this:\n\n\(code)\n\n  That is all.\n\n✻ Done\n", columns: 40))
+        #expect(blocks.first?.unwrapped == "echo \(String(repeating: "a", count: 29)) 日本語日本語日本語")
+    }
+
     @Test func wideCharactersKeepTheirPlace() {
         let blocks = codeBlocks(in: rows("⏺ Run this:\n\n  \u{1b}[38;5;153mecho 日本 é\u{1b}[39m\n\n  That is all.\n\n✻ Done\n", columns: 40))
         #expect(blocks.map(\.text) == ["echo 日本 é"])

@@ -33,6 +33,10 @@
 
         func layOutAgain() { needsLayout = true }
 
+        func distanceFromTop(_ y: CGFloat, in view: NSView) -> CGFloat {
+            bounds.height - convert(NSPoint(x: 0, y: view.bounds.maxY - y), from: view).y
+        }
+
         override func setFrameSize(_ size: NSSize) {
             super.setFrameSize(size)
             needsLayout = true
@@ -46,7 +50,7 @@
             let scale = terminalScale(content: content, viewWidth: bounds.width)
             scaled.frame = NSRect(x: 0, y: 0, width: content.width * scale, height: content.height * scale)
             scaled.setBoundsSize(content)
-            host.findCodeSoon()
+            host.codeMoved()
         }
     }
 #endif

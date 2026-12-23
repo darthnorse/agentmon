@@ -57,6 +57,10 @@
 
         func layOutAgain() { setNeedsLayout() }
 
+        func distanceFromTop(_ y: CGFloat, in view: UIView) -> CGFloat {
+            convert(CGPoint(x: 0, y: view.bounds.minY + y), from: view).y
+        }
+
         override func layoutSubviews() {
             super.layoutSubviews()
             guard let host, let session, host.view.superview === scaled else { return }
@@ -76,7 +80,7 @@
             scroller.isScrollEnabled = scale < 1 || content.height > bounds.height + 1
             scroller.pinchGestureRecognizer?.isEnabled = scale < 1
             pinToBottom()
-            host.findCodeSoon()
+            host.codeMoved()
         }
 
         private func pinToBottom() {
@@ -91,6 +95,6 @@
             scroller.contentInset.top = max(0, bounds.height - scroller.contentSize.height)
         }
 
-        func scrollViewDidScroll(_ scrollView: UIScrollView) { host?.findCodeSoon() }
+        func scrollViewDidScroll(_ scrollView: UIScrollView) { host?.codeMoved() }
     }
 #endif

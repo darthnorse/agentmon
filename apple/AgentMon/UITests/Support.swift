@@ -6,6 +6,8 @@ import XCTest
     static let address = environment("AGENTMON_HUB")
     static let password = environment("AGENTMON_PASSWORD")
     static let session = environment("AGENTMON_SESSION")
+    /// Shows a reply of Claude's with a code block.
+    static let claude = session.replacingOccurrences(of: "device", with: "claude")
     /// Five more that only this device opens.
     static let others = ["a", "b", "c", "d", "e"].map {
         session.replacingOccurrences(of: "device", with: "side") + $0

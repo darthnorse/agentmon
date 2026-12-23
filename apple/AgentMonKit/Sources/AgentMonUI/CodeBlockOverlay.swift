@@ -14,11 +14,15 @@ extension CellRow {
                     }
                 return Cell(
                     text: cell.isBlank ? "" : cell.text, width: cell.width, foreground: color,
-                    isStyled: !cell.attribute.style.isEmpty)
+                    isStyled: !cell.attribute.style.isEmpty,
+                    isHidden: cell.attribute.style.contains(.invisible)
+                        || color != .standard && cell.attribute.fg == cell.attribute.bg)
             },
             isWrapped: row.isWrapped)
     }
 }
+
+private let buttonTouchLength: CGFloat = 44
 
 /// Where each button starts. It ends with its block's first line, or further down if
 /// something is in the way, unless the block has ended by then.
@@ -29,7 +33,7 @@ func buttonTops(_ code: [TerminalHost.Code], height: CGFloat, from top: CGFloat,
         let place = max(code.first - height, free)
         guard code.last > place + height / 2, place + height <= bottom + 1 else { continue }
         tops[code.id] = place
-        free = place + height + 2
+        free = place + buttonTouchLength
     }
     return tops
 }
@@ -37,7 +41,6 @@ func buttonTops(_ code: [TerminalHost.Code], height: CGFloat, from top: CGFloat,
 /// A copy button at the right of each code block's first line.
 struct CodeBlockButtons: View {
     private static let size = CGSize(width: 30, height: 26)
-    private static let touchHeight: CGFloat = 44
 
     let host: TerminalHost
     /// Kept free for another button.
@@ -52,7 +55,7 @@ struct CodeBlockButtons: View {
                 if let top = tops[code.id] {
                     button(code)
                         .frame(maxWidth: .infinity, alignment: .trailing)
-                        .offset(y: top - (Self.touchHeight - Self.size.height) / 2)
+                        .offset(y: top - (buttonTouchLength - Self.size.height) / 2)
                 }
             }
         }
@@ -91,9 +94,8 @@ struct CodeBlockButtons: View {
         .font(.system(size: 13, weight: .medium))
         .foregroundStyle(Palette.text)
         .frame(height: Self.size.height)
-        .background(Palette.codeButton, in: .rect(cornerRadius: 6))
-        .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.codeButtonBorder) }
-        .frame(minWidth: 44, minHeight: Self.touchHeight, alignment: .trailing)
+        .raised(in: .rect(cornerRadius: 6), fill: Palette.codeButton, border: Palette.codeButtonBorder)
+        .frame(minWidth: buttonTouchLength, minHeight: buttonTouchLength, alignment: .trailing)
         .contentShape(.rect)
         .accessibilityElement()
         .accessibilityLabel(copied == code.id ? "Copied" : "Copy code block")

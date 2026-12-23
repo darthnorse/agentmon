@@ -17,6 +17,7 @@ func terminalScale(content: CGSize, viewWidth: CGFloat) -> CGFloat {
 /// One session's terminal with its condition and the button that borrows its size.
 struct TerminalPane: View {
     static let margin = CGSize(width: 8, height: 6)
+    private static let fitPadding: CGFloat = 8
 
     let workspace: Workspace
     let ref: PaneRef
@@ -33,7 +34,7 @@ struct TerminalPane: View {
             session: session, shownSize: session.shownSize, isActive: isActive, fontSize: settings.fontSize,
             theme: theme, router: router,
             copiesCode: workspace.copiesCode(in: ref))
-            .overlay { CodeBlockButtons(host: TerminalHost.host(for: session), topMargin: session.offersFit ? 48 : 0) }
+            .overlay { CodeBlockButtons(host: TerminalHost.host(for: session), topMargin: session.offersFit ? PillButtonStyle.minHeight + 2 * Self.fitPadding : 0) }
             .padding(.horizontal, Self.margin.width)
             .padding(.vertical, Self.margin.height)
             .background(theme.background.color)
@@ -51,7 +52,7 @@ struct TerminalPane: View {
                 if session.offersFit {
                     Button("Fit to this \(deviceName)") { session.fit() }
                         .buttonStyle(PillButtonStyle())
-                        .padding(8)
+                        .padding(Self.fitPadding)
                 }
             }
     }
@@ -100,12 +101,14 @@ private struct Condition: View {
 }
 
 struct PillButtonStyle: ButtonStyle {
+    static let minHeight: CGFloat = 32
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.subheadline.weight(.medium))
             .foregroundStyle(Palette.text)
             .padding(.horizontal, 14)
-            .frame(minHeight: 32)
+            .frame(minHeight: Self.minHeight)
             .raised(in: .capsule, fill: configuration.isPressed ? Palette.selected : Palette.raised)
             .contentShape(.capsule)
     }

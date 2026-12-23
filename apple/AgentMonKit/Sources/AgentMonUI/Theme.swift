@@ -36,8 +36,8 @@ enum Palette {
 
 extension View {
     /// The surface that buttons, pills and fields sit on.
-    func raised(in shape: some InsettableShape, fill: Color = Palette.raised) -> some View {
-        background(fill, in: shape).overlay { shape.strokeBorder(Palette.ring) }
+    func raised(in shape: some InsettableShape, fill: Color = Palette.raised, border: Color = Palette.ring) -> some View {
+        background(fill, in: shape).overlay { shape.strokeBorder(border) }
     }
 }
 
