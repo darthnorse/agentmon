@@ -9,6 +9,7 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         var headers: [String: String] = [:]
         var body = ""
         var failure: URLError.Code?
+        var delay: TimeInterval = 0
 
         static func json(_ body: String, status: Int = 200, headers: [String: String] = [:]) -> Reply {
             Reply(status: status, headers: headers, body: body)
@@ -23,20 +24,31 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     }
 
     final class Script: Sendable {
-        private let state: Mutex<(replies: [Reply], received: [Received])>
+        private let answer: @Sendable (Received) -> Reply
+        private let log = Mutex<[Received]>([])
 
-        init(_ replies: [Reply]) {
-            state = Mutex((replies, []))
+        init(_ answer: @escaping @Sendable (Received) -> Reply) {
+            self.answer = answer
         }
 
-        var received: [Received] { state.withLock { $0.received } }
-
-        fileprivate func answer(_ request: Received) -> Reply {
-            state.withLock {
-                $0.received.append(request)
-                return $0.replies.isEmpty ? Reply(status: 500, body: "unscripted") : $0.replies.removeFirst()
-            }
+        /// Answers in order, whatever is asked.
+        convenience init(_ replies: [Reply]) {
+            let left = Queue(replies)
+            self.init { _ in left.next() ?? Reply(status: 500, body: "unscripted") }
         }
+
+        var received: [Received] { log.withLock { $0 } }
+
+        fileprivate func reply(to request: Received) -> Reply {
+            log.withLock { $0.append(request) }
+            return answer(request)
+        }
+    }
+
+    private final class Queue: Sendable {
+        private let replies: Mutex<[Reply]>
+        init(_ replies: [Reply]) { self.replies = Mutex(replies) }
+        func next() -> Reply? { replies.withLock { $0.isEmpty ? nil : $0.removeFirst() } }
     }
 
     private static let scripts = Mutex<[String: Script]>([:])
@@ -55,12 +67,20 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         let url = request.url!
         let script = Self.scripts.withLock { $0[url.host()!]! }
-        let reply = script.answer(Received(
+        let reply = script.reply(to: Received(
             method: request.httpMethod ?? "",
             url: url.absoluteString,
             headers: request.allHTTPHeaderFields ?? [:],
             body: request.httpBodyStream.map(Self.read) ?? ""
         ))
+        guard reply.delay == 0 else {
+            DispatchQueue.global().asyncAfter(deadline: .now() + reply.delay) { [self] in deliver(reply, from: url) }
+            return
+        }
+        deliver(reply, from: url)
+    }
+
+    private func deliver(_ reply: Reply, from url: URL) {
         if let failure = reply.failure {
             client?.urlProtocol(self, didFailWithError: URLError(failure))
             return

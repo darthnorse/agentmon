@@ -1,0 +1,260 @@
+import Foundation
+import Observation
+
+/// Where a session's output is drawn.
+@MainActor public protocol TerminalSurface: AnyObject {
+    func reset()
+    func feed(_ data: Data)
+    func setGrid(_ size: GridSize)
+    var applicationCursor: Bool { get }
+    var bracketedPaste: Bool { get }
+}
+
+/// One open pane: its connection, its size, and the way in for keys and text.
+@MainActor @Observable public final class TerminalSession {
+    public enum Phase: Sendable {
+        case connecting, live, reconnecting, tooMany, ended
+    }
+
+    public enum Role: Sendable {
+        /// The one being typed into.
+        case active
+        /// On screen beside the active one.
+        case visible
+        /// On screen as a preview, which neither types nor resizes.
+        case watching
+        /// Off screen, connected so it opens at once.
+        case warm
+        case closed
+
+        fileprivate var resizes: Bool { self == .active || self == .visible }
+        fileprivate var takesInput: Bool { resizes }
+    }
+
+    public let ref: PaneRef
+    public private(set) var phase = Phase.connecting
+    public var ctrlArmed = false
+    /// The size the surface draws at.
+    public private(set) var shownSize: GridSize?
+    public private(set) var offersFit = false
+
+    public var role = Role.closed {
+        didSet { if role != oldValue { roleChanged() } }
+    }
+
+    @ObservationIgnored public var surface: (any TerminalSurface)? {
+        didSet {
+            if let shownSize { surface?.setGrid(shownSize) }
+            flush()
+        }
+    }
+
+    @ObservationIgnored private let connection: any TerminalConnecting
+    @ObservationIgnored private let settle: Duration
+    @ObservationIgnored private let redraw: Duration
+    @ObservationIgnored private let snapshot: () async throws -> Data
+    @ObservationIgnored private let refresh: () -> Void
+    @ObservationIgnored private let onState: (StateEventFrame) -> Void
+
+    @ObservationIgnored private var sizes = SizeNegotiator(pane: nil)
+    @ObservationIgnored private var paneCount = 1
+    @ObservationIgnored private var isSuspended = false
+    @ObservationIgnored private var isOpen = false
+    /// Set until the first output of a connection, which repeats the whole screen.
+    @ObservationIgnored private var needsReset = true
+    @ObservationIgnored private var waiting = Data()
+    @ObservationIgnored private var flushing: Task<Void, Never>?
+    @ObservationIgnored private var settling: Task<Void, Never>?
+    @ObservationIgnored private var repainting: Task<Void, Never>?
+
+    /// - Parameters:
+    ///   - snapshot: The pane's screen as it is now.
+    ///   - refresh: Asks for a fresh listing of this pane's server.
+    ///   - onState: Status that arrives over the active terminal, ahead of the
+    ///     event stream.
+    public init(
+        ref: PaneRef, connection: any TerminalConnecting,
+        settle: Duration = .milliseconds(150), redraw: Duration = .milliseconds(100),
+        snapshot: @escaping () async throws -> Data, refresh: @escaping () -> Void,
+        onState: @escaping (StateEventFrame) -> Void
+    ) {
+        self.ref = ref
+        self.connection = connection
+        self.settle = settle
+        self.redraw = redraw
+        self.snapshot = snapshot
+        self.refresh = refresh
+        self.onState = onState
+        connection.onEvent = { [weak self] in self?.handle($0) }
+    }
+
+    // MARK: Input
+
+    public func press(_ key: TerminalKey) {
+        send([bytes(for: key, applicationCursor: surface?.applicationCursor ?? false)])
+    }
+
+    public func type(_ text: String) {
+        if ctrlArmed {
+            ctrlArmed = false
+            send([controlBytes(for: text)])
+        } else {
+            send([Array(text.utf8)])
+        }
+    }
+
+    public func sendText(_ text: String, submit: Bool) {
+        send(textFrames(text, bracketedPaste: surface?.bracketedPaste ?? false, submit: submit))
+    }
+
+    private func send(_ frames: [[UInt8]]) {
+        guard role.takesInput, phase != .ended else { return }
+        connection.send(frames)
+    }
+
+    // MARK: Connection
+
+    public func retryNow() {
+        if isOpen { connection.retryNow() }
+    }
+
+    /// Closes the connection and with it any claim on the size.
+    public func suspend() {
+        isSuspended = true
+        updateConnection()
+    }
+
+    public func resume() {
+        isSuspended = false
+        updateConnection()
+    }
+
+    public func end() {
+        phase = .ended
+        updateConnection()
+        flush()
+    }
+
+    private func updateConnection() {
+        let shouldBeOpen = role != .closed && !isSuspended && phase != .ended
+        guard shouldBeOpen != isOpen else { return }
+        isOpen = shouldBeOpen
+        if shouldBeOpen { connection.open() } else { connection.close() }
+    }
+
+    private func roleChanged() {
+        updateConnection()
+        if isOpen, !role.resizes, sizes.sent != nil {
+            // tmux takes a size back only when the connection that sent it ends.
+            connection.reconnect()
+        }
+        if role == .active { flush() }
+        updateSize(reported: false)
+    }
+
+    private func handle(_ event: ConnectionEvent) {
+        guard phase != .ended else { return }
+        switch event {
+        case .connecting:
+            if phase == .live { phase = .reconnecting }
+        case .open:
+            phase = .live
+            needsReset = true
+            waiting = Data()
+            repainting?.cancel()
+            sizes.connected(now: Date())
+            // A listing asked for now could be answered before tmux has applied a
+            // size sent in the same moment.
+            if !updateSize(reported: false) { refresh() }
+        case .output(let data):
+            waiting += data
+            if role == .active { flush() } else { flushSoon() }
+        case .state(let frame):
+            if role == .active { onState(frame) }
+        case .dropped:
+            phase = .reconnecting
+        case .tooMany:
+            phase = .tooMany
+        case .unauthorized:
+            phase = .reconnecting
+            refresh()
+        }
+    }
+
+    // MARK: Drawing
+
+    private func flushSoon() {
+        guard flushing == nil else { return }
+        flushing = Task { [redraw] in
+            try? await Task.sleep(for: redraw)
+            if !Task.isCancelled { flush() }
+        }
+    }
+
+    private func flush() {
+        flushing?.cancel()
+        flushing = nil
+        guard let surface, !waiting.isEmpty else { return }
+        if needsReset {
+            needsReset = false
+            surface.reset()
+        }
+        surface.feed(waiting)
+        waiting = Data()
+    }
+
+    // MARK: Size
+
+    /// The size that fits the view now.
+    public func setWanted(_ size: GridSize) {
+        settling?.cancel()
+        settling = Task { [settle] in
+            try? await Task.sleep(for: settle)
+            guard !Task.isCancelled else { return }
+            sizes.wanted = size
+            updateSize(reported: false)
+        }
+    }
+
+    /// Borrows the size from the device that has it.
+    public func fit() {
+        guard isOpen else { return }
+        sizes.fit()
+        connection.reconnect()
+    }
+
+    public func reported(_ row: SessionRow, requestedAt: Date) {
+        paneCount = row.paneCount
+        sizes.reported(pane: row.pane.size, sizedBy: row.session.sizedBy, requestedAt: requestedAt)
+        updateSize(reported: true)
+    }
+
+    /// Returns whether a size was sent.
+    @discardableResult
+    private func updateSize(reported: Bool) -> Bool {
+        sizes.mayResize = role.resizes && paneCount == 1
+        let resize = phase == .live && isOpen ? sizes.takeResize(now: Date()) : nil
+        if let resize { connection.resize(resize) }
+
+        offersFit = sizes.offersFit
+        if let shown = sizes.shown, shown != shownSize {
+            shownSize = shown
+            surface?.setGrid(shown)
+            // Output for the new size arrived while still drawing at the old one.
+            if reported, resize == nil, !needsReset { repaint() }
+        }
+        return resize != nil
+    }
+
+    /// Reads the screen over a second connection. Reopening this one would give
+    /// up its place in line for the size.
+    private func repaint() {
+        repainting?.cancel()
+        repainting = Task {
+            guard let screen = try? await snapshot(), !Task.isCancelled else { return }
+            waiting = screen
+            needsReset = true
+            flush()
+        }
+    }
+}
