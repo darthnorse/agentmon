@@ -41,6 +41,7 @@ struct HomePreview: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .contextMenu { SessionActions(row: row) }
             .accessibilityLabel("\(row.session.name), \(SessionState.blocked.name), \(row.server.name)")
             .accessibilityValue(lines.joined(separator: "\n"))
             if let session { keys(session) }

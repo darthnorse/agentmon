@@ -56,7 +56,10 @@ private struct Tab: View {
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)
-        .contextMenu { Button("Close tab", systemImage: "xmark") { workspace.close(ref) } }
+        .contextMenu {
+            Button("Close tab", systemImage: "xmark") { workspace.close(ref) }
+            if let row { SessionActions(row: row) }
+        }
         .accessibilityLabel("\(name), \(state.name)")
         .accessibilityAddTraits(isActive ? .isSelected : [])
         .id(ref)

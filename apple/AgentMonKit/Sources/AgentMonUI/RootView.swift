@@ -4,6 +4,7 @@ import SwiftUI
 public struct RootView: View {
     @State private var app: AppModel
     @State private var router = InputRouter()
+    @State private var manager = SessionManager()
 
     public init() { self.init(app: AppModel()) }
 
@@ -14,6 +15,8 @@ public struct RootView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Palette.background)
             .environment(router)
+            .environment(manager)
+            .managesSessions(manager, in: app)
             .confirmations(router)
             .alerts(of: app)
             .modifier(HardwareKeys(router: router))

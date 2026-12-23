@@ -4,6 +4,7 @@ import Network
 import Synchronization
 
 @testable import AgentMonCore
+import TestSupport
 
 /// A hub on localhost speaking just enough HTTP for event streams and terminals.
 final class FakeHub: Sendable {
@@ -201,7 +202,6 @@ extension Data {
     }
 }
 
-struct TimedOut: Error {}
 
 func within<Value: Sendable>(
     _ limit: Duration, _ work: @escaping @Sendable () async throws -> Value
@@ -214,13 +214,5 @@ func within<Value: Sendable>(
         }
         defer { group.cancelAll() }
         return try await group.next()!
-    }
-}
-
-@MainActor func eventually(_ limit: Duration = .seconds(5), _ condition: () -> Bool) async throws {
-    let deadline = ContinuousClock.now + limit
-    while !condition() {
-        guard ContinuousClock.now < deadline else { throw TimedOut() }
-        try await Task.sleep(for: .milliseconds(5))
     }
 }

@@ -1,6 +1,7 @@
 @testable import AgentMonCore
 import Foundation
 import Testing
+import TestSupport
 
 private func frame(_ session: String, _ state: SessionState) -> StateEventFrame {
     StateEventFrame(server: "s", target: "t", session: session, state: state)

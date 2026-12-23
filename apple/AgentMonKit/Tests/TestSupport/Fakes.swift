@@ -39,3 +39,14 @@ public func row(pane size: GridSize?, sizedBy: Int = 0, panes: Int = 1, name: St
 
 public let testRef = PaneRef(serverID: "s1", target: "default", paneID: "%1")
 
+public struct TimedOut: Error {
+    public init() {}
+}
+
+@MainActor public func eventually(_ limit: Duration = .seconds(5), _ condition: () -> Bool) async throws {
+    let deadline = ContinuousClock.now + limit
+    while !condition() {
+        guard ContinuousClock.now < deadline else { throw TimedOut() }
+        try await Task.sleep(for: .milliseconds(5))
+    }
+}

@@ -1,6 +1,7 @@
 @testable import AgentMonCore
 import Foundation
 import Testing
+import TestSupport
 
 @MainActor @Suite struct TerminalConnectionTests {
     @MainActor final class Log {

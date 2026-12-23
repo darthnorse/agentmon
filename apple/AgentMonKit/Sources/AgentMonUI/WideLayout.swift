@@ -74,6 +74,7 @@ struct WideLayout: View {
             }
             Spacer()
             JumpButton(app: app, workspace: workspace)
+            NewSessionButton()
             AppMenu(app: app)
         }
         .buttonStyle(RoundButtonStyle())

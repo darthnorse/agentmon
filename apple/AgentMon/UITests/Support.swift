@@ -17,6 +17,11 @@ import XCTest
         Array(FileManager.default.contents(atPath: environment("AGENTMON_KEYS") + "/" + session) ?? Data())
     }
 
+    static func report(_ status: String, for session: String) {
+        FileManager.default.createFile(
+            atPath: environment("AGENTMON_KEYS") + "/status/" + session, contents: Data(status.utf8))
+    }
+
     private static func environment(_ name: String) -> String {
         ProcessInfo.processInfo.environment[name] ?? ""
     }
@@ -32,8 +37,9 @@ import XCTest
     /// XCTest waits for animations to end before every step, and a blinking
     /// cursor never does. Naming the hub keeps the tests off any other one this
     /// simulator is signed in to. No sessions are open from an earlier test.
-    func start() {
+    func start(alertsOnDone: Bool = false) {
         launchArguments = ["-steadyCursor", "YES", "-hubAddress", Hub.address, "-openPanes", ""]
+        if alertsOnDone { launchArguments += ["-alertOnDone", "<true/>"] }
         launch()
     }
 

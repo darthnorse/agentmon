@@ -12,6 +12,7 @@ struct SessionListView: View {
                 HStack {
                     Text("Sessions").font(.system(size: 32, weight: .bold, design: .rounded))
                     Spacer()
+                    NewSessionButton()
                     AppMenu(app: app)
                 }
                 .padding(.bottom, 8)
@@ -44,6 +45,8 @@ struct SessionListView: View {
                             SessionRowView(row: row, state: app.state(row), since: app.states.since(row.key))
                         }
                         .buttonStyle(.plain)
+                        .contextMenu { SessionActions(row: row) }
+                        .swipeActions { SessionActions(row: row) }
                         .overlay(alignment: .bottom) { Palette.divider.frame(height: 1) }
                     }
                 }
@@ -53,6 +56,7 @@ struct SessionListView: View {
             .frame(maxWidth: 700)
             .frame(maxWidth: .infinity)
         }
+        .swipeActionsContainer()
         .foregroundStyle(Palette.text)
         .background(Palette.background)
         .onChange(of: workspace.longestBlocked.flatMap { $0.pane.size == nil ? nil : $0.ref }, initial: true) {

@@ -1,6 +1,7 @@
 @testable import AgentMonCore
 import Foundation
 import Testing
+import TestSupport
 
 private let me = #"{"principalId":"p","username":"dev","displayName":"Dev","csrfToken":"csrf-1"}"#
 private let key = SessionKey(serverID: "s1", target: "default", session: "api")

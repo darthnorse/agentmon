@@ -30,6 +30,15 @@ extension View {
         #endif
     }
 
+    /// A Mac sheet is only as large as its content says.
+    func sheetSize() -> some View {
+        #if os(macOS)
+            frame(width: 420, height: 440)
+        #else
+            presentationDetents([.medium, .large])
+        #endif
+    }
+
     /// For addresses and user names, which autocorrect would spoil.
     func plainText() -> some View {
         #if os(macOS)

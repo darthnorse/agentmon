@@ -59,8 +59,7 @@ import TestSupport
         #expect(keys.sent == [])
         feed(host, "\u{1b}[?1002h\u{1b}[?1006h")
         host.view.scrollWheel(with: wheel)
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(String(decoding: keys.sent, as: UTF8.self).hasPrefix("\u{1b}[<64;"))
+        try await eventually { String(decoding: keys.sent, as: UTF8.self).hasPrefix("\u{1b}[<64;") }
     }
 
     @Test func typedTextReachesTheSession() {
@@ -128,9 +127,8 @@ import TestSupport
         container.show(host, session)
         container.layoutSubtreeIfNeeded()
         session.reported(row(pane: GridSize(cols: 80, rows: 24)), requestedAt: Date())
-        try await Task.sleep(for: .milliseconds(100))
         let fitting = try #require(fittingGrid(in: CGSize(width: 600, height: 400), cell: host.cellSize))
-        #expect(keys.log == ["open", "resize \(fitting.cols)x\(fitting.rows)"])
+        try await eventually { keys.log == ["open", "resize \(fitting.cols)x\(fitting.rows)"] }
     }
 
     @Test func aSessionSizedElsewhereIsScaledToTheWidthAndPinnedToTheBottom() {

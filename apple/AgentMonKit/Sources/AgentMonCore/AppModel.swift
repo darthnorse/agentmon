@@ -197,6 +197,40 @@ import Observation
         if let row = row(for: key) { workspace?.openSession(row.ref) }
     }
 
+    public func createSession(serverID: String, name: String, folder: String, command: String) async throws {
+        func given(_ text: String) -> String? {
+            let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return text.isEmpty ? nil : text
+        }
+        let session = try await manage {
+            try await $0.createSession(serverID: serverID, name: name, cwd: given(folder), command: given(command))
+        }
+        await fleet?.refresh(serverID: serverID)
+        await open(SessionKey(serverID: serverID, target: session.target, session: session.name))
+    }
+
+    public func rename(_ key: SessionKey, to name: String) async throws {
+        _ = try await manage { try await $0.renameSession(key, to: name) }
+        await fleet?.refresh(serverID: key.serverID)
+    }
+
+    /// Ends the session for every device.
+    public func kill(_ key: SessionKey) async throws {
+        try await manage { try await $0.killSession(key) }
+        for ref in workspace?.open ?? [] where fleet?.row(for: ref)?.key == key { workspace?.close(ref) }
+        await fleet?.refresh(serverID: key.serverID)
+    }
+
+    private func manage<Value: Sendable>(_ work: (HubClient) async throws -> Value) async throws -> Value {
+        guard let client else { throw HubError.unauthorized }
+        do {
+            return try await work(client)
+        } catch HubError.unauthorized {
+            signedOut()
+            throw HubError.unauthorized
+        }
+    }
+
     private func row(for key: SessionKey) -> SessionRow? { fleet?.rows.first { $0.key == key } }
 
     private func makeSession(_ ref: PaneRef, client: HubClient, fleet: Fleet) -> TerminalSession {

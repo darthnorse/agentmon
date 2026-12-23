@@ -78,6 +78,7 @@ private struct SidebarRow: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .contextMenu { SessionActions(row: row) }
         .accessibilityLabel("\(row.session.name), \(state.name)")
         .accessibilityAddTraits(isActive ? .isSelected : [])
     }

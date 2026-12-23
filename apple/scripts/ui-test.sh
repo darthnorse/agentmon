@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 [ $# -gt 0 ] || set -- "iPhone Duo" "iPad Pro 11-inch (M5)" "iPhone 18 Pro"
 
 out=$PWD/.build/ui-test
-rm -rf "$out" && mkdir -p "$out/keys"
+rm -rf "$out" && mkdir -p "$out/keys" "$out/keys/status"
 sessions=(asks)
 for i in $(seq $#); do sessions+=("device$i" "side$i"{a,b,c,d,e}); done
 
@@ -40,7 +40,16 @@ for device in "$@"; do
 done
 wait "${booting[@]}"
 
-$(sed -n 's/^status: \([^ ]*\).*/\1/p' "$out/hub.log") asks blocked > /dev/null
+status=$(sed -n 's/^status: \([^ ]*\).*/\1/p' "$out/hub.log")
+"$status" asks blocked > /dev/null
+# A test changes a session's status by writing it to a file named after it.
+(while sleep 0.2; do
+  for file in "$out"/keys/status/*; do
+    [ -s "$file" ] || continue
+    "$status" "$(basename "$file")" "$(cat "$file")" > /dev/null
+    rm "$file"
+  done
+done) & pids+=($!)
 address=$(sed -n 's/^ready: \([^ ]*\).*/\1/p' "$out/hub.log")
 
 i=0
@@ -54,11 +63,11 @@ for device in "$@"; do
 done
 
 failed=0
-i=0
+i=1
 for device in "$@"; do
   if wait "${pids[$i]}"; then result=ok; else result=FAIL; failed=1; fi
-  i=$((i + 1))
   echo "$result  $device ($out/device$i.log)"
   grep -E "error: -|Test Case.*(passed|failed)|xcodebuild: error" "$out/device$i.log" | sort -u || true
+  i=$((i + 1))
 done
 exit $failed

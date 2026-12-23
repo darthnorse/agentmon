@@ -57,6 +57,7 @@ struct SessionTile: View {
             }
             .accessibilityLabel("\(name), \(state.name)")
             .draggable(ref.dragText)
+            .contextMenu { if let row { SessionActions(row: row) } }
 
             if workspace.arrangement == .maximized {
                 icon("arrow.down.right.and.arrow.up.left", "Back to the grid") { workspace.showGrid() }
