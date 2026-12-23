@@ -9,7 +9,7 @@ simulators against a throwaway hub, agent and tmux server. "Left" needs a person
 |---|---|---|---|---|
 | 1 | Keyboard and key row always appear; the keys work in Claude Code | `KeyboardTests`: the row comes with the keyboard, every key arrives as the right bytes. Folding and unfolding the Duo: `NarrowTests` | Try the keys in Claude Code on the Duo, folded and unfolded | |
 | 2 | iPad: 20 keyboard rounds never shift the layout | `KeyboardTests.testTheTerminalComesBackToWhereItWas`; a long message leaves the terminal its size | Repeat on the iPad | |
-| 3 | Hardware keyboard on iPad and Mac | iPad: ⌘., Ctrl+C, ⌘V, ⌥1 and the menu shortcuts. The message box stays above the key row (skipped when the simulator won't put its on-screen keyboard away). ⌘C and the Mac: only the key mapping, in unit tests | A real keyboard on both, Return and Shift+Return above all, since the simulator can't send them | |
+| 3 | Hardware keyboard on iPad and Mac | iPad: ⌘., Ctrl+C, ⌘V, ⌥1 and the menu shortcuts. There is no key row with one connected. ⌘C and the Mac: only the key mapping, in unit tests | A real keyboard on both, Return and Shift+Return above all, since the simulator can't send them | |
 | 4 | Two devices: Fit, and the size given back | Size rules in unit tests against recorded connections; the agent's part in Go tests | Mac grid and Duo on the same session | |
 | 5 | Current within 2 seconds after 10 minutes in the background | Reconnecting in unit tests | On a device | |
 | 6 | A session that needs input shows it, with an alert | `ManageTests.testABannerOpensItsSession`; alert rules in unit tests | Notifications on the Mac | |
@@ -50,6 +50,7 @@ Each names what it costs if it turns out wrong.
 - **Task 8:** appCommand takes the digit-row position and characters instead of a raw key code, which differs per platform — cost if wrong: none
 - **Task 8:** pastes and shortcuts go through one InputRouter that knows the active session — cost if wrong: none
 - **Task 8:** the key row shows only with the keyboard, as spec 7.1 says, though the mockup draws it in the message box — cost if wrong: owner may want it always visible
+- **Owner, 2026-12-23:** no key row while a hardware keyboard is connected, not even if the on-screen keyboard is brought up — cost if wrong: Esc, Tab and Ctrl then come only from the hardware keyboard
 - **Task 8:** our own tap recognizer focuses the terminal, because SwiftTerm hands the first tap to mouse-tracking programs without showing the keyboard — cost if wrong: that tap also reaches the program
 - **Task 9:** the UI tests relaunch the app after sign-in, because the system's Save Password sheet freezes when tapped mid-fade — cost if wrong: none
 - **Task 9:** -steadyCursor launch argument, for UI tests only (XCTest waits for a blinking cursor for ever) — cost if wrong: none

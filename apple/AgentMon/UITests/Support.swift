@@ -39,8 +39,9 @@ import XCTest
     /// XCTest waits for animations to end before every step, and a blinking
     /// cursor never does. Naming the hub keeps the tests off any other one this
     /// simulator is signed in to. No sessions are open from an earlier test.
-    func start(alertsOnDone: Bool = false) {
+    func start(alertsOnDone: Bool = false, hardwareKeyboard: Bool = false) {
         launchArguments = ["-steadyCursor", "YES", "-hubAddress", Hub.address, "-openPanes", ""]
+        if hardwareKeyboard { launchArguments += ["-hardwareKeyboard", "YES"] }
         if alertsOnDone { launchArguments += ["-alertOnDone", "<true/>"] }
         launch()
     }

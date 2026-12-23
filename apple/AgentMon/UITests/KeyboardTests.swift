@@ -66,38 +66,25 @@ import XCTest
         expect([0x1b, 0x5b, 0x41], "Up") { app.typeKey(XCUIKeyboardKey.upArrow, modifierFlags: []) }
     }
 
-    func testTheMessageBoxClearsTheKeyRowWithAHardwareKeyboard() throws {
-        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
+    /// The on-screen keyboard still comes up in the simulator, and shows that the
+    /// field has focus.
+    func testAHardwareKeyboardNeedsNoKeyRow() {
         start()
-        for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
-            XCUIDevice.shared.orientation = orientation
-            app.message.tap()
-            XCTAssertTrue(waitUntil { app.escapeKey.isHittable })
-            var edges: (message: CGFloat, row: CGFloat)?
-            for _ in 1...3 where edges == nil { edges = edgesWithAHardwareKeyboard() }
-            guard let (message, row) = edges else { throw XCTSkip("The simulator kept its on-screen keyboard") }
-            XCTAssertLessThanOrEqual(message, row, "\(orientation.rawValue)")
-            app.hideKeyboard()
+        app.start(hardwareKeyboard: true)
+        app.openSession()
+        for field in [app.terminal, app.message] {
+            field.tap()
+            XCTAssertTrue(waitUntil { app.keyboards.firstMatch.isHittable }, "\(field)")
+            XCTAssertFalse(app.escapeKey.exists, "\(field)")
         }
-    }
-
-    /// The bottom of the message box and the top of the key row. A hardware key puts
-    /// the on-screen keyboard away and leaves the row, but the simulator brings the
-    /// keyboard back a second later: nil when that was too soon to measure.
-    private func edgesWithAHardwareKeyboard() -> (message: CGFloat, row: CGFloat)? {
-        func isRowAlone() -> Bool { app.escapeKey.frame.maxY > app.frame.maxY - 20 }
-        app.typeKey("a", modifierFlags: [])
-        guard waitUntil(timeout: 2, isRowAlone) else { return nil }
-        // The box is still sliding down.
-        RunLoop.current.run(until: .now + 0.3)
-        let edges = (app.message.frame.maxY, app.escapeKey.frame.minY)
-        return isRowAlone() ? edges : nil
+        XCTAssertLessThanOrEqual(app.message.frame.maxY, app.keyboards.firstMatch.frame.minY)
     }
 
     func testTurningTheDeviceAfterTheKeyboardLeavesTheMessageBoxAtTheBottom() {
         start()
         let atBottom = app.message.frame
         XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(waitUntil(timeout: 10) { app.frame.width > app.frame.height })
         app.message.tap()
         XCTAssertTrue(waitUntil { app.escapeKey.isHittable })
         app.hideKeyboard()

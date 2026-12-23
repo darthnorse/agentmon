@@ -314,9 +314,11 @@ final class SessionTerminalView: TerminalView {
 
         override func paste(_ sender: Any) { router?.pasteClipboard() }
     #else
+        private var keyRow: KeyboardBar?
+
         fileprivate func attach(_ router: InputRouter?) {
             self.router = router
-            inputAccessoryView = router.map { KeyboardBar(router: $0, field: self) }
+            keyRow = router.map { KeyboardBar(router: $0, field: self) }
             keyboardAppearance = .dark
         }
 
@@ -398,3 +400,7 @@ extension RGB {
     func clipboardCopy(source: TerminalView, content: Data) {}
     func clipboardRead(source: TerminalView) -> Data? { nil }
 }
+
+#if os(iOS)
+    extension SessionTerminalView: KeyRowField {}
+#endif

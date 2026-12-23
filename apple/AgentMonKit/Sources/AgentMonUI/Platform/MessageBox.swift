@@ -143,7 +143,7 @@ import SwiftUI
             view.keyboardAppearance = .dark
             view.textContainerInset = UIEdgeInsets(top: Self.inset, left: 0, bottom: Self.inset, right: 0)
             view.accessibilityIdentifier = "message"
-            view.inputAccessoryView = KeyboardBar(router: router, field: view)
+            view.keyRow = KeyboardBar(router: router, field: view)
             view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             return view
         }
@@ -174,7 +174,8 @@ import SwiftUI
         }
     }
 
-    private final class MessageTextView: UITextView {
+    private final class MessageTextView: UITextView, KeyRowField {
+        var keyRow: KeyboardBar?
         weak var router: InputRouter?
         var onSend: (() -> Void)?
         var onPasteFiles: (() -> Void)?
@@ -182,6 +183,9 @@ import SwiftUI
 
         init() {
             super.init(frame: .zero, textContainer: nil)
+            // The system's own shortcuts, which a hardware keyboard would bring up here.
+            inputAssistantItem.leadingBarButtonGroups = []
+            inputAssistantItem.trailingBarButtonGroups = []
             placeholder.font = .preferredFont(forTextStyle: .body)
             placeholder.adjustsFontForContentSizeCategory = true
             placeholder.textColor = UIColor(Palette.secondaryText)
