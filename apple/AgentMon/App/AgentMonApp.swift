@@ -3,6 +3,8 @@ import SwiftUI
 
 @main
 struct AgentMonApp: App {
+    init() { receiveNotifications() }
+
     var body: some Scene {
         #if os(macOS)
             // A single window: closing it quits, which gives the sessions' sizes

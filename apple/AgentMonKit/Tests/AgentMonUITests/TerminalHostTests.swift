@@ -114,13 +114,6 @@ import TestSupport
         #expect(host.view.isDescendant(of: old), "back on screen, as after scrolling")
     }
 
-    @Test func theLastLinesLeaveOutBordersAndTheMargin() {
-        let (host, session, keys) = open(GridSize(cols: 40, rows: 12))
-        keys.onEvent?(.output(Data("old\r\n╭──────╮\r\n│ Push it?     │\r\n│              │\r\n│ ❯ 1. Yes     │\r\n│   2. No      │\r\n╰──────╯\r\n\r\n".utf8)))
-        #expect(host.lastLines(3) == ["Push it?", "❯ 1. Yes", "  2. No"])
-        withExtendedLifetime(session) {}
-    }
-
     @Test func theContainerAsksForWhatFits() async throws {
         let (host, session, keys) = open()
         let container = TerminalContainer(frame: NSRect(x: 0, y: 0, width: 600, height: 400))

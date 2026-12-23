@@ -1,24 +1,39 @@
 import AgentMonCore
 import SwiftUI
 
-/// The last lines that say something. Agents draw their questions in a box, whose
-/// sides and margin would only take up the little room there is.
-func previewLines(_ rows: [String], count: Int) -> [String] {
-    let lines = rows
-        .map { String($0.trimmingCharacters(in: boxSides).reversed().drop(while: \.isWhitespace).reversed()) }
-        .filter { $0.contains { $0.isLetter || $0.isNumber } }
-        .suffix(count)
-    let margin = lines.map { $0.prefix(while: \.isWhitespace).count }.min() ?? 0
-    return lines.map { String($0.dropFirst(margin)) }
+/// The question at the end of a screen: everything below the last line drawn right
+/// across, where agents start theirs. Without one, the last six lines.
+struct Question: Equatable {
+    private(set) var lines: [String] = []
+    /// There is more of it than fits here.
+    private(set) var isCut = false
+
+    init(_ rows: [String]) {
+        let rows = rows.map { String($0.trimmingCharacters(in: boxSides).reversed().drop(while: \.isWhitespace).reversed()) }
+        guard let end = rows.lastIndex(where: hasWords) else { return }
+        let start = rows[...end].lastIndex(where: isTopEdge)
+        let text = rows[(start.map { $0 + 1 } ?? 0)...end].filter(hasWords)
+        lines = text.suffix(start == nil ? 6 : 14)
+        isCut = start != nil && text.count > lines.count
+        let margin = lines.map { $0.prefix(while: \.isWhitespace).count }.min() ?? 0
+        lines = lines.map { String($0.dropFirst(margin)) }
+    }
 }
 
 private let boxSides = CharacterSet(charactersIn: "│┃|")
+private func hasWords(_ row: String) -> Bool { row.contains { $0.isLetter || $0.isNumber } }
+private func isTopEdge(_ row: String) -> Bool {
+    let row = row.trimmingCharacters(in: .whitespaces)
+    return row.count > 10 && row.allSatisfy { "─━╭╮┌┐┏┓".contains($0) }
+}
 
 /// The session that has waited longest, answered without opening it.
 struct HomePreview: View {
     let app: AppModel
     let workspace: Workspace
     let row: SessionRow
+    /// Another session can take this place just as a key is pressed.
+    @State private var isArmed = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -28,11 +43,7 @@ struct HomePreview: View {
                         StatusDot(state: .blocked, size: 9)
                         Text(row.session.name).font(.system(size: 18, weight: .bold, design: .rounded)).lineLimit(1)
                         Spacer(minLength: 8)
-                        TimelineView(.everyMinute) { time in
-                            Text(statusText(.blocked, since: app.states.since(row.key), now: max(time.date, .now)))
-                                .font(.system(size: 15))
-                                .foregroundStyle(Palette.blocked)
-                        }
+                        StatusText(state: .blocked, since: app.states.since(row.key), size: 15)
                     }
                     .padding(.horizontal, 14)
                     .frame(minHeight: 46)
@@ -43,12 +54,17 @@ struct HomePreview: View {
             .buttonStyle(.plain)
             .contextMenu { SessionActions(row: row) }
             .accessibilityLabel("\(row.session.name), \(SessionState.blocked.name), \(row.server.name)")
-            .accessibilityValue(lines.joined(separator: "\n"))
+            .accessibilityValue(question.lines.joined(separator: "\n"))
             if let session { keys(session) }
         }
         .foregroundStyle(Palette.text)
         .background(Palette.card)
         .clipShape(.rect(cornerRadius: 20))
+        .task(id: row.ref) {
+            isArmed = false
+            try? await Task.sleep(for: .seconds(1))
+            isArmed = !Task.isCancelled
+        }
     }
 
     /// Nil for an older agent, which doesn't say how wide its lines are.
@@ -56,15 +72,17 @@ struct HomePreview: View {
         row.pane.size != nil && workspace.preview == row.ref ? workspace.session(for: row.ref) : nil
     }
 
-    private var lines: [String] {
-        guard let session, session.revision > 0 else { return [] }
-        return TerminalHost.host(for: session).lastLines(6)
+    private var question: Question {
+        guard let session, session.revision > 0 else { return Question([]) }
+        return TerminalHost.host(for: session).question
     }
 
     private var text: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            ForEach(Array(lines.enumerated()), id: \.offset) { Text($1).lineLimit(1) }
-            if lines.isEmpty { Text(" ") }
+        let question = question
+        return VStack(alignment: .leading, spacing: 3) {
+            if question.isCut { Text("⋯ more above").foregroundStyle(Palette.secondaryText) }
+            ForEach(Array(question.lines.enumerated()), id: \.offset) { Text($1).lineLimit(4) }
+            if question.lines.isEmpty { Text(" ") }
         }
         .font(.system(size: 13, design: .monospaced))
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -90,7 +108,7 @@ struct HomePreview: View {
             }
         }
         .padding(9)
-        .disabled(session.phase != .live)
+        .disabled(session.phase != .live || !isArmed)
         .opacity(session.phase == .live ? 1 : 0.5)
     }
 }

@@ -16,9 +16,9 @@
     /// pinched up to its own size and panned.
     final class TerminalContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         private let scroller = UIScrollView()
-        private let scaled = UIView()
-        private var host: TerminalHost?
-        private var session: TerminalSession?
+        let scaled = UIView()
+        var host: TerminalHost?
+        var session: TerminalSession?
         var isActive = false
         private var laidOut: (container: CGSize, content: CGSize) = (.zero, .zero)
 
@@ -50,20 +50,12 @@
 
         @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
-        func show(_ host: TerminalHost, _ session: TerminalSession) {
-            if host !== self.host { scaled.addSubview(host.view) }
-            self.host = host
-            self.session = session
-            setNeedsLayout()
-        }
-
-        /// Not in `show`, which still runs once for a container being replaced.
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            guard window != nil, let host, host.view.superview !== scaled else { return }
-            scaled.addSubview(host.view)
-            setNeedsLayout()
+            takeTerminalBack()
         }
+
+        func layOutAgain() { setNeedsLayout() }
 
         override func layoutSubviews() {
             super.layoutSubviews()

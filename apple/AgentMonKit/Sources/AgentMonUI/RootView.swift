@@ -22,8 +22,11 @@ public struct RootView: View {
             .modifier(HardwareKeys(router: router))
             .followsLifecycle(of: app)
             .preferredColorScheme(.dark)
-            .task { await app.launch() }
-            .onChange(of: activeSession?.ref, initial: true) { router.session = activeSession }
+            .task {
+                await app.launch()
+                for await key in Notifications.shared.opened { await app.open(key) }
+            }
+            .onChange(of: activeSession.map(ObjectIdentifier.init), initial: true) { router.session = activeSession }
     }
 
     private var activeSession: TerminalSession? {

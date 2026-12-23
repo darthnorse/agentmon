@@ -13,9 +13,9 @@
     /// Shows a terminal at its own size when that fits, and scaled down to the
     /// container's width when another device has made it larger.
     final class TerminalContainer: NSView {
-        private let scaled = NSView()
-        private var host: TerminalHost?
-        private var session: TerminalSession?
+        let scaled = NSView()
+        var host: TerminalHost?
+        var session: TerminalSession?
         var isActive = false
 
         override init(frame: NSRect) {
@@ -26,20 +26,12 @@
 
         @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
-        func show(_ host: TerminalHost, _ session: TerminalSession) {
-            if host !== self.host { scaled.addSubview(host.view) }
-            self.host = host
-            self.session = session
-            needsLayout = true
-        }
-
-        /// Not in `show`, which still runs once for a container being replaced.
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            guard window != nil, let host, host.view.superview !== scaled else { return }
-            scaled.addSubview(host.view)
-            needsLayout = true
+            takeTerminalBack()
         }
+
+        func layOutAgain() { needsLayout = true }
 
         override func setFrameSize(_ size: NSSize) {
             super.setFrameSize(size)

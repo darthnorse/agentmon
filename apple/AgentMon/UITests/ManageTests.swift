@@ -50,6 +50,8 @@ import XCTest
         XCTAssertTrue(app.buttons["alert"].waitForExistence(timeout: 10))
         // It may tell of a session that another device's test finished just now.
         app.buttons["alert"].tap()
+        // The tap is lost if that banner is just making way for another.
+        if !app.message.waitForExistence(timeout: 2) { app.buttons["alert"].tap() }
         XCTAssertTrue(app.message.waitForExistence(timeout: 5))
         XCTAssertTrue(app.message.label.hasPrefix("Message device"), app.message.label)
     }

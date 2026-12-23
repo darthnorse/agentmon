@@ -47,7 +47,10 @@ import Observation
     @ObservationIgnored public var surface: (any TerminalSurface)? {
         didSet {
             if let shownSize { surface?.setGrid(shownSize) }
-            flush()
+            if missedOutput {
+                missedOutput = false
+                repaint()
+            }
         }
     }
 
@@ -65,6 +68,9 @@ import Observation
     /// Set until the first output of a connection, which repeats the whole screen.
     @ObservationIgnored private var needsReset = true
     @ObservationIgnored private var waiting = Data()
+    /// Output is not kept while there is nowhere to draw it, or a busy session
+    /// that is never looked at would fill the memory.
+    @ObservationIgnored private var missedOutput = false
     @ObservationIgnored private var flushing: Task<Void, Never>?
     @ObservationIgnored private var settling: Task<Void, Never>?
     @ObservationIgnored private var repainting: Task<Void, Never>?
@@ -169,6 +175,10 @@ import Observation
             connection.reconnect()
         }
         if role == .active { flush() }
+        if !role.resizes {
+            settling?.cancel()
+            sizes.wanted = nil
+        }
         updateSize(reported: false)
     }
 
@@ -181,12 +191,15 @@ import Observation
             phase = .live
             needsReset = true
             waiting = Data()
+            missedOutput = false
             repainting?.cancel()
             repainting = nil
             sizes.connected(now: Date())
             // A listing asked for now could be answered before tmux has applied a
             // size sent in the same moment.
             if !updateSize(reported: false) { refresh() }
+        case .output where surface == nil:
+            missedOutput = true
         case .output(let data):
             waiting += data
             if repainting != nil { sinceRepaint += data }
@@ -228,9 +241,11 @@ import Observation
 
     // MARK: Size
 
-    /// The size that fits the view now.
+    /// The size that fits the view now. A preview's is not wanted, not even once
+    /// the session moves to a larger view.
     public func setWanted(_ size: GridSize) {
         settling?.cancel()
+        guard role.resizes else { return }
         settling = Task { [settle] in
             try? await Task.sleep(for: settle)
             guard !Task.isCancelled else { return }

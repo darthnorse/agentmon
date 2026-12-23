@@ -47,6 +47,7 @@ public enum Arrangement: Sendable {
     }
 
     /// Most recent first.
+    @ObservationIgnored private var isSuspended = false
     @ObservationIgnored private var recent: [PaneRef]
     @ObservationIgnored private var activeInGrid: PaneRef?
     @ObservationIgnored private var sessions: [PaneRef: TerminalSession] = [:]
@@ -58,7 +59,7 @@ public enum Arrangement: Sendable {
 
     private static let connectedWhenNarrow = 4
 
-    /// - Parameter onSeen: Tells the hub that a session's result has been seen.
+    /// - Parameter onSeen: A session's result has been seen.
     public init(
         fleet: Fleet, states: SessionStates, settings: Settings,
         makeSession: @escaping (PaneRef) -> TerminalSession, onSeen: @escaping (SessionKey) -> Void
@@ -80,6 +81,7 @@ public enum Arrangement: Sendable {
     public func session(for ref: PaneRef) -> TerminalSession {
         if let session = sessions[ref] { return session }
         let session = makeSession(ref)
+        if isSuspended { session.suspend() }
         sessions[ref] = session
         fleet.track(session)
         return session
@@ -95,6 +97,8 @@ public enum Arrangement: Sendable {
     // MARK: Changing what is open
 
     public func openSession(_ ref: PaneRef) {
+        // tmux starts its numbering over, so a new session can have an old id.
+        if sessions[ref]?.phase == .ended { discard(ref) }
         if !open.contains(ref) {
             open.append(ref)
             settings.openPanes = open
@@ -196,7 +200,6 @@ public enum Arrangement: Sendable {
         guard key != states.focused else { return }
         states.focus(key)
         if let key {
-            states.markSeen(key)
             onSeen(key)
         }
     }
@@ -204,8 +207,16 @@ public enum Arrangement: Sendable {
     // MARK: Lifecycle
 
     /// Closing the terminals gives their sizes back to other devices.
-    public func suspend() { sessions.values.forEach { $0.suspend() } }
-    public func resume() { sessions.values.forEach { $0.resume() } }
+    public func suspend() {
+        isSuspended = true
+        sessions.values.forEach { $0.suspend() }
+    }
+
+    public func resume() {
+        isSuspended = false
+        sessions.values.forEach { $0.resume() }
+    }
+
     public func retryNow() { sessions.values.forEach { $0.retryNow() } }
 
     /// For signing out. The list stays, for signing in again.

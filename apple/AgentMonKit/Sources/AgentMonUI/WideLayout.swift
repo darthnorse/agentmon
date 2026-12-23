@@ -23,7 +23,7 @@ struct WideLayout: View {
                         // would leave the screen.
                         stage.offset(y: -max(0, lift - spaceBelow))
                         if let active = workspace.active {
-                            MessageBox(workspace: workspace, ref: active, name: name(of: active))
+                            MessageBox(workspace: workspace, ref: active, name: app.name(of: active))
                                 .background(Palette.background)
                                 .offset(y: -lift)
                         }
@@ -39,7 +39,6 @@ struct WideLayout: View {
 
     private var isSidebarVisible: Bool { app.settings.sidebarVisible ?? (size.width >= 700) }
     private var spaceBelow: CGFloat { workspace.arrangement == .grid ? max(0, spaceBelowActive) : 0 }
-    private func name(of ref: PaneRef) -> String { fleet.row(for: ref)?.session.name ?? "session" }
 
     @ViewBuilder private var stage: some View {
         Group {

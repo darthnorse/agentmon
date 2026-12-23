@@ -70,6 +70,14 @@ extension AppModelTests {
             #expect(it.app.banner == nil)
         }
 
+        @Test func aSessionCanBeOpenedBeforeAnythingIsListed() async throws {
+            let it = AppModelTests.Fixture()
+            await it.app.launch()
+            #expect(it.app.fleet?.rows.isEmpty == true)
+            await it.app.open(SessionKey(serverID: "s1", target: "default", session: "api"))
+            #expect(it.app.workspace?.active == testRef)
+        }
+
         @Test func signingOutTakesTheBannerAway() async throws {
             let (it, _) = try await ready()
             it.app.receive(frame(.blocked))

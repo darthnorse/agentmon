@@ -35,6 +35,23 @@ struct TerminalContainerView {
     }
 }
 
+extension TerminalContainer {
+    func show(_ host: TerminalHost, _ session: TerminalSession) {
+        if host !== self.host { scaled.addSubview(host.view) }
+        self.host = host
+        self.session = session
+        layOutAgain()
+    }
+
+    /// For when it has moved to a window. Not in `show`, which still runs once for
+    /// a container being replaced.
+    func takeTerminalBack() {
+        guard window != nil, let host, host.view.superview !== scaled else { return }
+        scaled.addSubview(host.view)
+        layOutAgain()
+    }
+}
+
 /// The terminal view behind one session, kept for as long as the session is open.
 /// Containers borrow it, so changing layout keeps its contents and scrollback.
 @MainActor final class TerminalHost: TerminalSurface {
@@ -119,9 +136,7 @@ struct TerminalContainerView {
         if view.getSelection()?.isEmpty == false { view.copy(self) }
     }
 
-    func lastLines(_ count: Int) -> [String] {
-        previewLines(view.terminalContentSnapshot(region: .viewport)?.rows.map(\.text) ?? [], count: count)
-    }
+    var question: Question { Question(view.terminalContentSnapshot(region: .viewport)?.rows.map(\.text) ?? []) }
 
     var cellSize: CGSize {
         let frame = view.getOptimalFrameSize()
@@ -216,17 +231,17 @@ final class SessionTerminalView: TerminalView {
 
         /// Listed for the overlay that appears while ⌘ is held.
         override var keyCommands: [UIKeyCommand]? {
-            Shortcut.all.map {
+            Shortcut.all.enumerated().map {
                 let command = UIKeyCommand(
-                    title: $0.title, action: #selector(performShortcut), input: $0.key,
-                    modifierFlags: $0.modifiers == .shift ? .shift : .command)
+                    title: $1.title, action: #selector(performShortcut), input: $1.key,
+                    modifierFlags: $1.modifiers.uiKit, propertyList: $0)
                 command.wantsPriorityOverSystemBehavior = true
                 return command
             } + (super.keyCommands ?? [])
         }
 
         @objc private func performShortcut(_ sender: UIKeyCommand) {
-            Shortcut.all.first { $0.key == sender.input }.map { router?.perform($0.command) }
+            if let index = sender.propertyList as? Int { router?.perform(Shortcut.all[index].command) }
         }
     #endif
 }

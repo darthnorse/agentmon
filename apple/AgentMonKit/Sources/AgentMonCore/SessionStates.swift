@@ -44,9 +44,11 @@ import Observation
     ///   event stream, which is quicker, is down.
     public func state(of key: SessionKey, listed: SessionState?) -> SessionState {
         let listed = listed == .unknown ? nil : listed
-        let streamed = live[key]?.state
-        let state = (isConnected ? streamed ?? listed : listed ?? streamed) ?? .unknown
-        return presented(state, seen: seen.contains(key), focused: focused == key)
+        if let streamed = live[key]?.state, isConnected || listed == nil {
+            return presented(streamed, seen: seen.contains(key), focused: focused == key)
+        }
+        // The hub has already taken what was seen into account here.
+        return presented(listed ?? .unknown, seen: false, focused: focused == key)
     }
 
     /// When the session was first seen here in its current state.

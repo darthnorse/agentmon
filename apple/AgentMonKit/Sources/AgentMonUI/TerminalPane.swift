@@ -19,16 +19,17 @@ struct TerminalPane: View {
     static let margin = CGSize(width: 8, height: 6)
 
     let session: TerminalSession
-    var isActive = true
-    var fontSize = TerminalHost.defaultFontSize
-    var theme = TerminalTheme.dark
+    let settings: AgentMonCore.Settings
+    let isActive: Bool
     var onClose: (() -> Void)?
     @Environment(InputRouter.self) private var router
 
+    private var theme: TerminalTheme { settings.usesLightTerminal ? .light : .dark }
+
     var body: some View {
         TerminalContainerView(
-            session: session, shownSize: session.shownSize, isActive: isActive, fontSize: fontSize, theme: theme,
-            router: router)
+            session: session, shownSize: session.shownSize, isActive: isActive, fontSize: settings.fontSize,
+            theme: theme, router: router)
             .padding(.horizontal, Self.margin.width)
             .padding(.vertical, Self.margin.height)
             .background(theme.background.color)

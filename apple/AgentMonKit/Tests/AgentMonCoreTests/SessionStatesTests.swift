@@ -111,4 +111,13 @@ import Testing
         #expect(states.since(key("a")) == now)
         #expect(states.since(key("b")) == nil)
     }
+
+    @Test func aListedResultShowsThoughAnEarlierOneWasSeen() {
+        let states = SessionStates()
+        states.isConnected = true
+        states.apply(.change(frame("a", .done)))
+        states.markSeen(key("a"))
+        states.isConnected = false
+        #expect(states.state(of: key("a"), listed: .done) == .done)
+    }
 }

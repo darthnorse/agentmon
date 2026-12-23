@@ -107,6 +107,25 @@ private let expired = StubURLProtocol.Reply.json(#"{"error":"unauthorized"}"#, s
         #expect(it.defaults.string(forKey: "hubAddress") == "https://\(it.hub.host)")
     }
 
+    @Test func anotherHubStartsWithoutTheLastOnesPanes() async throws {
+        let it = Fixture(token: nil)
+        it.hub.set("auth/login", .json(me, headers: ["Set-Cookie": "agentmon_session=N; Path=/"]))
+        it.app.settings.openPanes = [testRef]
+        try await it.app.signIn(address: it.hub.host, username: "dev", password: "p")
+        #expect(it.app.settings.openPanes == [testRef])
+        it.app.settings.hubAddress = "https://other.example"
+        try await it.app.signIn(address: it.hub.host, username: "dev", password: "p")
+        #expect(it.app.settings.openPanes == [])
+    }
+
+    @Test func theListCountsAfterTheBackground() async throws {
+        let it = Fixture()
+        await it.app.launch()
+        it.app.states.isConnected = true
+        it.app.enteredBackground()
+        #expect(!it.app.states.isConnected)
+    }
+
     @Test func aFailedSignInStaysOnTheForm() async throws {
         let it = Fixture(token: nil)
         it.hub.set("auth/login", .json(#"{"error":"invalid credentials"}"#, status: 401))

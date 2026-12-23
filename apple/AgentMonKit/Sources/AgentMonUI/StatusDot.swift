@@ -37,6 +37,22 @@ func statusText(_ state: SessionState, since: Date?, now: Date) -> String {
     }
 }
 
+/// The status in words, which counts the minutes by itself.
+struct StatusText: View {
+    let state: SessionState
+    let since: Date?
+    let size: CGFloat
+
+    var body: some View {
+        TimelineView(.everyMinute) { time in
+            Text(statusText(state, since: since, now: max(time.date, .now)))
+                .font(.system(size: size))
+                .foregroundStyle(state == .blocked ? Palette.blocked : Palette.secondaryText)
+                .lineLimit(1)
+        }
+    }
+}
+
 /// Decoration only: whatever shows it also says the status in words or in its label.
 struct StatusDot: View {
     let state: SessionState

@@ -7,13 +7,6 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
     PaneRef(serverID: server, target: "default", paneID: "%\(number)")
 }
 
-private func listing(_ panes: [(Int, String)], server: String = "s1") -> StubURLProtocol.Reply {
-    .json("[" + panes.map { number, name in
-        #"{"name":"\#(name)","server":"\#(server)","target":"default","cwd":"/","command":"claude","windows":["#
-            + #"{"id":"@\#(number)","index":"0","name":"w","panes":[{"id":"%\#(number)","command":"claude","cwd":"/","width":80,"height":24}]}]}"#
-    }.joined(separator: ",") + "]")
-}
-
 @MainActor @Suite struct WorkspaceTests {
     @MainActor final class Fixture {
         let hub = StubHub()
@@ -34,7 +27,7 @@ private func listing(_ panes: [(Int, String)], server: String = "s1") -> StubURL
             hub.set("servers", .json(#"""
                 [{"id":"s1","name":"one","labels":[],"enabled":true},{"id":"s2","name":"two","labels":[],"enabled":true}]
                 """#))
-            hub.set("servers/s1/sessions", listing((1...6).map { ($0, "session\($0)") }))
+            hub.set("servers/s1/sessions", listing((1...6).map { ("session\($0)", "%\($0)") }))
             fleet = Fleet(client: try hub.client())
             workspace = Workspace(fleet: fleet, states: states, settings: settings) { [weak self] ref in
                 let connection = RecordingConnection()
@@ -110,7 +103,7 @@ private func listing(_ panes: [(Int, String)], server: String = "s1") -> StubURL
         await it.fleet.refresh()
         #expect(it.fleet.row(for: ref(1))?.session.name == "session1")
         #expect(it.seen == ["session1"])
-        it.hub.set("servers/s1/sessions", listing([(1, "renamed")]))
+        it.hub.set("servers/s1/sessions", listing([("renamed", "%1")]))
         await it.fleet.refresh()
         #expect(it.workspace.open == [ref(1)])
         #expect(it.fleet.row(for: ref(1))?.session.name == "renamed")
@@ -290,5 +283,28 @@ private func listing(_ panes: [(Int, String)], server: String = "s1") -> StubURL
         it.workspace.closeAll()
         #expect(it.connections.values.allSatisfy { $0.log.last == "close" })
         #expect(it.settings.openPanes == [ref(1), ref(2)])
+    }
+
+    @Test func nothingConnectsInTheBackground() throws {
+        let it = try Fixture()
+        it.workspace.suspend()
+        it.open(1)
+        #expect(it.connections[ref(1)]?.log == [])
+        it.workspace.resume()
+        #expect(it.connections[ref(1)]?.log == ["open"])
+    }
+
+    @Test func anIdUsedAgainOpensTheNewSession() async throws {
+        let it = try Fixture()
+        await it.fleet.refresh()
+        it.open(1)
+        it.hub.set("servers/s1/sessions", .json("[]"))
+        await it.fleet.refresh()
+        #expect(it.workspace.session(for: ref(1)).phase == .ended)
+        it.hub.set("servers/s1/sessions", listing([("again", "%1")]))
+        await it.fleet.refresh()
+        it.open(1)
+        #expect(it.workspace.session(for: ref(1)).phase == .connecting)
+        #expect(it.connections[ref(1)]?.log == ["open"])
     }
 }

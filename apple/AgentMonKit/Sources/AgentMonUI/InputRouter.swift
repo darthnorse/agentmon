@@ -93,16 +93,17 @@ func appCommand(digit: Int?, characters: String, modifiers: EventModifiers) -> A
 
 extension View {
     func confirmations(_ router: InputRouter) -> some View {
-        alert(
+        @Bindable var router = router
+        return alert(
             router.pendingPaste?.question ?? "",
-            isPresented: Binding { router.pendingPaste != nil } set: { if !$0 { router.pendingPaste = nil } }
+            isPresented: Binding(showing: $router.pendingPaste)
         ) {
             Button("Paste") { router.confirmPaste() }
             Button("Cancel", role: .cancel) {}
         }
         .alert(
             "Open this link?",
-            isPresented: Binding { router.pendingLink != nil } set: { if !$0 { router.pendingLink = nil } },
+            isPresented: Binding(showing: $router.pendingLink),
             presenting: router.pendingLink
         ) { url in
             Button("Open") { openInBrowser(url) }
@@ -110,5 +111,12 @@ extension View {
         } message: { url in
             Text(url.absoluteString)
         }
+    }
+}
+
+extension Binding where Value == Bool {
+    /// True while there is something to show. Dismissing it takes that away.
+    @MainActor init<Item: Sendable>(showing item: Binding<Item?>) {
+        self.init { item.wrappedValue != nil } set: { if !$0 { item.wrappedValue = nil } }
     }
 }

@@ -73,9 +73,8 @@ private struct RailItem: View {
     let ref: PaneRef
 
     var body: some View {
-        let row = app.fleet?.row(for: ref)
-        let state = row.map(app.state) ?? .unknown
-        let name = row?.session.name ?? "session"
+        let state = app.state(of: ref)
+        let name = app.name(of: ref)
         Button { workspace.activate(ref) } label: {
             VStack(spacing: 0) {
                 HStack(spacing: 8) {
@@ -88,13 +87,10 @@ private struct RailItem: View {
                 }
                 .padding(.horizontal, 13)
                 .frame(height: SessionTile.headerHeight)
-                if row?.pane.size != nil {
-                    TerminalPane(
-                        session: workspace.session(for: ref), isActive: false, fontSize: app.settings.fontSize,
-                        theme: app.settings.usesLightTerminal ? .light : .dark
-                    )
-                    .frame(height: 150)
-                    .allowsHitTesting(false)
+                if app.fleet?.row(for: ref)?.pane.size != nil {
+                    TerminalPane(session: workspace.session(for: ref), settings: app.settings, isActive: false)
+                        .frame(height: 150)
+                        .allowsHitTesting(false)
                 }
             }
             .foregroundStyle(Palette.text)

@@ -40,9 +40,8 @@ private struct Tab: View {
     let ref: PaneRef
 
     var body: some View {
-        let row = app.fleet?.row(for: ref)
-        let state = row.map(app.state) ?? .unknown
-        let name = row?.session.name ?? "session"
+        let state = app.state(of: ref)
+        let name = app.name(of: ref)
         let isActive = workspace.active == ref
         Button { workspace.activate(ref) } label: {
             HStack(spacing: 7) {
@@ -58,7 +57,7 @@ private struct Tab: View {
         .buttonStyle(.plain)
         .contextMenu {
             Button("Close tab", systemImage: "xmark") { workspace.close(ref) }
-            if let row { SessionActions(row: row) }
+            if let row = app.fleet?.row(for: ref) { SessionActions(row: row) }
         }
         .accessibilityLabel("\(name), \(state.name)")
         .accessibilityAddTraits(isActive ? .isSelected : [])

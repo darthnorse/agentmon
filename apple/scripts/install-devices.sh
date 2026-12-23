@@ -1,10 +1,10 @@
 #!/bin/bash
 # Builds a signed copy and installs it on this Mac's paired devices.
-#   apple/scripts/install-devices.sh <device name or identifier>...
+#   apple/scripts/install-devices.sh <device identifier>...
 # Devices must be reachable and unlocked. Config/Local.xcconfig holds the signing team.
 set -uo pipefail
 cd "$(dirname "$0")/.."
-[ $# -gt 0 ] || { echo "usage: $0 <device>..." >&2; xcrun devicectl list devices | grep physical; exit 2; }
+[ $# -gt 0 ] || { echo "usage: $0 <device identifier>..." >&2; xcrun devicectl list devices | grep physical; exit 2; }
 failed=0
 for device in "$@"; do
   log=.build/install-${device// /-}.log

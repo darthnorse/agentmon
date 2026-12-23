@@ -78,7 +78,9 @@ import Observation
         let client = try makeClient(address)
         let info = try await client.login(username: username, password: password)
         self.client = client
-        settings.hubAddress = client.address.url.absoluteString
+        let address = client.address.url.absoluteString
+        if address != settings.hubAddress { settings.openPanes = [] }
+        settings.hubAddress = address
         enter(info)
     }
 
@@ -109,8 +111,8 @@ import Observation
         self.fleet = fleet
         workspace = Workspace(fleet: fleet, states: states, settings: settings) { [unowned self] in
             makeSession($0, client: client, fleet: fleet)
-        } onSeen: { key in
-            Task { try? await client.markSeen(key) }
+        } onSeen: { [weak self] in
+            self?.markSeen($0)
         }
         stream = EventStream(
             client: client,
@@ -148,6 +150,7 @@ import Observation
         isSuspended = true
         workspace?.suspend()
         stream?.stop()
+        states.isConnected = false
         fleet?.stop()
     }
 
@@ -192,8 +195,11 @@ import Observation
 
     public func open(_ key: SessionKey) async {
         if banner?.key == key { banner = nil }
-        // Too new to have been listed yet.
-        if row(for: key) == nil { await fleet?.refresh(serverID: key.serverID) }
+        // Too new to have been listed yet, or the app has only just started.
+        if let fleet, row(for: key) == nil {
+            if fleet.servers.isEmpty { await fleet.refresh() }
+            await fleet.refresh(serverID: key.serverID)
+        }
         if let row = row(for: key) { workspace?.openSession(row.ref) }
     }
 
@@ -205,7 +211,6 @@ import Observation
         let session = try await manage {
             try await $0.createSession(serverID: serverID, name: name, cwd: given(folder), command: given(command))
         }
-        await fleet?.refresh(serverID: serverID)
         await open(SessionKey(serverID: serverID, target: session.target, session: session.name))
     }
 
@@ -215,10 +220,12 @@ import Observation
     }
 
     /// Ends the session for every device.
-    public func kill(_ key: SessionKey) async throws {
-        try await manage { try await $0.killSession(key) }
-        for ref in workspace?.open ?? [] where fleet?.row(for: ref)?.key == key { workspace?.close(ref) }
-        await fleet?.refresh(serverID: key.serverID)
+    public func kill(_ row: SessionRow) async throws {
+        // Its panes can leave the list before the hub has answered.
+        let refs = (workspace?.open ?? []).filter { $0 == row.ref || fleet?.row(for: $0)?.key == row.key }
+        try await manage { try await $0.killSession(row.key) }
+        for ref in refs { workspace?.close(ref) }
+        await fleet?.refresh(serverID: row.server.id)
     }
 
     private func manage<Value: Sendable>(_ work: (HubClient) async throws -> Value) async throws -> Value {
@@ -250,10 +257,13 @@ import Observation
         }
         // The hub knows only what it was told: a session that finishes while in
         // view still counts as unseen on other devices.
-        if let client, let focused = states.focused,
-            frames.contains(where: { $0.key == focused && $0.state == .done }) {
-            states.markSeen(focused)
-            Task { try? await client.markSeen(focused) }
+        if let focused = states.focused, frames.contains(where: { $0.key == focused && $0.state == .done }) {
+            markSeen(focused)
         }
+    }
+
+    private func markSeen(_ key: SessionKey) {
+        states.markSeen(key)
+        if let client { Task { try? await client.markSeen(key) } }
     }
 }

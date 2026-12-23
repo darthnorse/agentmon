@@ -79,15 +79,6 @@ private let small = GridSize(cols: 50, rows: 40)
         #expect(it.surface.log.suffix(2) == ["reset", "three"])
     }
 
-    @Test func outputBeforeTheViewExistsIsKept() {
-        let it = Fixture()
-        it.session.surface = nil
-        it.emit(.open)
-        it.output("one")
-        it.session.surface = it.surface
-        #expect(it.surface.log == ["reset", "one"])
-    }
-
     @Test func tooManyTerminalsStaysShownWhileRetrying() {
         let it = Fixture()
         it.emit(.tooMany)
@@ -276,5 +267,28 @@ private let small = GridSize(cols: 50, rows: 40)
         it.connection.onEvent?(.dropped)
         it.session.answer(.one)
         #expect(it.connection.sent == [0x32, 0x0d, 0x1b])
+    }
+
+    @Test func aPreviewsSizeIsNeverSent() async throws {
+        let it = Fixture(role: .watching)
+        it.emit(.open)
+        it.session.setWanted(GridSize(cols: 30, rows: 8))
+        try await Task.sleep(for: .milliseconds(80))
+        it.session.reported(row(pane: big), requestedAt: Date())
+        it.session.role = .active
+        it.session.setWanted(small)
+        try await eventually { it.connection.log.contains("resize 50x40") }
+        #expect(it.connection.log == ["open", "resize 50x40"])
+    }
+
+    @Test func outputNobodyDrawsIsFetchedLaterInstead() async throws {
+        let it = Fixture()
+        it.session.surface = nil
+        it.emit(.open)
+        it.output("one")
+        it.session.surface = it.surface
+        try await eventually { it.surface.log == ["reset", "snapshot"] }
+        it.output("two")
+        #expect(it.surface.log == ["reset", "snapshot", "two"])
     }
 }

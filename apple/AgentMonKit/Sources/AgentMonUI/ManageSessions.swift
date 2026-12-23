@@ -32,7 +32,7 @@ private struct ManagesSessions: ViewModifier {
             .sheet(item: $manager.editing) { SessionForm(app: app, editing: $0) }
             .alert(
                 "Kill \(manager.killing?.session.name ?? "")?",
-                isPresented: Binding { manager.killing != nil } set: { if !$0 { manager.killing = nil } },
+                isPresented: Binding(showing: $manager.killing),
                 presenting: manager.killing
             ) { row in
                 Button("Kill", role: .destructive) { kill(row) }
@@ -42,7 +42,7 @@ private struct ManagesSessions: ViewModifier {
             }
             .alert(
                 "The session is still running",
-                isPresented: Binding { manager.failure != nil } set: { if !$0 { manager.failure = nil } },
+                isPresented: Binding(showing: $manager.failure),
                 presenting: manager.failure
             ) { _ in
                 Button("OK") {}
@@ -53,7 +53,7 @@ private struct ManagesSessions: ViewModifier {
 
     private func kill(_ row: SessionRow) {
         Task {
-            do { try await app.kill(row.key) } catch { manager.failure = error.localizedDescription }
+            do { try await app.kill(row) } catch { manager.failure = error.localizedDescription }
         }
     }
 }

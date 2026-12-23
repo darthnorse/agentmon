@@ -6,8 +6,6 @@ struct SessionScreen: View {
     let workspace: Workspace
     let ref: PaneRef
 
-    private var name: String { app.fleet?.row(for: ref)?.session.name ?? "session" }
-
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
@@ -23,12 +21,11 @@ struct SessionScreen: View {
 
             KeyboardLifted { lift in
                 VStack(spacing: 0) {
-                    TerminalPane(
-                        session: workspace.session(for: ref), isActive: true, fontSize: app.settings.fontSize,
-                        theme: app.settings.usesLightTerminal ? .light : .dark
-                    ) { workspace.close(ref) }
+                    TerminalPane(session: workspace.session(for: ref), settings: app.settings, isActive: true) {
+                        workspace.close(ref)
+                    }
                     .id(ref)
-                    MessageBox(workspace: workspace, ref: ref, name: name)
+                    MessageBox(workspace: workspace, ref: ref, name: app.name(of: ref))
                 }
                 .offset(y: -lift)
             }

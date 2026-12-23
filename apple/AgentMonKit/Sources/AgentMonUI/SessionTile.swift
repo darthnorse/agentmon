@@ -10,16 +10,16 @@ struct SessionTile: View {
     let ref: PaneRef
 
     private var row: SessionRow? { app.fleet?.row(for: ref) }
-    private var name: String { row?.session.name ?? "session" }
+    private var name: String { app.name(of: ref) }
+    private var state: SessionState { app.state(of: ref) }
     private var isActive: Bool { workspace.active == ref }
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            TerminalPane(
-                session: workspace.session(for: ref), isActive: isActive, fontSize: app.settings.fontSize,
-                theme: app.settings.usesLightTerminal ? .light : .dark
-            ) { workspace.close(ref) }
+            TerminalPane(session: workspace.session(for: ref), settings: app.settings, isActive: isActive) {
+                workspace.close(ref)
+            }
         }
         .background(Palette.card)
         .clipShape(.rect(cornerRadius: 18))
@@ -44,19 +44,14 @@ struct SessionTile: View {
                         .lineLimit(1)
                     if let provider = row?.provider { ProviderTag(provider: provider) }
                     Spacer(minLength: 4)
-                    TimelineView(.everyMinute) { time in
-                        Text(statusText(state, since: row.flatMap { app.states.since($0.key) }, now: max(time.date, .now)))
-                            .font(.system(size: 14))
-                            .foregroundStyle(state == .blocked ? Palette.blocked : Palette.secondaryText)
-                            .lineLimit(1)
-                    }
+                    StatusText(state: state, since: row.flatMap { app.states.since($0.key) }, size: 14)
                 }
                 .padding(.leading, 13)
                 .frame(maxHeight: .infinity)
                 .contentShape(.rect)
             }
             .accessibilityLabel("\(name), \(state.name)")
-            .draggable(ref.dragText)
+            .draggable(ref.jsonText)
             .contextMenu { if let row { SessionActions(row: row) } }
 
             if workspace.arrangement == .maximized {
@@ -70,15 +65,13 @@ struct SessionTile: View {
         .foregroundStyle(Palette.text)
         .frame(height: Self.headerHeight)
         .dropDestination(for: String.self) { items, _ in
-            guard let dragged = items.first.flatMap(PaneRef.init(dragText:)),
+            guard let dragged = items.first.flatMap(PaneRef.init(jsonText:)),
                 let index = workspace.open.firstIndex(of: ref)
             else { return false }
             workspace.move(dragged, to: index)
             return true
         }
     }
-
-    private var state: SessionState { row.map(app.state) ?? .unknown }
 
     private func icon(_ symbol: String, _ name: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -92,11 +85,18 @@ struct SessionTile: View {
     }
 }
 
-extension PaneRef {
-    var dragText: String { (try? String(decoding: JSONEncoder().encode(self), as: UTF8.self)) ?? "" }
+/// For carrying a value through the system as text.
+extension Encodable {
+    var jsonText: String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return (try? String(decoding: encoder.encode(self), as: UTF8.self)) ?? ""
+    }
+}
 
-    init?(dragText: String) {
-        guard let ref = try? JSONDecoder().decode(PaneRef.self, from: Data(dragText.utf8)) else { return nil }
-        self = ref
+extension Decodable {
+    init?(jsonText: String) {
+        guard let value = try? JSONDecoder().decode(Self.self, from: Data(jsonText.utf8)) else { return nil }
+        self = value
     }
 }

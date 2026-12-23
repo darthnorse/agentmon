@@ -69,6 +69,9 @@ struct SessionListView: View {
 
 extension AppModel {
     func state(_ row: SessionRow) -> SessionState { states.state(of: row.key, listed: row.session.state) }
+    /// For an open pane, which need not be listed yet.
+    func state(of ref: PaneRef) -> SessionState { fleet?.row(for: ref).map(state) ?? .unknown }
+    func name(of ref: PaneRef) -> String { fleet?.row(for: ref)?.session.name ?? "session" }
 }
 
 struct SessionRowView: View {
@@ -90,12 +93,7 @@ struct SessionRowView: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
-            TimelineView(.everyMinute) { time in
-                Text(statusText(state, since: since, now: max(time.date, .now)))
-                    .font(.system(size: 15))
-                    .foregroundStyle(state == .blocked ? Palette.blocked : Palette.secondaryText)
-                    .lineLimit(1)
-            }
+            StatusText(state: state, since: since, size: 15)
         }
         .frame(minHeight: 58)
         .contentShape(.rect)

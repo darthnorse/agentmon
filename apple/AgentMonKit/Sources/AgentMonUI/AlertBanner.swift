@@ -25,10 +25,7 @@ private struct Alerts: ViewModifier {
             }
             .animation(.snappy(duration: 0.25), value: app.banner)
             .sensoryFeedback(trigger: app.banner?.id) { $1 == nil ? nil : .warning }
-            .onAppear {
-                app.onNotification = { Notifications.shared.post($0) }
-                Notifications.shared.onOpen = { key in Task { await app.open(key) } }
-            }
+            .onAppear { app.onNotification = { Notifications.shared.post($0) } }
     }
 }
 

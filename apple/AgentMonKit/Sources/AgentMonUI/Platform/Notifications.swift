@@ -6,22 +6,24 @@ import UserNotifications
 @MainActor final class Notifications: NSObject {
     static let shared = Notifications()
 
-    var onOpen: ((SessionKey) -> Void)?
+    /// The sessions whose notifications were clicked, the one that started the app
+    /// included.
+    let opened: AsyncStream<SessionKey>
+    private let open: AsyncStream<SessionKey>.Continuation
+
+    private override init() {
+        (opened, open) = AsyncStream.makeStream(of: SessionKey.self)
+    }
 
     #if os(macOS)
         func post(_ alert: SessionAlert) {
             let center = UNUserNotificationCenter.current()
-            center.delegate = self
             let content = UNMutableNotificationContent()
             content.title = alert.title
             content.body = alert.host
             content.sound = .default
-            content.userInfo = [
-                "server": alert.key.serverID, "target": alert.key.target, "session": alert.key.session,
-            ]
             // The latest about a session replaces what was said before.
-            let id = [alert.key.serverID, alert.key.target, alert.key.session].joined(separator: "/")
-            let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)
+            let request = UNNotificationRequest(identifier: alert.key.jsonText, content: content, trigger: nil)
             Task {
                 // Asks the first time, and only then.
                 guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return }
@@ -38,11 +40,16 @@ import UserNotifications
         nonisolated func userNotificationCenter(
             _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
         ) async {
-            let info = response.notification.request.content.userInfo
-            guard let server = info["server"] as? String, let target = info["target"] as? String,
-                let session = info["session"] as? String
-            else { return }
-            await MainActor.run { onOpen?(SessionKey(serverID: server, target: target, session: session)) }
+            guard let key = SessionKey(jsonText: response.notification.request.identifier) else { return }
+            await MainActor.run { _ = open.yield(key) }
         }
     }
 #endif
+
+/// Called before the app has finished launching, or the click on a notification that
+/// launched it is lost.
+@MainActor public func receiveNotifications() {
+    #if os(macOS)
+        UNUserNotificationCenter.current().delegate = Notifications.shared
+    #endif
+}

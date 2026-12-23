@@ -8,22 +8,14 @@ import TestSupport
 @MainActor @Suite struct FleetTests {
     typealias Reply = StubURLProtocol.Reply
 
-    private static func sessions(_ list: (name: String, pane: String)..., server: String = "s1", delay: TimeInterval = 0) -> Reply {
-        let sessions = list.map {
-            #"{"name":"\#($0.name)","server":"\#(server)","target":"default","cwd":"/","command":"bash","#
-                + #""windows":[{"id":"@1","index":"0","name":"w","panes":[{"id":"\#($0.pane)","command":"bash","cwd":"/","width":200,"height":50}]}]}"#
-        }
-        return Reply(body: "[\(sessions.joined(separator: ","))]", delay: delay)
-    }
-
     private static let twoServers = Reply.json(
         #"[{"id":"s1","name":"one","labels":[],"enabled":true},{"id":"s2","name":"two","labels":[],"enabled":true}]"#)
 
     private func start() async throws -> (StubHub, Fleet) {
         let hub = StubHub()
         hub.set("servers", Self.twoServers)
-        hub.set("servers/s1/sessions", Self.sessions(("a", "%1"), ("b", "%2")))
-        hub.set("servers/s2/sessions", Self.sessions(("c", "%1"), server: "s2"))
+        hub.set("servers/s1/sessions", listing([("a", "%1"), ("b", "%2")]))
+        hub.set("servers/s2/sessions", listing([("c", "%1")], server: "s2"))
         let fleet = Fleet(client: try hub.client())
         await fleet.refresh()
         return (hub, fleet)
@@ -59,7 +51,7 @@ import TestSupport
     @Test func aPaneMissingFromAFreshListHasEnded() async throws {
         let (hub, fleet) = try await start()
         let (session, connection) = track(fleet)
-        hub.set("servers/s1/sessions", Self.sessions(("b", "%2")))
+        hub.set("servers/s1/sessions", listing([("b", "%2")]))
         await fleet.refresh(serverID: "s1")
         #expect(session.phase == .ended)
         #expect(connection.log == ["open", "close"])
@@ -77,7 +69,7 @@ import TestSupport
     @Test func aRenameKeepsThePane() async throws {
         let (hub, fleet) = try await start()
         let (session, _) = track(fleet)
-        hub.set("servers/s1/sessions", Self.sessions(("renamed", "%1")))
+        hub.set("servers/s1/sessions", listing([("renamed", "%1")]))
         await fleet.refresh()
         #expect(fleet.row(for: testRef)?.session.name == "renamed")
         #expect(session.phase != .ended)
@@ -121,10 +113,10 @@ import TestSupport
 
     @Test func aSlowOlderListNeverReplacesANewerOne() async throws {
         let (hub, fleet) = try await start()
-        hub.set("servers/s1/sessions", Self.sessions(("a", "%1"), delay: 0.3))
+        hub.set("servers/s1/sessions", listing([("a", "%1")], delay: 0.3))
         async let slow: Void = fleet.refresh(serverID: "s1")
         try await Task.sleep(for: .milliseconds(100))
-        hub.set("servers/s1/sessions", Self.sessions(("a", "%1"), ("new", "%9")))
+        hub.set("servers/s1/sessions", listing([("a", "%1"), ("new", "%9")]))
         await fleet.refresh(serverID: "s1")
         let (session, _) = track(fleet, PaneRef(serverID: "s1", target: "default", paneID: "%9"))
         await slow
@@ -174,7 +166,7 @@ import TestSupport
         watch()
         await fleet.refresh()
         #expect(changes.withLock { $0 } == 0)
-        hub.set("servers/s1/sessions", Self.sessions(("a", "%1")))
+        hub.set("servers/s1/sessions", listing([("a", "%1")]))
         await fleet.refresh()
         #expect(changes.withLock { $0 } == 1)
     }

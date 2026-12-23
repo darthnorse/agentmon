@@ -79,6 +79,13 @@ private let key = SessionKey(serverID: "s1", target: "default", session: "api")
         #expect(hub.script.received[1].headers["Cookie"] == nil)
     }
 
+    @Test func aLateRefusalLeavesANewerSignInAlone() async throws {
+        let hub = try hub(.json(#"{"error":"unauthorized"}"#, status: 401))
+        hub.tokens.save("newer")
+        await #expect(throws: HubError.unauthorized) { try await hub.client.servers() }
+        #expect(hub.tokens.load() == "newer")
+    }
+
     @Test func aWrongPasswordIsNotAnExpiredSession() async throws {
         let hub = try hub(
             .json(#"{"error":"invalid credentials"}"#, status: 401),

@@ -219,7 +219,10 @@ public actor HubClient {
         switch response.statusCode {
         case 200..<300: return
         case 401 where !keepsToken:
-            setToken(nil)
+            // A late answer must not undo a newer sign-in to the same hub.
+            if tokens.load() == token { tokens.save(nil) }
+            token = nil
+            csrfToken = nil
             throw HubError.unauthorized
         case 429: throw HubError.tooManyAttempts
         case let status: throw HubError.rejected(status: status, message: Self.message(response, data))
