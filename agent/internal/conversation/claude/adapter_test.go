@@ -60,6 +60,7 @@ type app struct {
 	statuses []string
 	items    []conversation.Item
 	refused  []string
+	received strings.Builder // all messages
 }
 
 // open starts a conversation in a new home, or resumes one in the current home.
@@ -127,6 +128,7 @@ func (a *app) listen() {
 		}
 		json.Unmarshal(data, &m)
 		a.mu.Lock()
+		a.received.Write(data)
 		at := func(id string) int {
 			return slices.IndexFunc(a.items, func(item conversation.Item) bool { return item.ID == id })
 		}
@@ -202,6 +204,9 @@ func words(item conversation.Item) string {
 	if s := item.Step; s != nil {
 		line += fmt.Sprintf(" %s, %s: %s", s.Verb, s.State, s.Title)
 	}
+	if r := item.Request; r != nil {
+		line += " " + r.Title + " [" + r.Outcome + "]"
+	}
 	if item.Text != "" {
 		line += " " + item.Text
 	}
@@ -209,6 +214,13 @@ func words(item conversation.Item) string {
 		line += " (offers " + item.Offer + ")"
 	}
 	return line
+}
+
+// now is the state that the app was last told.
+func (a *app) now() conversation.State {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.state
 }
 
 func (a *app) check(want ...string) {
@@ -229,7 +241,7 @@ func (a *app) checkTurns(want uint64) {
 
 func TestANewConversationHasItsIDBeforeAnyMessage(t *testing.T) {
 	a := open(t, standin, conversation.Start{Model: "opus", Mode: "plan"})
-	if s := a.state; len(s.ID) != 36 || s.Status != "idle" || s.Folder != a.folder || s.Model != "opus" || s.Mode != "plan" {
+	if s := a.now(); len(s.ID) != 36 || s.Status != "idle" || s.Folder != a.folder || s.Model != "opus" || s.Mode != "plan" {
 		t.Errorf("state %+v", s)
 	}
 	a.check()
@@ -312,7 +324,7 @@ func TestStopKeepsTheTextSoFar(t *testing.T) {
 }
 
 func TestAReplyAfterAStoppedOneIsItsOwn(t *testing.T) {
-	a := open(t, script(t, `read hello; cat <<'E'
+	a := open(t, script(t, `read initialize; read hello; cat <<'E'
 {"type":"system","subtype":"init"}
 {"type":"stream_event","event":{"type":"message_start","message":{"id":"r1"}}}
 {"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"text"}}}
@@ -333,7 +345,7 @@ exec cat >/dev/null`), conversation.Start{})
 }
 
 func TestAStopThatHitsTheNextTurn(t *testing.T) {
-	a := open(t, script(t, `read hello; cat <<'E'
+	a := open(t, script(t, `read initialize; read hello; cat <<'E'
 {"type":"system","subtype":"init"}
 E
 read interrupt; cat <<'E'
@@ -351,7 +363,7 @@ exec cat >/dev/null`), conversation.Start{})
 }
 
 func TestAnErrorAfterAStopWhileIdleIsStillAnError(t *testing.T) {
-	a := open(t, script(t, `read interrupt; read hello; cat <<'E'
+	a := open(t, script(t, `read initialize; read interrupt; read hello; cat <<'E'
 {"type":"system","subtype":"init"}
 {"type":"result","subtype":"error_during_execution","is_error":true,"errors":["It broke"],"uuid":"e1"}
 E
@@ -365,10 +377,11 @@ exec cat >/dev/null`), conversation.Start{})
 func TestStopEndsTheRunningStep(t *testing.T) {
 	a := open(t, standin, conversation.Start{})
 	a.say("command")
-	a.until("the step", func() bool { return len(a.items) == 3 })
+	a.until("the request", func() bool { return a.state.Status == "waiting" })
 	a.tell(conversation.FromApp{T: "stop"})
-	a.untilStatus("idle", "working", "idle")
-	a.check("user command", "text I'll look up the newest version.", "step run, failed: npm view left-pad version", "notice Stopped")
+	a.untilStatus("idle", "working", "waiting", "working", "idle")
+	a.check("user command", "text I'll look up the newest version.", "step run, failed: npm view left-pad version",
+		"request Claude wants to run a command [cancelled]", "notice Stopped")
 }
 
 func TestCrashAndStartAgain(t *testing.T) {
@@ -378,9 +391,9 @@ func TestCrashAndStartAgain(t *testing.T) {
 	a.checkTurns(1)
 	before := []string{"user crash", "text The build needs a moment, ", "notice Claude ended: Fatal error: out of memory (offers restart)"}
 	a.check(before...)
-	id := a.state.ID
-	if a.state.EndedBecause != "Fatal error: out of memory" {
-		t.Errorf("ended because %q", a.state.EndedBecause)
+	id := a.now().ID
+	if a.now().EndedBecause != "Fatal error: out of memory" {
+		t.Errorf("ended because %q", a.now().EndedBecause)
 	}
 
 	a.tell(conversation.FromApp{T: "restart"})
@@ -388,30 +401,30 @@ func TestCrashAndStartAgain(t *testing.T) {
 	a.say("hello")
 	a.untilStatus("idle", "working", "ended", "idle", "working", "done")
 	a.check(append(before, "user hello", "text You wrote: hello")...)
-	if a.state.ID != id || a.state.EndedBecause != "" {
-		t.Errorf("state %+v", a.state)
+	if a.now().ID != id || a.now().EndedBecause != "" {
+		t.Errorf("state %+v", a.now())
 	}
 }
 
 func TestACrashEndsTheRunningStep(t *testing.T) {
 	a := open(t, standin, conversation.Start{})
 	a.say("command")
-	a.until("the step", func() bool { return len(a.items) == 3 })
+	a.until("the request", func() bool { return a.state.Status == "waiting" })
 	a.adapter.run.cmd.Process.Kill()
-	a.untilStatus("idle", "working", "ended")
-	if got := a.shown()[2]; got != "step run, failed: npm view left-pad version" {
+	a.untilStatus("idle", "working", "waiting", "ended")
+	if got := a.shown()[2:4]; got[0] != "step run, failed: npm view left-pad version" || got[1] != "request Claude wants to run a command [cancelled]" {
 		t.Errorf("shows %q", got)
 	}
 }
 
 func TestRestartBeforeAnyMessage(t *testing.T) {
 	a := open(t, standin, conversation.Start{})
-	id := a.state.ID
+	id := a.now().ID
 	a.tell(conversation.FromApp{T: "restart"})
 	a.say("hello")
 	a.untilStatus("idle", "working", "done")
-	if a.state.ID != id {
-		t.Errorf("the id became %s", a.state.ID)
+	if a.now().ID != id {
+		t.Errorf("the id became %s", a.now().ID)
 	}
 	a.check("user hello", "text You wrote: hello")
 }
@@ -454,7 +467,7 @@ func TestAnErrorThatOnlyTheResultHas(t *testing.T) {
 		`{"type":"result","subtype":"error_max_turns","is_error":true,"errors":["Too many turns"],"uuid":"r1"}`:   "Too many turns",
 		`{"type":"result","subtype":"error_during_execution","is_error":true,"errors":[],"result":7,"uuid":"r1"}`: "error_during_execution",
 	} {
-		a := open(t, script(t, `read message; echo '{"type":"system","subtype":"init"}'; echo '`+line+`'; exec cat >/dev/null`), conversation.Start{})
+		a := open(t, script(t, `read initialize; read message; echo '{"type":"system","subtype":"init"}'; echo '`+line+`'; exec cat >/dev/null`), conversation.Start{})
 		a.say("hello")
 		a.untilStatus("idle", "working", "done")
 		a.check("user (unread) hello", "notice "+words+" (offers terminal)")
@@ -487,16 +500,19 @@ func TestHowClaudeIsStarted(t *testing.T) {
 	}
 	t.Setenv("KEPT", "inherited")
 	notes := script(t, `echo "$@" >args; env | grep =inherited >env; ps -o pgid= -p $$ >group; echo $$ >pid; exec cat >/dev/null`)
-	usual := "-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-prompt-tool stdio --replay-user-messages"
+	usual := "-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-prompt-tool stdio --replay-user-messages --allow-dangerously-skip-permissions"
 
 	a := open(t, notes, conversation.Start{})
 	in := func(file string) string { return strings.TrimSpace(contents(t, filepath.Join(a.folder, file))) }
 	pid := in("pid")
-	if got, want := in("args"), usual+" --session-id "+a.state.ID; got != want {
+	if got, want := in("args"), usual+" --session-id "+a.now().ID; got != want {
 		t.Errorf("arguments\n%s\nwant\n%s", got, want)
 	}
 	if got := in("env"); got != "KEPT=inherited" {
 		t.Errorf("environment has %q", got)
+	}
+	if a.adapter.root != (os.Geteuid() == 0) {
+		t.Errorf("root: %v", a.adapter.root)
 	}
 	if group := in("group"); group != pid {
 		t.Errorf("process %s is in group %s", pid, group)

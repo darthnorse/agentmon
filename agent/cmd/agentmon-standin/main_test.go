@@ -194,6 +194,17 @@ func TestClaudeWaitsForAnAnswer(t *testing.T) {
 	}
 }
 
+func TestClaudeWithdrawsTheRequestOfAStoppedTurn(t *testing.T) {
+	p := start(t, t.TempDir(), "claude", "-p")
+	p.say("m1", "command")
+	ask := last(p.until("control_request"))
+	p.write(`{"type":"control_request","request_id":"r1","request":{"subtype":"interrupt"}}`)
+	if cancel := last(p.until("control_cancel_request")); cancel["request_id"] != ask["request_id"] {
+		t.Errorf("withdrew %v", cancel)
+	}
+	p.until("result")
+}
+
 func TestClaudeAnswersControlRequests(t *testing.T) {
 	p := start(t, t.TempDir(), "claude", "-p", "--permission-mode", "plan")
 	p.write(`{"type":"control_request","request_id":"r1","request":{"subtype":"initialize"}}`)
@@ -210,6 +221,10 @@ func TestClaudeAnswersControlRequests(t *testing.T) {
 	p.until("control_response")
 	p.write(`{"type":"control_request","request_id":"r3","request":{"subtype":"set_model","model":"opus"}}`)
 	p.until("control_response")
+	p.write(`{"type":"control_request","request_id":"r5","request":{"subtype":"set_permission_mode","mode":"bypassPermissions"}}`)
+	if reply := last(p.until("control_response"))["response"].(message); reply["subtype"] != "error" || !strings.Contains(fmt.Sprint(reply["error"]), "was not launched with") {
+		t.Errorf("replied %v", reply)
+	}
 	p.write(`{"type":"control_request","request_id":"r4","request":{"subtype":"dance"}}`)
 	if reply := last(p.until("control_response"))["response"].(message); reply["subtype"] != "error" {
 		t.Errorf("replied %v", reply)

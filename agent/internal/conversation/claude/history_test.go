@@ -82,6 +82,14 @@ func TestHistory(t *testing.T) {
 			"u3 user A last one",
 			"m3 text Blue.",
 		}},
+		{"asked", "/work", []string{
+			"u1 user Make a button",
+			"request/t1 text Which colour?\n\nBlue\n\nWhere?\n\nHome, Menu",
+			"request/t2 text Which size?",
+			"u2 user Small, and make a plan",
+			"request/t3 text # A small button",
+			"m4 text I will.",
+		}},
 		{"skipped", "/work/first", []string{
 			"u1 user Hello",
 			"m1 text Hello.",
@@ -144,9 +152,9 @@ func TestResumedConversationsLookAsTheyDidLive(t *testing.T) {
 			live.until("the end", func() bool { return live.state.Turns == turns })
 			live.adapter.Close()
 
-			resumed := open(t, standin, conversation.Start{ID: live.state.ID, Folder: t.TempDir()})
+			resumed := open(t, standin, conversation.Start{ID: live.now().ID, Folder: t.TempDir()})
 			want, _ := filepath.EvalSymlinks(live.folder)
-			if got := resumed.state.Folder; got != want {
+			if got := resumed.now().Folder; got != want {
 				t.Errorf("it runs in %s, not in %s", got, want)
 			}
 			if !reflect.DeepEqual(resumed.items, live.items) {
@@ -211,10 +219,10 @@ func TestStartingAgainDoesNotDoubleTheOutputOfASlashCommand(t *testing.T) {
 }
 
 func TestOnlyWhatClaudeNeverGotIsSentAgain(t *testing.T) {
-	a := open(t, script(t, `if [ -e again ]; then read line; echo "$line" >passed; exec cat >/dev/null; fi
+	a := open(t, script(t, `if [ -e again ]; then read initialize; read line; echo "$line" >passed; exec cat >/dev/null; fi
 touch again
 for session; do :; done
-read one; read two
+read initialize; read one; read two
 id=$(echo "$one" | sed 's/.*"uuid":"\([^"]*\)".*/\1/')
 mkdir -p "$HOME/.claude/projects/-work"
 echo '{"type":"user","uuid":"'$id'","message":{"content":"first"},"cwd":"'$PWD'"}' >"$HOME/.claude/projects/-work/$session.jsonl"

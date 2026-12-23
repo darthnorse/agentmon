@@ -10,6 +10,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -205,7 +206,10 @@ type claude struct {
 	mu      sync.Mutex
 	model   string
 	mode    string
-	request string // the last request id it was sent
+	request string          // the last request id it was sent
+	asked   map[string]bool // its own requests that wait for an answer
+	input   any             // of the tool that was allowed last
+	unsafe  bool            // may skip all checks
 	stop    context.CancelFunc
 }
 
@@ -214,7 +218,8 @@ type userMessage struct{ id, text string }
 func runClaude(args []string) {
 	c := &claude{
 		folder: workingFolder(), session: value(args, "--session-id"), replay: slices.Contains(args, "--replay-user-messages"),
-		model: value(args, "--model"), mode: value(args, "--permission-mode"),
+		model: value(args, "--model"), mode: value(args, "--permission-mode"), asked: map[string]bool{},
+		unsafe: slices.Contains(args, "--allow-dangerously-skip-permissions"),
 	}
 	if c.model == "" {
 		c.model = "claude-standin"
@@ -249,7 +254,11 @@ func runClaude(args []string) {
 			Request  message
 			Message  struct{ Content any }
 			Response struct {
-				ID string `json:"request_id"`
+				ID       string `json:"request_id"`
+				Response struct {
+					Input   any       `json:"updatedInput"`
+					Updated []message `json:"updatedPermissions"`
+				}
 			}
 		}
 		if err := json.Unmarshal(line, &m); err != nil {
@@ -267,7 +276,19 @@ func runClaude(args []string) {
 		case "control_response":
 			c.mu.Lock()
 			c.request = m.Response.ID
+			c.input = m.Response.Response.Input
+			delete(c.asked, c.request)
+			before := c.mode
+			for _, update := range m.Response.Response.Updated {
+				if update["type"] == "setMode" {
+					c.setMode(fmt.Sprint(update["mode"]))
+				}
+			}
+			mode := c.mode
 			c.mu.Unlock()
+			if mode != before {
+				c.write(message{"type": "system", "subtype": "status", "status": nil, "permissionMode": mode})
+			}
 		}
 		select {
 		case arrived <- m.Type:
@@ -326,6 +347,7 @@ func (c *claude) turn(m userMessage, arrived <-chan string) {
 		<-arrived
 	}
 	if aborted := play(ctx, recording("claude", m.text), values, arrived, &c.run, c.say); aborted != "" {
+		c.withdraw()
 		c.say(message{
 			"type": "user", "parent_tool_use_id": nil,
 			"message": message{"role": "user", "content": []any{message{"type": "text", "text": "[Request interrupted by user]"}}},
@@ -356,8 +378,11 @@ func (c *claude) control(id string, request message) {
 			"current_permission_mode": c.mode,
 		}
 	case "set_permission_mode":
-		c.mode = fmt.Sprint(request["mode"])
-		response["response"] = message{"mode": c.mode}
+		if err := c.setMode(fmt.Sprint(request["mode"])); err != nil {
+			response["subtype"], response["error"] = "error", err.Error()
+		} else {
+			response["response"] = message{"mode": c.mode}
+		}
 	case "set_model":
 		c.model = fmt.Sprint(request["model"])
 	case "interrupt":
@@ -367,8 +392,40 @@ func (c *claude) control(id string, request message) {
 	}
 	c.mu.Unlock()
 	c.write(message{"type": "control_response", "response": response})
+	if request["subtype"] == "set_model" {
+		c.write(message{"type": "user", "isReplay": true, "parent_tool_use_id": nil, "message": message{
+			"role": "user", "content": fmt.Sprintf("<local-command-stdout>Set model to %v</local-command-stdout>", request["model"])}})
+	}
 	if request["subtype"] == "interrupt" && stop != nil {
 		stop()
+	}
+}
+
+// setMode is called with c.mu held.
+func (c *claude) setMode(mode string) error {
+	switch mode {
+	case "manual":
+		mode = "default"
+	case "default", "acceptEdits", "plan", "auto", "dontAsk":
+	case "bypassPermissions":
+		if !c.unsafe {
+			return errors.New("Cannot set permission mode to bypassPermissions because the session was not launched with --dangerously-skip-permissions")
+		}
+	default:
+		return fmt.Errorf("Unknown permission mode %s", mode)
+	}
+	c.mode = mode
+	return nil
+}
+
+// withdraw takes back the requests of a turn that was stopped.
+func (c *claude) withdraw() {
+	c.mu.Lock()
+	asked := slices.Collect(maps.Keys(c.asked))
+	clear(c.asked)
+	c.mu.Unlock()
+	for _, id := range asked {
+		c.write(message{"type": "control_cancel_request", "request_id": id})
 	}
 }
 
@@ -376,6 +433,11 @@ func (c *claude) control(id string, request message) {
 // stores the end of a task in the words that the model gets, and the output of
 // a slash command as something other than a reply.
 func (c *claude) say(m message) {
+	if m["tool_use_result"] == "$answered" {
+		c.mu.Lock()
+		m["tool_use_result"] = c.input
+		c.mu.Unlock()
+	}
 	c.write(m)
 	if m["subtype"] == "task_notification" {
 		c.keep(message{"type": "user", "uuid": conversation.NewID(), "message": message{"role": "user", "content": fmt.Sprintf(
@@ -393,7 +455,8 @@ func (c *claude) say(m message) {
 }
 
 func (c *claude) write(m message) {
-	if m["type"] != "control_request" && m["type"] != "control_response" {
+	kind := fmt.Sprint(m["type"])
+	if !strings.HasPrefix(kind, "control_") {
 		m["session_id"] = c.session
 		if m["uuid"] == nil {
 			m["uuid"] = conversation.NewID()
@@ -405,6 +468,9 @@ func (c *claude) write(m message) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if kind == "control_request" {
+		c.asked[fmt.Sprint(m["request_id"])] = true
+	}
 	os.Stdout.Write(append(data, '\n'))
 }
 

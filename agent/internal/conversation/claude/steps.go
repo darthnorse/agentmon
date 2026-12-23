@@ -138,12 +138,14 @@ func (s *steps) showGroup(g *group) {
 
 // input has the fields that name what a tool works on.
 type input struct {
-	FilePath     string `json:"file_path"`
-	NotebookPath string `json:"notebook_path"`
-	Command      string `json:"command"`
-	Pattern      string `json:"pattern"`
-	URL          string `json:"url"`
-	Query        string `json:"query"`
+	FilePath     string     `json:"file_path"`
+	NotebookPath string     `json:"notebook_path"`
+	Command      string     `json:"command"`
+	Pattern      string     `json:"pattern"`
+	URL          string     `json:"url"`
+	Query        string     `json:"query"`
+	Plan         string     `json:"plan"`
+	Questions    []question `json:"questions"`
 }
 
 func describe(tool string, in input) (verb, title string) {

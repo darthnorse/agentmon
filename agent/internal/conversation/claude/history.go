@@ -206,12 +206,27 @@ func (p *past) add(r record) {
 		p.replied(message{UUID: r.UUID, Error: r.Error, Message: reply{
 			ID: r.Message.ID, Model: r.Message.Model, Content: blocks(r.Message.Content),
 		}})
+		for _, b := range blocks(r.Message.Content) {
+			switch {
+			case b.Name == planTool && b.Input.Plan != "":
+				p.put(conversation.Item{ID: cardID(b.ID), Kind: "text", Text: b.Input.Plan})
+			case b.Name == questionTool && len(b.Input.Questions) > 0:
+				p.put(conversation.Item{ID: cardID(b.ID), Kind: "text", Text: questionsAndAnswers(b.Input.Questions, nil)})
+			}
+		}
 	case r.Type == "user":
 		results := false
 		for _, b := range blocks(r.Message.Content) {
 			if b.Type == "tool_result" {
 				results = true
 				p.steps.result(b, r.Detail)
+				var d struct {
+					Questions []question        `json:"questions"`
+					Answers   map[string]string `json:"answers"`
+				}
+				if json.Unmarshal(r.Detail, &d) == nil && len(d.Questions) > 0 && len(d.Answers) > 0 {
+					p.put(conversation.Item{ID: cardID(b.ToolUseID), Kind: "text", Text: questionsAndAnswers(d.Questions, d.Answers)})
+				}
 			}
 		}
 		if !results {
@@ -230,6 +245,14 @@ func (p *past) add(r record) {
 		// Claude read this while it worked. The record has an id of its own.
 		p.said(r.Attachment.ID, textOf(r.Attachment.Prompt), r.Attachment.Origin)
 	}
+}
+
+func questionsAndAnswers(questions []question, answers map[string]string) string {
+	var texts []string
+	for _, q := range questions {
+		texts = append(texts, q.Text, answers[q.Text])
+	}
+	return paragraphs(texts...)
 }
 
 func (p *past) said(id, text string, by origin) {

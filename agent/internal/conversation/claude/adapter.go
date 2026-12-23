@@ -24,13 +24,13 @@ import (
 var (
 	errNotRunning = errors.New("Claude is not running.")
 	errNotReading = errors.New("Claude did not take the message.")
-	errNotYet     = errors.New("This is not supported yet.")
 )
 
 type adapter struct {
 	c        *conversation.Conversation
 	command  string
-	patience time.Duration // for Claude to take a message, and to end
+	patience time.Duration // for Claude to take a message, to confirm a change, and to end
+	root     bool
 
 	run     *run   // nil unless the last start succeeded
 	created string // id of the conversation that began here, if one did
@@ -38,7 +38,7 @@ type adapter struct {
 
 // New returns an adapter that runs command, the name or path of Claude Code.
 func New(c *conversation.Conversation, command string) conversation.Adapter {
-	return &adapter{c: c, command: command, patience: 5 * time.Second}
+	return &adapter{c: c, command: command, patience: 5 * time.Second, root: os.Geteuid() == 0}
 }
 
 func (a *adapter) Start(s conversation.Start) error {
@@ -48,10 +48,12 @@ func (a *adapter) Start(s conversation.Start) error {
 		a.created = s.ID
 	}
 	items, folder, err := history(claudeHome(), s.ID)
-	s.Folder = cmp.Or(folder, s.Folder)
+	s.Folder, s.Mode = cmp.Or(folder, s.Folder), usual(s.Mode)
+	modes := availableModes(settingsFiles(claudeHome(), s.Folder, managedSettings()))
 	// Also when it fails: these are what the next start is given.
 	a.c.Update(func(state *conversation.State) {
 		state.ID, state.Folder, state.Model, state.Mode = s.ID, s.Folder, s.Model, s.Mode
+		state.Modes = offered(modes, s.Mode)
 	})
 	stored := err == nil
 	switch {
@@ -62,13 +64,15 @@ func (a *adapter) Start(s conversation.Start) error {
 	case s.ID != a.created:
 		return fmt.Errorf("Claude has no conversation %s on this host", s.ID)
 	}
-	r, err := start(a.c, a.command, s, stored)
+	r, err := a.start(s, stored)
 	if err != nil {
 		return err
 	}
+	r.modes = modes
 	a.run = r
 	a.c.SetStatus(conversation.StatusIdle)
 	go r.listen()
+	r.initialize(a.patience)
 	return nil
 }
 
@@ -83,12 +87,29 @@ func (a *adapter) Stop() error {
 	if a.run == nil {
 		return errNotRunning
 	}
-	return a.run.interrupt(a.patience)
+	return a.run.stop(a.patience)
 }
 
-func (a *adapter) Answer(string, conversation.Answer) error { return errNotYet }
-func (a *adapter) SetModel(string) error                    { return errNotYet }
-func (a *adapter) SetMode(string) error                     { return errNotYet }
+func (a *adapter) Answer(id string, answer conversation.Answer) error {
+	if a.run == nil {
+		return errNotRunning
+	}
+	return a.run.answer(id, answer, a.patience)
+}
+
+func (a *adapter) SetModel(value string) error {
+	if a.run == nil {
+		return errNotRunning
+	}
+	return a.run.setModel(value, a.patience)
+}
+
+func (a *adapter) SetMode(value string) error {
+	if a.run == nil {
+		return errNotRunning
+	}
+	return a.run.setMode(value, a.patience)
+}
 
 func (a *adapter) Close() {
 	if a.run != nil {
@@ -107,15 +128,21 @@ type run struct {
 	gone   chan struct{} // closed once it says nothing more to the conversation
 
 	mu      sync.Mutex
-	unread  map[string]string // texts of the user's messages, by id
+	unread  map[string]string         // texts of the user's messages, by id
+	asked   map[string]request        // what waits for the user, by item id
+	sent    map[string]func(response) // our requests that Claude has not answered
+	turn    string                    // the status when nothing waits
+	modes   []string
+	model   string // as Claude last named it
 	closing bool
 	replies
 }
 
-func start(c *conversation.Conversation, command string, s conversation.Start, stored bool) (*run, error) {
+func (a *adapter) start(s conversation.Start, stored bool) (*run, error) {
 	args := []string{
 		"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--include-partial-messages", "--permission-prompt-tool", "stdio", "--replay-user-messages",
+		"--allow-dangerously-skip-permissions", // permits changing to that mode, and does not start in it
 	}
 	if stored {
 		args = append(args, "--resume", s.ID)
@@ -136,15 +163,20 @@ func start(c *conversation.Conversation, command string, s conversation.Start, s
 	defer in.Close()
 	stdout, out := io.Pipe()
 	r := &run{
-		c: c, cmd: exec.Command(command, args...), stdin: stdin, stdout: stdout,
+		c: a.c, cmd: exec.Command(a.command, args...), stdin: stdin, stdout: stdout,
 		exited: make(chan error, 1), gone: make(chan struct{}),
-		unread: map[string]string{}, replies: newReplies(c.Put),
+		unread: map[string]string{}, asked: map[string]request{}, sent: map[string]func(response){},
+		turn: conversation.StatusIdle, replies: newReplies(a.c.Put),
 	}
 	r.cmd.Dir = s.Folder
 	r.cmd.Env = slices.DeleteFunc(r.cmd.Environ(), func(variable string) bool {
 		name, _, _ := strings.Cut(variable, "=")
 		return slices.Contains([]string{"TMUX", "TMUX_PANE", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"}, name)
 	})
+	if a.root {
+		// Without it Claude refuses to start as root with the flag above.
+		r.cmd.Env = append(r.cmd.Env, "IS_SANDBOX=1")
+	}
 	r.cmd.Stdin, r.cmd.Stdout, r.cmd.Stderr = in, out, &r.stderr
 	r.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	// Something that Claude left running may keep its output open.
@@ -208,7 +240,7 @@ func (r *run) interrupt(patience time.Duration) error {
 }
 
 func (r *run) write(patience time.Duration, message any) error {
-	data, err := json.Marshal(message)
+	data, err := encode(message)
 	if err != nil {
 		return err
 	}
@@ -242,6 +274,10 @@ func (r *run) listen() {
 	err := <-r.exited
 	r.mu.Lock()
 	r.steps.end(true)
+	for item := range r.asked {
+		r.c.Resolve(item, "cancelled")
+	}
+	clear(r.asked)
 	r.mu.Unlock()
 	r.unlessClosing(func() { r.ended(err) })
 }
@@ -285,6 +321,18 @@ type message struct {
 	Reason    string          `json:"terminal_reason"`
 	Result    string          `json:"result"`
 	Errors    []string        `json:"errors"`
+	Mode      string          `json:"permissionMode"`
+	Model     string          `json:"model"`
+	RequestID string          `json:"request_id"`
+	Request   request         `json:"request"`
+	Response  response        `json:"response"`
+}
+
+type response struct {
+	Subtype   string          `json:"subtype"`
+	RequestID string          `json:"request_id"`
+	Error     string          `json:"error"`
+	Response  json.RawMessage `json:"response"`
 }
 
 type reply struct {
@@ -312,6 +360,17 @@ type event struct {
 }
 
 func (r *run) handle(m message) {
+	switch m.Type {
+	case "control_request":
+		r.asks(m.RequestID, m.Request)
+	case "control_cancel_request":
+		r.withdrawn(m.RequestID)
+	case "control_response":
+		if answered := r.sent[m.Response.RequestID]; answered != nil {
+			delete(r.sent, m.Response.RequestID)
+			answered(m.Response)
+		}
+	}
 	if m.Helper != "" {
 		return
 	}
@@ -324,7 +383,12 @@ func (r *run) handle(m message) {
 	case "system":
 		switch m.Subtype {
 		case "init":
-			r.c.SetStatus(conversation.StatusWorking)
+			r.inMode(m.Mode)
+			r.withModel(m.Model)
+			r.turn = conversation.StatusWorking
+			r.showStatus()
+		case "status":
+			r.inMode(m.Mode)
 		case "task_notification":
 			r.steps.helperEnded(m.ToolUseID, m.Status != "completed")
 		}
@@ -390,6 +454,8 @@ func (r *replies) replied(m message) {
 	}
 	for _, b := range m.Message.Content {
 		switch {
+		case b.Type == "tool_use" && (b.Name == questionTool || b.Name == planTool):
+			r.steps.closeGroup()
 		case b.Type == "tool_use":
 			r.steps.use(b)
 		case b.Type == "text" && m.Error != "":
@@ -422,13 +488,14 @@ func (r *run) turnEnded(m message) {
 	r.steps.end(false)
 	if m.Subtype == "error_during_execution" && strings.HasPrefix(m.Reason, "aborted_") {
 		r.notice(m.UUID, "Stopped", "")
-		r.c.SetStatus(conversation.StatusIdle)
+		r.turn = conversation.StatusIdle
 	} else {
 		if m.IsError && !r.failed {
 			r.notice(m.UUID, cmp.Or(m.Result, strings.Join(m.Errors, "\n"), m.Subtype), "terminal")
 		}
-		r.c.SetStatus(conversation.StatusDone)
+		r.turn = conversation.StatusDone
 	}
+	r.showStatus()
 	r.writing, r.failed = "", false
 }
 
