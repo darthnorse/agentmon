@@ -94,3 +94,22 @@ Each names what it costs if it turns out wrong.
 - **Final review:** the hub must keep the default name of its session cookie; the README says so — cost if wrong: such a hub can't be signed in to
 - **Final review:** Info.plist and Info-Debug.plist stay two files — they share one key, and one preprocessed file needs more settings than it saves — cost if wrong: a new key may be added to only one
 - **Final review:** a sent message leaves the box at once — the hub never confirms what is typed, and sending again by itself could answer an agent twice — cost if wrong: a message sent in the up to 25 seconds before a dead connection is noticed is lost
+
+## Known small gaps
+
+Found in review and left as they are.
+
+- An offline launch with a pending mandatory password change skips that screen until the next online launch.
+- Retry on a dropped or pasted file that the system could not hand over fails again; remove it and drop it again. Removing a file while the system is still handing it over leaves a temporary copy until the system clears it.
+- A file that failed to upload when the sign-in expired must be removed and added again.
+- A crafted HEIC image with huge dimensions can use gigabytes of memory when attached.
+- On the Mac, ⌘W with the New Session form open closes the tile behind it.
+- The Fit button can show for up to a minute after a connection drops without closing, if the window size changed meanwhile: the hub still counts this device's old connection.
+- Changing between front and background while the status stream is still connecting can leave a short gap in status, and a session that appears while an older listing is on its way can lack its status for up to five seconds.
+- Output during a repaint (at most 10 seconds) stays in memory until the next one.
+- Killing a session that another device renamed at that moment closes its tab although it runs on; it stays in the list.
+- The answer keys on the home card stay ready when a new question replaces the old one in the same session, so a key pressed in that very moment answers the new one.
+- Drafts kept over an expired sign-in are shown to whoever signs in next to the same hub in the same run of the app. A draft left on a closed tab can meet a new session with the same tmux id after tmux itself has restarted.
+- `dev-hub.sh` ends any tmux server on the socket name `agentmon-dev`, also one started by hand.
+- The camera has its own JPEG step beside the shared one, and the modifier-key mapping is written once for the Mac and once for iOS.
+- Versions of SwiftTerm and the packages it brings were not checked against a list of known vulnerabilities.
