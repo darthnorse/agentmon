@@ -5,7 +5,7 @@ public struct RootView: View {
     public init() {}
 
     public var body: some View {
-        Text(AgentMon.name)
+        Text("AgentMon")
             .preferredColorScheme(.dark)
     }
 }
