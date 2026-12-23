@@ -18,7 +18,7 @@ import Testing
     @Test func aCopiedImageIsAFileButTextIsNot() throws {
         let image = NSImage(size: NSSize(width: 4, height: 4), flipped: false) { NSColor.red.setFill(); $0.fill(); return true }
         board.clearContents()
-        board.setData(try #require(image.tiffRepresentation), forType: .tiff)
+        board.setData(image.tiffRepresentation, forType: .tiff)
         #expect(Clipboard.files(on: board).map(\.name) == ["image.png"])
         board.setString("text", forType: .string)
         #expect(Clipboard.files(on: board).isEmpty)

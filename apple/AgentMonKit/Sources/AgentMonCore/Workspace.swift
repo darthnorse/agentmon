@@ -160,14 +160,13 @@ public enum Arrangement: Sendable {
     ///   into the message being written.
     public func attach(_ files: [IncomingFile], to ref: PaneRef, typed: Bool) {
         for file in files {
-            // One after the other, so their paths are typed in this order.
-            let previous = typed ? typedFiles[ref]?.last : nil
             let upload: Attachment.Upload = { [client] file, progress in
-                await previous?.settled()
-                return try await client.upload(file: file, serverID: ref.serverID, progress: progress).path
+                try await client.upload(file: file, serverID: ref.serverID, progress: progress).path
             }
             if typed {
-                typedFiles[ref, default: []].append(Attachment(file, upload: upload) { [weak self] attachment, path in
+                // One after the other, so their paths are typed in this order.
+                let previous = typedFiles[ref]?.last
+                typedFiles[ref, default: []].append(Attachment(file, after: previous, upload: upload) { [weak self] attachment, path in
                     guard let self else { return }
                     let session = session(for: ref)
                     guard session.takesText else { throw AttachmentError.notConnected }

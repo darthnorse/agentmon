@@ -100,7 +100,9 @@ import Observation
 
     // MARK: Input
 
-    public var takesText: Bool { phase == .live && isOpen && role.takesInput }
+    public var takesText: Bool { isConnected && role.takesInput }
+    /// The phase stays live while suspended.
+    private var isConnected: Bool { phase == .live && isOpen }
 
     public func press(_ key: TerminalKey) {
         send([bytes(for: key, applicationCursor: surface?.applicationCursor ?? false)])
@@ -273,7 +275,7 @@ import Observation
     @discardableResult
     private func updateSize(reported: Bool) -> Bool {
         sizes.mayResize = role.resizes && paneCount == 1
-        let resize = phase == .live && isOpen ? sizes.takeResize(now: Date()) : nil
+        let resize = isConnected ? sizes.takeResize(now: Date()) : nil
         if let resize { connection.resize(resize) }
 
         offersFit = sizes.offersFit

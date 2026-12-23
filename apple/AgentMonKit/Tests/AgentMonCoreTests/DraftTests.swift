@@ -84,21 +84,13 @@ extension WorkspaceTests {
             #expect(typed(it, 2) == "")
         }
 
-        private func waiting(_ it: WorkspaceTests.Fixture) throws -> (Gate, IncomingFile) {
-            it.hub.set("servers/s1/uploads?name=slow.txt", .json(#"{"path":"/up/slow.txt","size":1}"#, status: 201))
-            let gate = Gate()
-            return (gate, IncomingFile(name: "slow.txt") { await gate.pass(); return Data("x".utf8) })
-        }
-
         @Test func aFileIsNotTypedIntoANewSessionWithAnOldId() async throws {
             let it = try ready()
-            let (gate, slow) = try waiting(it)
-            it.workspace.attach([slow], to: ref(1), typed: true)
+            it.workspace.attach([file], to: ref(1), typed: true)
             it.workspace.session(for: ref(1)).end()
             it.workspace.openSession(ref(1))
             #expect(it.workspace.typedFiles[ref(1)] == nil)
             it.connections[ref(1)]?.onEvent?(.open)
-            await gate.open()
             try await Task.sleep(for: .milliseconds(150))
             #expect(typed(it, 1) == "")
         }
@@ -126,28 +118,12 @@ extension WorkspaceTests {
 
         @Test func pathsAreTypedInTheOrderGiven() async throws {
             let it = try ready()
-            let (gate, slow) = try waiting(it)
-            it.workspace.attach([slow, file], to: ref(1), typed: true)
-            try await Task.sleep(for: .milliseconds(150))
-            #expect(typed(it, 1) == "")
-            await gate.open()
-            try await eventually { it.workspace.typedFiles[ref(1)] == nil }
+            it.hub.set("servers/s1/uploads?name=slow.txt", .init(status: 201, body: #"{"path":"/up/slow.txt","size":1}"#, delay: 0.3))
+            let slow = IncomingFile(data: Data("x".utf8), name: "slow.txt")
+            let unreadable = IncomingFile(name: "b.txt") { throw AttachmentError.unreadable }
+            it.workspace.attach([slow, unreadable, file], to: ref(1), typed: true)
+            try await eventually { it.workspace.typedFiles[ref(1)]?.map(\.name) == ["b.txt"] }
             #expect(typed(it, 1) == "/up/slow.txt /up/a.txt ")
         }
-    }
-}
-
-private actor Gate {
-    private var isOpen = false
-    private var waiting: [CheckedContinuation<Void, Never>] = []
-
-    func pass() async {
-        if !isOpen { await withCheckedContinuation { waiting.append($0) } }
-    }
-
-    func open() {
-        isOpen = true
-        waiting.forEach { $0.resume() }
-        waiting = []
     }
 }

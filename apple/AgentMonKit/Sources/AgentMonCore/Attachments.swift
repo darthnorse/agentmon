@@ -120,14 +120,18 @@ public struct IncomingFile: Sendable {
     @ObservationIgnored private var remotePath: String?
     @ObservationIgnored private var work: Task<Void, Never>?
 
+    /// - Parameter previous: Is waited for, whether or not it can be sent.
     /// - Parameter deliver: Takes the path once the file is there. The attachment
     ///   has failed if this throws.
-    public init(_ source: IncomingFile, upload: @escaping Upload, deliver: @escaping (Attachment, String) throws -> Void = { _, _ in }) {
+    public init(
+        _ source: IncomingFile, after previous: Attachment? = nil, upload: @escaping Upload,
+        deliver: @escaping (Attachment, String) throws -> Void = { _, _ in }
+    ) {
         self.source = source
         self.upload = upload
         self.deliver = deliver
         name = source.name
-        start()
+        start(after: previous?.work)
     }
 
     public func retry() {
@@ -140,12 +144,10 @@ public struct IncomingFile: Sendable {
         removeFile()
     }
 
-    /// Returns once it has been sent, or has failed.
-    func settled() async { await work?.value }
-
-    private func start() {
+    private func start(after previous: Task<Void, Never>? = nil) {
         state = .preparing
         work = Task {
+            await previous?.value
             do {
                 let path = try await send()
                 try Task.checkCancellation()

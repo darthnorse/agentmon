@@ -147,6 +147,9 @@ private func lyingPhoto(_ type: UTType) throws -> Data {
         #expect(IncomingFile(provider: image)?.name == "image.png")
         let files = try #require(NSItemProvider(contentsOf: original))
         #expect(IncomingFile(provider: files) != nil)
+        let link = NSItemProvider()
+        link.registerDataRepresentation(for: .url, visibility: .all) { $0(Data("https://example.com".utf8), nil); return nil }
+        #expect(IncomingFile(provider: link) == nil)
         #expect(IncomingFile(provider: NSItemProvider(object: URL(string: "https://example.com")! as NSURL)) == nil)
         #expect(IncomingFile(provider: NSItemProvider(object: "dragged tile" as NSString)) == nil)
     }
