@@ -63,8 +63,10 @@ func (d Deps) EventsHandler() http.HandlerFunc {
 		// push dispatcher suppresses redundant Web-Push (Tier 3) while in-app
 		// alerts (Tier 1/2) are live. The defer fires on any stream exit
 		// (context-done, error, or return). Nil-guarded: Deps without a
-		// Presence (existing tests, push-disabled builds) are unaffected.
-		if d.Presence != nil {
+		// Presence (existing tests, push-disabled builds) are unaffected. A client
+		// nobody is looking at asks for background=1 so that push still reaches the
+		// user's other devices.
+		if d.Presence != nil && r.URL.Query().Get("background") != "1" {
 			d.Presence.Add(p.ID)
 			defer d.Presence.Remove(p.ID)
 		}

@@ -397,3 +397,41 @@ func TestEventsHandler_SeenProjection(t *testing.T) {
 		t.Fatal("handler goroutine leak")
 	}
 }
+
+func TestEventsHandler_BackgroundDoesNotCountAsPresent(t *testing.T) {
+	for query, wantOnline := range map[string]bool{"": true, "?background=1": false} {
+		t.Run("query="+query, func(t *testing.T) {
+			bcast := state.NewBroadcaster()
+			presence := state.NewPresence()
+			d := Deps{Proj: state.NewProjection(), Bcast: bcast, Seen: &fakeSeenStore{}, SSEHeartbeat: time.Hour, Presence: presence}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			pr, pw := io.Pipe()
+			defer pr.Close()
+			req := withPrincipal(httptest.NewRequest("GET", "/api/v1/events"+query, nil).WithContext(ctx), authz.Principal{ID: "u1"})
+			go func() {
+				defer pw.Close()
+				d.EventsHandler()(&pipeResponseWriter{pw: pw, header: make(http.Header)}, req)
+			}()
+
+			sc := bufio.NewScanner(pr)
+			waitFor := func(event string) {
+				t.Helper()
+				for sc.Scan() {
+					if sc.Text() == "event: "+event {
+						sc.Scan()
+						sc.Scan()
+						return
+					}
+				}
+				t.Fatalf("stream ended before %q", event)
+			}
+			waitFor("snapshot")
+			if got := presence.Online("u1"); got != wantOnline {
+				t.Fatalf("online = %v, want %v", got, wantOnline)
+			}
+			bcast.Publish(state.Change{ServerID: "srv", Session: "api", Global: shared.StateBlocked})
+			waitFor("state")
+		})
+	}
+}
