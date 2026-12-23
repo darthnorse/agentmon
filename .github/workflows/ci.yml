@@ -27,6 +27,8 @@ jobs:
               echo "ERROR: $f is not the tracked placeholder — a real binary was committed"; exit 1
             fi
           done
+      - name: Apple app sharing rule
+        run: apple/scripts/check-sharing.sh
       - name: Shellcheck the installer template
         run: |
           sudo apt-get update && sudo apt-get install -y shellcheck

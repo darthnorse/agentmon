@@ -7,6 +7,7 @@ Self-hosted fleet monitor + browser terminal for tmux-based agent sessions, plus
 - `agent/` — per-host agent: tmux bridge, lifecycle hooks, epic runner. Go.
 - `shared/` — types shared by hub + agent. Go.
 - `web/` — the SPA (React 18, TS, Vite, Tailwind, TanStack Query/Router, xterm).
+- `apple/` — the native iPhone, iPad and Mac app. `AgentMonKit` is the shared Swift package (`AgentMonCore` has no UI; `AgentMonUI` is SwiftUI); `AgentMon` is the Xcode project. Platform-specific code goes only in `AgentMonUI/Platform/` and the app target.
 - `go.work` ties the three Go modules. `spike-0.5/` is a scratch spike — ignore it.
 
 ## Build & test (the gate)
@@ -14,6 +15,7 @@ Self-hosted fleet monitor + browser terminal for tmux-based agent sessions, plus
   If `GOCACHE` is read-only, prefix `GOCACHE=/tmp/agentmon-go-cache`.
 - **Web:** `cd web && npm run typecheck && npm run test:run`.
   Add `npm run build` when you touch the service worker (`web/src/sw.ts`) or code it bundles.
+- **Apple:** `apple/scripts/check.sh` (sharing rule, package tests, Mac and iOS builds). `AGENTMON_PASSWORD=… apple/scripts/dev-hub.sh` starts a throwaway hub, agent and tmux server to run the app against.
 - **Full artifact:** `make build` (embeds the SPA + cross-compiled agents into the hub binary).
 
 ## Review

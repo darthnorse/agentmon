@@ -39,3 +39,9 @@ web/dist/
 /hubd/internal/agentbin/bin/*
 !/hubd/internal/agentbin/bin/agent-linux-amd64
 !/hubd/internal/agentbin/bin/agent-linux-arm64
+
+# Apple app: build output and per-developer signing
+/apple/**/.build/
+/apple/.build/
+/apple/Config/Local.xcconfig
+xcuserdata/

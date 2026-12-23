@@ -1,0 +1,4 @@
+AGENTMON_BUNDLE_ID = com.example.agentmon
+DEVELOPMENT_TEAM =
+
+#include? "Local.xcconfig"

@@ -1,0 +1,3 @@
+// Copy to Local.xcconfig (git-ignored) and fill in your own values.
+AGENTMON_BUNDLE_ID = com.yourname.agentmon
+DEVELOPMENT_TEAM = ABCDE12345
