@@ -136,3 +136,16 @@ func TestServerLifecycleAudits(t *testing.T) {
 		}
 	}
 }
+
+func TestFileUploadRecorded(t *testing.T) {
+	s := &fakeSink{}
+	NewRecorder(s).FileUpload(context.Background(), "u1", "server:a", `we"ird.png`, 42, "10.0.0.2", "curl/8")
+	if len(s.rows) != 1 {
+		t.Fatalf("rows: %d", len(s.rows))
+	}
+	got := s.rows[0]
+	if got.Action != "file.upload" || got.Result != "allow" || got.PrincipalID != "u1" || got.Resource != "server:a" ||
+		got.Meta != `{"name":"we\"ird.png","size":42}` || got.IP != "10.0.0.2" || got.UserAgent != "curl/8" {
+		t.Fatalf("row: %+v", got)
+	}
+}

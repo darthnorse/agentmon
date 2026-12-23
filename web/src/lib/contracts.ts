@@ -8,6 +8,8 @@ export interface Session {
   state?: SessionState;
   sizedBy?: number;
 }
+// Response of POST /servers/{id}/uploads?name=; path is absolute on that host.
+export interface UploadResponse { path: string; size: number; }
 // WS control frames (client → hub). Terminal data uses binary frames, not these.
 export interface ResizeFrame { type: "resize"; cols: number; rows: number; }
 export interface ErrorFrame { type: "error"; code: string; message: string; }

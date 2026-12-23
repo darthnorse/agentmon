@@ -335,6 +335,22 @@ agentmon import-epics --dir docs/plan            # epic files → GitHub issues 
 - **Settings** (gear icon) — terminal theme + font size (desktop and mobile separately), and an optional
   "alert when a session finishes (done)" toggle.
 
+### Sending files to a session's host
+
+`POST /api/v1/servers/{id}/uploads?name=<file name>` with the raw file as the body stores it on that host and
+returns its absolute path, ready to paste into a prompt. The web UI does not use it yet.
+
+- Files land in `~/.agentmon/uploads/` of the user the agent runs as, never in a project directory.
+- The limit is 50 MB per file. Files older than 14 days are removed at the next upload.
+- Both the hub and that host's agent must be up to date.
+
+Claude Code may ask before reading outside its project. To allow just this folder, read-only, add this to
+`~/.claude/settings.json` on the host:
+
+```json
+{ "permissions": { "allow": ["Read(~/.agentmon/uploads/**)"] } }
+```
+
 ---
 
 ## Orchestration — running epics end to end
