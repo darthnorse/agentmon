@@ -14,11 +14,14 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"agentmon/agent/internal/conversation"
@@ -86,10 +89,12 @@ func workingFolder() string {
 type message = map[string]any
 
 // line is one line of a recording: a message to write, a kind of message to
-// wait for, a pause in milliseconds, or an end with its error output.
+// wait for, a shell command to run, a pause in milliseconds, or an end with its
+// error output.
 type line struct {
 	Out   json.RawMessage `json:"out"`
 	In    string          `json:"in"`
+	Run   string          `json:"run"`
 	Wait  int             `json:"wait"`
 	Exit  *int            `json:"exit"`
 	Error string          `json:"error"`
@@ -108,9 +113,40 @@ func recording(program, text string) string {
 	return string(data)
 }
 
-// play stops early when ctx ends. The names in values are filled in, inside
-// JSON strings.
-func play(ctx context.Context, recording string, values map[string]string, arrived <-chan string, out func(message)) {
+// commands runs one command at a time. Each has a process group of its own, as
+// with the real programs, so ending this one's group does not end it.
+type commands struct {
+	mu      sync.Mutex
+	current *exec.Cmd
+}
+
+func (c *commands) run(ctx context.Context, command string) {
+	cmd := exec.Command("sh", "-c", command)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	c.mu.Lock()
+	if err := cmd.Start(); err != nil {
+		fail(err.Error())
+	}
+	c.current = cmd
+	c.mu.Unlock()
+	defer context.AfterFunc(ctx, c.kill)()
+	cmd.Wait()
+	c.mu.Lock()
+	c.current = nil
+	c.mu.Unlock()
+}
+
+func (c *commands) kill() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.current != nil {
+		syscall.Kill(-c.current.Process.Pid, syscall.SIGKILL)
+	}
+}
+
+// play stops when ctx ends, and returns Claude's word for what that cut off.
+// The names in values are filled in, inside JSON strings.
+func play(ctx context.Context, recording string, values map[string]string, arrived <-chan string, run *commands, out func(message)) (aborted string) {
 	var pairs []string
 	// Longest first, or $model would be read as $mode and an l.
 	for _, name := range slices.SortedFunc(maps.Keys(values), func(a, b string) int { return len(b) - len(a) }) {
@@ -119,6 +155,7 @@ func play(ctx context.Context, recording string, values map[string]string, arriv
 	}
 	fill := strings.NewReplacer(pairs...)
 	for text := range strings.Lines(recording) {
+		aborted = "aborted_streaming"
 		var l line
 		if err := json.Unmarshal([]byte(fill.Replace(text)), &l); err != nil {
 			fail(err.Error() + ": " + text)
@@ -128,7 +165,11 @@ func play(ctx context.Context, recording string, values map[string]string, arriv
 			var m message
 			json.Unmarshal(l.Out, &m)
 			out(m)
+		case l.Run != "":
+			aborted = "aborted_tools"
+			run.run(ctx, l.Run)
 		case l.In != "":
+			aborted = "aborted_tools"
 			for waiting := true; waiting; {
 				select {
 				case kind := <-arrived:
@@ -147,9 +188,10 @@ func play(ctx context.Context, recording string, values map[string]string, arriv
 			}
 		}
 		if ctx.Err() != nil {
-			return
+			return aborted
 		}
 	}
+	return ""
 }
 
 type claude struct {
@@ -158,6 +200,7 @@ type claude struct {
 	replay  bool
 	history string // path
 	parent  any    // uuid of the last record in the history
+	run     commands
 
 	mu      sync.Mutex
 	model   string
@@ -181,9 +224,19 @@ func runClaude(args []string) {
 	}
 	c.openHistory(value(args, "--resume"))
 
+	terminated := make(chan os.Signal, 1)
+	signal.Notify(terminated, syscall.SIGTERM)
+	go func() {
+		<-terminated
+		c.run.kill()
+		os.Exit(143)
+	}()
+
 	said := make(chan userMessage, 100)
 	arrived := make(chan string, 100)
+	finished := make(chan struct{})
 	go func() {
+		defer close(finished)
 		for m := range said {
 			c.turn(m, arrived)
 		}
@@ -221,6 +274,8 @@ func runClaude(args []string) {
 		default:
 		}
 	})
+	close(said)
+	<-finished
 }
 
 func value(args []string, name string) string {
@@ -270,13 +325,12 @@ func (c *claude) turn(m userMessage, arrived <-chan string) {
 	for len(arrived) > 0 {
 		<-arrived
 	}
-	play(ctx, recording("claude", m.text), values, arrived, c.say)
-	if ctx.Err() != nil {
+	if aborted := play(ctx, recording("claude", m.text), values, arrived, &c.run, c.say); aborted != "" {
 		c.say(message{
 			"type": "user", "parent_tool_use_id": nil,
 			"message": message{"role": "user", "content": []any{message{"type": "text", "text": "[Request interrupted by user]"}}},
 		})
-		c.write(message{"type": "result", "subtype": "error_during_execution", "is_error": true, "errors": []any{}})
+		c.write(message{"type": "result", "subtype": "error_during_execution", "is_error": true, "errors": []any{}, "terminal_reason": aborted})
 	}
 	c.write(message{"type": "command_lifecycle", "command_uuid": m.id, "state": "completed"})
 }

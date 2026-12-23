@@ -31,7 +31,8 @@ type adapter struct {
 	command  string
 	patience time.Duration // for Claude to take a message, and to end
 
-	run *run
+	run    *run   // nil unless the last start succeeded
+	unused string // id of a conversation that Claude has not stored yet
 }
 
 // New returns an adapter that runs command, the name or path of Claude Code.
@@ -40,19 +41,23 @@ func New(c *conversation.Conversation, command string) conversation.Adapter {
 }
 
 func (a *adapter) Start(s conversation.Start) error {
-	unused := a.run != nil && a.run.id == s.ID && a.run.isUnused()
+	if a.run != nil && a.run.hasBegun() {
+		a.unused = ""
+	}
+	a.run = nil
 	if s.ID == "" {
 		s.ID = conversation.NewID()
-		unused = true
+		a.unused = s.ID
 	}
-	r, err := start(a.c, a.command, s, unused)
+	// Also when it fails: these are what the next start is given.
+	a.c.Update(func(state *conversation.State) {
+		state.ID, state.Folder, state.Model, state.Mode = s.ID, s.Folder, s.Model, s.Mode
+	})
+	r, err := start(a.c, a.command, s, s.ID == a.unused)
 	if err != nil {
 		return err
 	}
 	a.run = r
-	a.c.Update(func(state *conversation.State) {
-		state.ID, state.Folder, state.Model, state.Mode = s.ID, s.Folder, s.Model, s.Mode
-	})
 	a.c.SetStatus(conversation.StatusIdle)
 	go r.listen()
 	return nil
@@ -85,7 +90,6 @@ func (a *adapter) Close() {
 // run is one process, from its start to its end.
 type run struct {
 	c      *conversation.Conversation
-	id     string
 	cmd    *exec.Cmd
 	stdin  *os.File
 	stdout *io.PipeReader
@@ -93,16 +97,15 @@ type run struct {
 	exited chan error
 	gone   chan struct{} // closed once it says nothing more to the conversation
 
-	mu       sync.Mutex
-	unused   bool              // Claude has not stored this conversation yet
-	unread   map[string]string // texts of the user's messages, by id
-	stopping bool
-	closing  bool
-	steps    *steps
-	reply    string // id of the reply being written
-	texts    int    // how many it has so far
-	writing  string // id of the item that is being written
-	failed   bool   // this turn has shown Claude's own error
+	mu      sync.Mutex
+	begun   bool              // there was a turn
+	unread  map[string]string // texts of the user's messages, by id
+	closing bool
+	steps   *steps
+	reply   string // id of the reply being written
+	texts   int    // how many it has so far
+	writing string // id of the item that is being written
+	failed  bool   // this turn has shown Claude's own error
 }
 
 func start(c *conversation.Conversation, command string, s conversation.Start, unused bool) (*run, error) {
@@ -129,9 +132,9 @@ func start(c *conversation.Conversation, command string, s conversation.Start, u
 	defer in.Close()
 	stdout, out := io.Pipe()
 	r := &run{
-		c: c, id: s.ID, cmd: exec.Command(command, args...), stdin: stdin, stdout: stdout,
+		c: c, cmd: exec.Command(command, args...), stdin: stdin, stdout: stdout,
 		exited: make(chan error, 1), gone: make(chan struct{}),
-		unused: unused, unread: map[string]string{}, steps: newSteps(c.Put),
+		unread: map[string]string{}, steps: newSteps(c.Put),
 	}
 	r.cmd.Dir = s.Folder
 	r.cmd.Env = slices.DeleteFunc(r.cmd.Environ(), func(variable string) bool {
@@ -158,11 +161,15 @@ func start(c *conversation.Conversation, command string, s conversation.Start, u
 // kill ends every process in Claude's group.
 func (r *run) kill() { syscall.Kill(-r.cmd.Process.Pid, syscall.SIGKILL) }
 
+// close asks Claude to end with SIGTERM, on which it also ends the commands it
+// runs. They have process groups of their own, so killing Claude leaves them,
+// and with only its input closed it goes on until they have finished.
 func (r *run) close(patience time.Duration) {
 	r.mu.Lock()
 	r.closing = true
 	r.mu.Unlock()
 	r.stdin.Close()
+	r.cmd.Process.Signal(syscall.SIGTERM)
 	select {
 	case <-r.gone:
 	case <-time.After(patience):
@@ -171,10 +178,10 @@ func (r *run) close(patience time.Duration) {
 	}
 }
 
-func (r *run) isUnused() bool {
+func (r *run) hasBegun() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.unused
+	return r.begun
 }
 
 func (r *run) send(id, text string, patience time.Duration) error {
@@ -195,9 +202,6 @@ func (r *run) send(id, text string, patience time.Duration) error {
 }
 
 func (r *run) interrupt(patience time.Duration) error {
-	r.mu.Lock()
-	r.stopping = true
-	r.mu.Unlock()
 	return r.write(patience, map[string]any{
 		"type":       "control_request",
 		"request_id": conversation.NewID(),
@@ -238,6 +242,9 @@ func (r *run) listen() {
 		}
 	}
 	err := <-r.exited
+	r.mu.Lock()
+	r.steps.end(true)
+	r.mu.Unlock()
 	r.unlessClosing(func() { r.ended(err) })
 }
 
@@ -257,7 +264,6 @@ func (r *run) ended(err error) {
 	if reason == "" {
 		reason = "it gave no reason"
 	}
-	r.steps.end(true)
 	r.notice(conversation.NewID(), fmt.Sprintf("Claude ended: %s", reason), "restart")
 	r.c.Update(func(state *conversation.State) { state.EndedBecause = reason })
 	r.c.SetStatus(conversation.StatusEnded)
@@ -282,6 +288,7 @@ type message struct {
 	ToolUseID string          `json:"tool_use_id"`
 	Status    string          `json:"status"`
 	IsError   bool            `json:"is_error"`
+	Reason    string          `json:"terminal_reason"`
 	Result    string          `json:"result"`
 	Errors    []string        `json:"errors"`
 }
@@ -322,7 +329,7 @@ func (r *run) handle(m message) {
 	case "system":
 		switch m.Subtype {
 		case "init":
-			r.unused = false
+			r.begun = true
 			r.c.SetStatus(conversation.StatusWorking)
 		case "task_notification":
 			r.steps.helperEnded(m.ToolUseID, m.Status != "completed")
@@ -394,7 +401,7 @@ func (r *run) nextText() string {
 
 func (r *run) turnEnded(m message) {
 	r.steps.end(false)
-	if r.stopping && m.Subtype == "error_during_execution" {
+	if m.Subtype == "error_during_execution" && strings.HasPrefix(m.Reason, "aborted_") {
 		r.notice(m.UUID, "Stopped", "")
 		r.c.SetStatus(conversation.StatusIdle)
 	} else {
@@ -403,7 +410,7 @@ func (r *run) turnEnded(m message) {
 		}
 		r.c.SetStatus(conversation.StatusDone)
 	}
-	r.stopping, r.failed = false, false
+	r.writing, r.failed = "", false
 }
 
 // tail keeps the end of what is written to it.

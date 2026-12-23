@@ -297,6 +297,57 @@ func TestStopKeepsTheTextSoFar(t *testing.T) {
 	a.untilStatus("idle", "working", "idle", "working", "done")
 }
 
+func TestAReplyAfterAStoppedOneIsItsOwn(t *testing.T) {
+	a := open(t, script(t, `read hello; cat <<'E'
+{"type":"system","subtype":"init"}
+{"type":"stream_event","event":{"type":"message_start","message":{"id":"r1"}}}
+{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"text"}}}
+{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"half an answer"}}}
+{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_streaming","uuid":"e1"}
+E
+read again; cat <<'E'
+{"type":"system","subtype":"init"}
+{"type":"assistant","message":{"id":"r2","content":[{"type":"text","text":"a whole answer"}]}}
+{"type":"result","subtype":"success"}
+E
+exec cat >/dev/null`), conversation.Start{})
+	a.say("hello")
+	a.until("the end of the first turn", func() bool { return len(a.statuses) == 3 })
+	a.say("again")
+	a.until("the end of the second turn", func() bool { return len(a.statuses) == 5 })
+	a.check("user (unread) hello", "text half an answer", "notice Stopped", "user (unread) again", "text a whole answer")
+}
+
+func TestAStopThatHitsTheNextTurn(t *testing.T) {
+	a := open(t, script(t, `read hello; cat <<'E'
+{"type":"system","subtype":"init"}
+E
+read interrupt; cat <<'E'
+{"type":"result","subtype":"success"}
+{"type":"system","subtype":"init"}
+{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_tools","uuid":"e1"}
+E
+exec cat >/dev/null`), conversation.Start{})
+	a.say("hello")
+	a.untilStatus("idle", "working")
+	a.tell(conversation.FromApp{T: "stop"})
+	a.untilStatus("idle", "working", "done", "working", "idle")
+	a.checkTurns(1)
+	a.check("user (unread) hello", "notice Stopped")
+}
+
+func TestAnErrorAfterAStopWhileIdleIsStillAnError(t *testing.T) {
+	a := open(t, script(t, `read interrupt; read hello; cat <<'E'
+{"type":"system","subtype":"init"}
+{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["It broke"],"uuid":"e1"}
+E
+exec cat >/dev/null`), conversation.Start{})
+	a.tell(conversation.FromApp{T: "stop"})
+	a.say("hello")
+	a.untilStatus("idle", "working", "done")
+	a.check("user (unread) hello", "notice It broke (offers terminal)")
+}
+
 func TestStopEndsTheRunningStep(t *testing.T) {
 	a := open(t, standin, conversation.Start{})
 	a.say("command")
@@ -452,6 +503,38 @@ func TestStartFailsInAFolderThatIsGone(t *testing.T) {
 	a.Close()
 }
 
+func TestStartAgainAfterAStartThatFailed(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	c := conversation.New("claude", time.Now)
+	a := New(c, filepath.Join(t.TempDir(), "claude")).(*adapter)
+	defer a.Close()
+
+	resumed := conversation.Start{ID: "abc", Folder: t.TempDir(), Model: "opus", Mode: "plan"}
+	if err := a.Start(resumed); err == nil {
+		t.Error("it started")
+	}
+	if s := c.State(); (conversation.Start{ID: s.ID, Folder: s.Folder, Model: s.Model, Mode: s.Mode}) != resumed {
+		t.Errorf("state %+v", s)
+	}
+
+	if err := a.Start(conversation.Start{Folder: resumed.Folder}); err == nil {
+		t.Error("it started")
+	}
+	before := c.State()
+	a.command = standin
+	if err := a.Start(conversation.Start{ID: before.ID, Folder: before.Folder}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Send("m1", "hello"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the answer", func() bool { return c.State().Status == "done" })
+	if before.ID == "" || c.State().ID != before.ID {
+		t.Errorf("the id went from %q to %q", before.ID, c.State().ID)
+	}
+}
+
 func TestCloseSaysNothing(t *testing.T) {
 	a := open(t, standin, conversation.Start{})
 	a.say("long")
@@ -466,8 +549,50 @@ func TestCloseSaysNothing(t *testing.T) {
 	}
 }
 
+func TestCloseEndsTheCommandClaudeRuns(t *testing.T) {
+	a := open(t, standin, conversation.Start{})
+	a.say("runs")
+	var command int
+	eventually(t, "the command", func() bool {
+		out, _ := exec.Command("pgrep", "-P", strconv.Itoa(a.adapter.run.cmd.Process.Pid)).Output()
+		command, _ = strconv.Atoi(strings.TrimSpace(string(out)))
+		return command != 0
+	})
+	if group, err := syscall.Getpgid(command); err != nil || group != command {
+		t.Errorf("the command %d is in group %d: %v", command, group, err)
+	}
+	start := time.Now()
+	a.adapter.Close()
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("it took %v", took)
+	}
+	eventually(t, "the command to go", func() bool { return syscall.Kill(command, 0) == syscall.ESRCH })
+	if s := a.adapter.c.State(); s.Status != "working" || s.EndedBecause != "" {
+		t.Errorf("state %+v", s)
+	}
+	a.until("the step to end", func() bool { return a.items[len(a.items)-1].Step.State == failed })
+}
+
+func TestARestartEndsTheHelpersOfTheOldProcess(t *testing.T) {
+	a := open(t, script(t, `[ -e again ] && exec cat >/dev/null
+touch again
+cat <<'E'
+{"type":"system","subtype":"init"}
+{"type":"assistant","message":{"id":"r1","content":[{"type":"tool_use","id":"t1","name":"Agent","input":{}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1"}]},"tool_use_result":{"isAsync":true}}
+{"type":"result","subtype":"success"}
+E
+exec cat >/dev/null`), conversation.Start{})
+	a.until("the end of the turn", func() bool { return a.state.Status == "done" })
+	a.check("step helper, running: 1 helper")
+	a.tell(conversation.FromApp{T: "restart"})
+	a.until("the restart", func() bool { return a.state.Status == "idle" })
+	a.check("step helper, failed: 1 helper")
+	a.checkTurns(1)
+}
+
 func TestCloseKillsWhatDoesNotEnd(t *testing.T) {
-	a := open(t, script(t, "sleep 60 & echo $! >child; wait"), conversation.Start{})
+	a := open(t, script(t, "trap '' TERM; sleep 60 & echo $! >child; wait"), conversation.Start{})
 	child, err := strconv.Atoi(strings.TrimSpace(contents(t, filepath.Join(a.folder, "child"))))
 	if err != nil {
 		t.Fatal(err)

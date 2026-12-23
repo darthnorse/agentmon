@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -146,12 +147,40 @@ func TestClaudeStopsOnAnInterrupt(t *testing.T) {
 	if reply := last(p.until("control_response"))["response"].(message); reply["subtype"] != "success" || reply["request_id"] != "r1" {
 		t.Errorf("replied %v", reply)
 	}
-	if result := last(p.until("result")); result["subtype"] != "error_during_execution" || result["is_error"] != true {
+	if result := last(p.until("result")); result["subtype"] != "error_during_execution" || result["terminal_reason"] != "aborted_streaming" {
+		t.Errorf("result %v", result)
+	}
+	p.say("m1", "runs")
+	p.until("assistant")
+	p.write(`{"type":"control_request","request_id":"r2","request":{"subtype":"interrupt"}}`)
+	if result := last(p.until("result")); result["terminal_reason"] != "aborted_tools" {
 		t.Errorf("result %v", result)
 	}
 	p.say("m2", "again")
 	if result := last(p.until("result")); result["result"] != "You wrote: again" {
 		t.Errorf("result %v", result)
+	}
+}
+
+func TestClaudeFinishesItsTurnUnlessTerminated(t *testing.T) {
+	p := start(t, t.TempDir(), "claude", "-p")
+	p.say("m1", "wakes")
+	p.until("init")
+	p.in.Close()
+	p.until("result")
+	p.until("result")
+	if err := p.cmd.Wait(); err != nil {
+		t.Error(err)
+	}
+
+	p = start(t, t.TempDir(), "claude", "-p")
+	p.say("m1", "runs")
+	p.until("assistant")
+	p.in.Close()
+	p.cmd.Process.Signal(syscall.SIGTERM)
+	p.cmd.Wait()
+	if code := p.cmd.ProcessState.ExitCode(); code != 143 {
+		t.Errorf("exit code %d", code)
 	}
 }
 
