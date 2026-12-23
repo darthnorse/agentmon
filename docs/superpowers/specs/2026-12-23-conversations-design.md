@@ -87,7 +87,7 @@ From top to bottom:
   - **activity**: consecutive steps fold into one quiet line, such as "Read 3 files, edited brief.md". Tapping it opens the steps, with commands, output and changed lines;
   - helpers the agent starts are one activity line with a count, not a stream of their messages; **[Call]**
   - an **approval** or **question** card, when one is waiting;
-  - "Working", with what it is doing now.
+  - "Working", with what it is doing now, and how many background tasks run. Pressing it lists them: commands and helpers, how long each has run, a stop button for each, and details with the command and its latest output. Finished ones are listed below. Added at the owner's request on 2026-12-23. Terminal sessions have no such list, as nothing reports their tasks.
 - **Message box**: +, the text, the permission mode and model, and one button that sends, or stops when the agent is working and the box is empty.
 
 Opening a window shows the latest messages. New text keeps the view at the bottom only if it was already there; otherwise a small "Latest" button appears. Scrolling up loads older messages.

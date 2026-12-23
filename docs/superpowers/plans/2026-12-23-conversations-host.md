@@ -68,6 +68,14 @@ Tried while writing this plan, with Claude Code 2.1.357 and Codex 0.178.0 on the
 - A file approval has only an `itemId`; its path and diff are in the earlier `fileChange` item.
 - An async question is an `agentMessage` with `delivery:"async"` and `questions:[{title,options:[…]}]`.
 
+**Background tasks (tried with both):**
+- Claude: `system`/`background_tasks_changed` carries the whole running list: `tasks:[{task_id, task_type: "local_bash"|"local_agent", description, start_time}]`, times in ms. `task_started` adds the `tool_use_id`, so the command is that Bash call's input. A helper's own foreground command has `is_backgrounded: false` and is never in the list.
+- `task_progress` of a helper has in `description` what it does now. The end comes as `task_updated` with `patch:{status: "completed"|"failed"|"killed", end_time}`, then `task_notification` with `status` (`stopped` for a killed one), `summary` and `output_file`, then a new list. A helper's `summary` is its report; its `output_file` is a raw record, not for showing.
+- A shell's output is a growing file, named in the Bash result's `tool_use_result.backgroundOutputPath`.
+- `control_request` `{subtype: "stop_task", task_id}` ends one task at once; the others go on.
+- Codex: `thread/backgroundTerminals/list` gives `[{itemId, processId, command, cwd}]` without a start time, `…/terminate` ends one, and output arrives as `item/commandExecution/outputDelta`.
+- When Claude or Codex ends, its background tasks end too.
+
 **tmux, tried on 3.5a:** `new-session … \; set-option -p …` marks a pane in one command. `respawn-pane -k` keeps the pane id, name and session.
 
 ## Decisions the design left open
@@ -85,11 +93,12 @@ Tried while writing this plan, with Claude Code 2.1.357 and Codex 0.178.0 on the
 
 | To the app | Fields |
 |---|---|
-| `state` | `version` (1), `agent`, `id`, `folder`, `status` (`working` `waiting` `done` `idle` `ended`), `since` (unix seconds), `turns`, `changes`, `endedBecause`, `model`, `mode`, `models[{id,name,detail}]`, `modes[{id,name,unsafe}]`, `commands[{name,detail,hint}]`, `items`, `earlier`. `items` and `earlier` only in the first one on a connection; later ones leave them out, which means unchanged |
+| `state` | `version` (1), `agent`, `id`, `folder`, `status` (`working` `waiting` `done` `idle` `ended`), `since` (unix seconds), `turns`, `changes`, `endedBecause`, `model`, `mode`, `models[{id,name,detail}]`, `modes[{id,name,unsafe}]`, `commands[{name,detail,hint}]`, `tasks[Task]`, `items`, `earlier`. `items` and `earlier` only in the first one on a connection; later ones leave them out, which means unchanged |
 | `item` | `item`: new, or replacing the one with its id |
 | `text` | `id`, `text`: more text for that item |
 | `older` | `items`, `earlier` |
 | `full` | `item` with its whole output, only to the connection that asked |
+| `output` | `id` of the task, `text`: the end of its output, only to the connection that asked |
 | `refused` | `id`, `reason`, only to the connection that asked |
 | `quit` | `id`, `folder`, `model`, `mode`: answer to `quit`, used by the agent only |
 
@@ -97,7 +106,9 @@ Tried while writing this plan, with Claude Code 2.1.357 and Codex 0.178.0 on the
 |---|---|
 | `send` | `id` (UUID made by the app), `text` |
 | `answer` | `id` of the request, `choice`, and for questions `answers`: one list of strings per question |
-| `stop`, `restart` ("Start again") | |
+| `stop` | ends the turn, not background tasks |
+| `restart` ("Start again") | `stop`: bool, needed while background tasks run |
+| `stopTask`, `output` | `id` of the task |
 | `model`, `mode` | `value` |
 | `older` | `before`: item id |
 | `open` | `id` of the item wanted whole |
@@ -144,6 +155,16 @@ type Question struct {
 	Several     bool                                    // json: several
 }
 type Option struct{ Label, Detail string }             // json: label, detail
+type Task struct {
+	ID       string `json:"id"`
+	Kind     string `json:"kind"`              // shell, helper
+	Title    string `json:"title"`             // what it is for, in the program's words; else the command
+	Command  string `json:"command,omitempty"` // shell
+	Activity string `json:"activity,omitempty"` // helper: what it does now; its report when it has ended
+	Started  int64  `json:"started"`           // unix ms
+	Ended    int64  `json:"ended,omitempty"`
+	State    string `json:"state"`             // running, done, failed, stopped
+}
 ```
 
 Consecutive `step` items are the design's "activity"; the app folds and words them. If a waiting request is older than the latest 100 items, the list reaches back to it.
@@ -365,6 +386,29 @@ func Dial(ctx context.Context, path string) (*websocket.Conn, error)
 - [ ] **Step 6: Run** both adapters with `-race`. Expected: PASS.
 - [ ] **Step 7: Commit** `feat(agent): Codex conversations`.
 
+### Task 14: Background tasks (after Task 6, before Task 7)
+
+Added at the owner's request after the plan was approved; numbered last so that the other tasks keep their numbers.
+
+**Files:** Create: `tasks.go`, `tasks_test.go` in `agent/internal/conversation/`. Modify: `format.go`, `conversation.go`, `serve.go`, both adapters, the stand-in, recordings
+
+**Interfaces:**
+- Produces: `State.Tasks []Task`; `(*Conversation).PutTask(Task)`; `Adapter.StopTask(id string) error`; `Adapter.Output(id string) (string, error)`.
+
+- [ ] **Step 1: Recordings** for both: `background` starts two shells and, for Claude, a helper; one ends by itself, one fails, one runs until stopped. Shapes from "What we know now". The stand-in really runs the shells and answers the stop request.
+- [ ] **Step 2: Tests, each through the socket with both programs.**
+  - Tasks appear with kind, title, full command and start time; they end as `done`, `failed` or `stopped` with an end time. Only tasks the program itself calls background ones are listed; a command it waits for is not.
+  - `stopTask` ends that one within a second; the other goes on. For a task that has ended or is unknown: `refused`.
+  - `output` gives the last 64 KB, starting at a whole character; for a running shell also what came since the last time. A helper has none: `refused`.
+  - The turn ends while a task runs: status `done`, the task still `running`. `stop` leaves it running.
+  - `restart` and `quit` without `stop` while a task runs: `refused` with `Background tasks are still running.`, and nothing has stopped. With `stop: true` they go ahead.
+  - The program ends or crashes: running tasks become `stopped`.
+  - The list keeps every running task and the latest 50 ended ones. A reconnecting app gets the same list.
+- [ ] **Step 3: Run.** Expected: FAIL.
+- [ ] **Step 4: Implement.** The list belongs to the running program and does not come back from the history.
+- [ ] **Step 5: Run** with `-race`. Expected: PASS.
+- [ ] **Step 6: Commit** `feat(agent): background tasks of a conversation`.
+
 ### Task 7: The subcommand
 
 **Files:** Create: `program.go`, `print.go`, `print_test.go` in `agent/internal/conversation/`; `agent/cmd/agentmon-agent/conversation.go`, `conversation_test.go`. Modify: `main.go`
@@ -487,6 +531,7 @@ func Dial(ctx context.Context, path string) (*websocket.Conn, error)
 | Conversation to conversation | same id, mode and model, a new program |
 | Working or waiting, without `stop` | 409 `The agent is working or waiting for an answer.`; nothing has stopped |
 | The same with `stop: true` | it switches |
+| Done or idle with background tasks running, without `stop` | 409 `Background tasks are still running.`; nothing has stopped |
 | A conversation that has had no message | a fresh `claude` with that mode, without `--resume` |
 | A terminal without a known id, or working | 409 with the reason; the pane is untouched |
 | The conversation does not answer within 15 s | 502, and the pane is untouched |

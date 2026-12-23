@@ -67,6 +67,7 @@ AgentMonUI/
   ConversationView.swift        the messages: scrolling, older, "Latest"
   MessageViews.swift            bubble, text, activity, notice, working
   RequestCard.swift             approvals, questions, plans
+  TasksView.swift               background tasks: list and details
   Composer.swift                the message box of one conversation
   Markdown.swift                text to blocks
   SessionWindow.swift           a terminal or a conversation, for tiles and screens
@@ -110,8 +111,9 @@ public enum ConversationEvent { case connecting, open, message(IncomingMessage),
     public func send(_ text: String, confirmed: @escaping () -> Void)
     public private(set) var isSending: Bool
     public func answer(_ request: String, choice: String?, answers: [[String]]?)  // a question: answers and no choice, or the choice "refuse"
-    public func stop(); public func restart(); public func loadEarlier()
+    public func stop(); public func restart(stopping: Bool = false); public func loadEarlier()
     public func setModel(_ id: String); public func setMode(_ id: String)
+    public func stopTask(_ id: String); public func output(of task: String) async -> String?
     public func whole(_ item: String) async -> Item?
     public func suspend(); public func resume(); public func retryNow()
 }
@@ -317,6 +319,27 @@ public enum ConversationEvent { case connecting, open, message(IncomingMessage),
 - [ ] **Step 4: Run** the gate. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(apple): commands after /`.
 
+### Task 13: Background tasks (after Task 9, before Task 10)
+
+Added at the owner's request, after two screenshots of the Claude app.
+
+**Files:** Create: `TasksView.swift`; tests `TasksViewTests.swift`. Modify: `ConversationView.swift`, `ConversationSession.swift`, `UITests/ConversationTests.swift`
+
+**Interfaces:**
+- Consumes: `state.tasks`, `stopTask`, `output(of:)`. Produces: `TasksView(session:)`, `lasted(_ task: Task, now: Date) -> String`.
+
+- [ ] **Step 1: Tests.**
+  - The working line ends with ` · 2 running tasks`, or `1 running task`. When the agent is not working and tasks run, the line is only that text. Without running tasks nothing is shown. Pressing it opens the list.
+  - `lasted`: `30s`, `30m 32s`, `2h 5m`; never negative. It counts every second for a running task and stands still for an ended one.
+  - The list, titled `Background tasks`: `Running 2`, folding, longest running first; then `Finished 64 · 4 failed`, folded at first, newest first. A row has a shell or helper sign, the title in at most four lines, `Shell · 30s` or `Helper · 30m 32s`, and, while running, a stop button labelled `Stop <title>`.
+  - Stopping greys the button out until the task ends; a refusal shows the host's reason.
+  - Details: title, state, start time and duration. A shell: the whole command and its output, both selectable, the output asked for every 2 s only while it is on screen and the task runs, staying at the bottom unless scrolled up. A helper: what it does now, then its report as formatted text.
+- [ ] **Step 2: Run.** Expected: FAIL.
+- [ ] **Step 3: Implement.** A sheet on iPhone, with half and full height; a popover from the line on iPad and Mac. Closing it gives the keyboard back to the message box.
+- [ ] **Step 4: UI test** with the `background` recording: open the list, open a shell, see its output grow, stop it, and find it under Finished.
+- [ ] **Step 5: Run** the gate and `ui-test.sh`. Expected: PASS.
+- [ ] **Step 6: Commit** `feat(apple): background tasks of a conversation`.
+
 ### Task 10: Conversation or terminal
 
 **Files:** Modify: `ManageSessions.swift`, `AppModel.swift`, `ConversationView.swift`, `HubClient.swift`, `ui-test.sh`, `UITests/ConversationTests.swift`; tests `ManageSessionsTests.swift`
@@ -336,7 +359,7 @@ public enum ConversationEvent { case connecting, open, message(IncomingMessage),
 - [ ] **Step 2: Tests for asking.**
   - Open as conversation: `Open <name> as a conversation?`, `Text typed but not sent in the terminal is lost, and so is anything else running in it.` then for Claude `It starts in the mode “<mode>”.` with the listing's `mode`, or without one `It starts in the mode that asks first.`, and for Codex `It keeps the mode it last used.`
   - Open in terminal from a notice while working or waiting: `This stops what <agent> is doing.` with `Stop and open` and `Cancel`, sent with `stop: true`. Without a conversation id: `This starts a new conversation, as there is none to continue yet.`
-  - From the menu while idle: no question.
+  - From the menu while idle: no question, unless background tasks run. Then, for Open in terminal, Restart conversation and Start again: `This also stops <n> background tasks.` with their titles, at most three and `and <n> more`; `Stop and open` or `Stop and restart`, and `Cancel`. Sent with `stop: true`.
   - 409, 501 and 502 show the hub's message; the window stays as it was.
 - [ ] **Step 3: Run.** Expected: FAIL.
 - [ ] **Step 4: Implement.** The server is asked for a new listing right after the switch, so the window changes over at once.
