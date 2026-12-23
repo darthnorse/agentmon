@@ -376,7 +376,7 @@ func Dial(ctx context.Context, path string) (*websocket.Conn, error)
   - `questions`: status `waiting` while Codex says it is active; the answer arrives through `turn/steer` as `Answers to your questions:` followed by each title and answer.
   - A finished turn in plan mode with a `plan` item: a plan request with `Yes, implement this plan` and `Keep planning`. The first switches to the previous mode and sends `Implement the plan.`
   - Resume: earlier turns become the items they were live, owner's messages by `clientId`. Mode and model come from the answer to `thread/resume`; none is sent unless given.
-  - Modes: `on-request/read-only` "Read only", `on-request/workspace-write` "Works in this folder", `never/danger-full-access` "Skips all checks" with `unsafe`, `plan` "Plans only", and the host's own combination when it is another. A change applies from the next turn and is shown at once.
+  - Modes offered: `on-request/workspace-write` "Works in this folder", `never/danger-full-access` "Skips all checks" with `unsafe`, `plan` "Plans only", and the host's own combination when it is another. A change applies from the next turn and is shown at once.
   - A message while a question waits: an async one is answered by the message alone; `item/tool/requestUserInput` first gets empty answers.
   - `warning` and `guardianWarning` each become a notice with Codex's own words. A command Codex refuses itself, when it reports one, is a failed step with its reason.
   - `skills/list` fills `commands`.
