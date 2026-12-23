@@ -1,0 +1,92 @@
+import AgentMonCore
+import SwiftUI
+
+/// The largest grid that fits, or nil when there is no room for a usable one,
+/// as before the first layout.
+func fittingGrid(in space: CGSize, cell: CGSize) -> GridSize? {
+    guard cell.width > 0, cell.height > 0 else { return nil }
+    let grid = GridSize(cols: Int(space.width / cell.width), rows: Int(space.height / cell.height))
+    return grid.cols >= 20 && grid.rows >= 5 ? grid : nil
+}
+
+func terminalScale(content: CGSize, viewWidth: CGFloat) -> CGFloat {
+    guard content.width > 0, viewWidth > 0 else { return 1 }
+    return min(1, viewWidth / content.width)
+}
+
+/// One session's terminal with its condition and the button that borrows its size.
+struct TerminalPane: View {
+    let session: TerminalSession
+    var isActive = true
+    var fontSize = TerminalHost.defaultFontSize
+    var theme = TerminalTheme.dark
+    var onClose: (() -> Void)?
+
+    var body: some View {
+        TerminalContainerView(session: session, shownSize: session.shownSize, fontSize: fontSize, theme: theme)
+            .background(theme.background.color)
+            .overlay { condition }
+            .overlay(alignment: .topTrailing) {
+                if session.offersFit {
+                    Button("Fit to this \(deviceName)") { session.fit() }
+                        .buttonStyle(PillButtonStyle())
+                        .padding(8)
+                }
+            }
+    }
+
+    @ViewBuilder private var condition: some View {
+        switch session.phase {
+        case .live: EmptyView()
+        case .connecting: Condition("Connecting…", delay: .milliseconds(400))
+        case .reconnecting: Condition("Reconnecting…", delay: .milliseconds(400))
+        case .tooMany: Condition("Too many open terminals")
+        case .ended:
+            VStack(spacing: 12) {
+                Condition("Session ended")
+                if let onClose {
+                    Button("Close", action: onClose).buttonStyle(PillButtonStyle())
+                }
+            }
+        }
+    }
+}
+
+/// Waits before appearing, so the quick reconnect that hands a size over doesn't flash.
+private struct Condition: View {
+    let text: String
+    let delay: Duration
+    @State private var isShown = false
+
+    init(_ text: String, delay: Duration = .zero) {
+        self.text = text
+        self.delay = delay
+    }
+
+    var body: some View {
+        Text(text)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(Palette.text)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(Palette.raised, in: .capsule)
+            .opacity(isShown ? 1 : 0)
+            .task {
+                try? await Task.sleep(for: delay)
+                isShown = !Task.isCancelled
+            }
+    }
+}
+
+struct PillButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(Palette.text)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 32)
+            .background(configuration.isPressed ? Palette.selected : Palette.raised, in: .capsule)
+            .overlay { Capsule().strokeBorder(Palette.ring) }
+            .contentShape(.capsule)
+    }
+}

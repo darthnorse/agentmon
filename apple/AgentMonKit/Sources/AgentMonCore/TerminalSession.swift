@@ -103,6 +103,16 @@ import Observation
         }
     }
 
+    /// Bytes the terminal view has already encoded: hardware keys, composed text
+    /// and mouse reports.
+    public func write(_ bytes: [UInt8]) {
+        if ctrlArmed, let first = bytes.first, first >= 0x20, let text = String(validating: bytes, as: UTF8.self) {
+            type(text)
+        } else {
+            send([bytes])
+        }
+    }
+
     public func sendText(_ text: String, submit: Bool) {
         send(textFrames(text, bracketedPaste: surface?.bracketedPaste ?? false, submit: submit))
     }
@@ -248,7 +258,8 @@ import Observation
 
     /// Reads the screen over a second connection. Reopening this one would give
     /// up its place in line for the size.
-    private func repaint() {
+    public func repaint() {
+        guard phase == .live else { return }
         repainting?.cancel()
         repainting = Task {
             guard let screen = try? await snapshot(), !Task.isCancelled else { return }

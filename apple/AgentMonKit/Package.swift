@@ -19,7 +19,7 @@ let package = Package(
             dependencies: ["AgentMonCore", "SwiftTerm"],
             resources: [.copy("Fixtures")]
         ),
-        .testTarget(name: "AgentMonUITests", dependencies: ["AgentMonUI", "AgentMonCore"]),
+        .testTarget(name: "AgentMonUITests", dependencies: ["AgentMonUI", "AgentMonCore", "SwiftTerm"]),
     ],
     swiftLanguageModes: [.v6]
 )
