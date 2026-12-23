@@ -87,7 +87,9 @@ func TestHistory(t *testing.T) {
 			"m1 text Hello.",
 			"u2 user /review the last change",
 			"u3 user /model",
+			"a2 text Set the model",
 			"u4 user ! ls",
+			"m2 text No response requested.",
 			"u5 user <b> is a tag",
 		}},
 	} {
@@ -131,7 +133,7 @@ func TestHistoryWithAVeryLongLine(t *testing.T) {
 }
 
 func TestResumedConversationsLookAsTheyDidLive(t *testing.T) {
-	for _, message := range []string{"hello", "steps", "helpers", "wakes", "limit", "long"} {
+	for _, message := range []string{"hello", "steps", "helpers", "wakes", "limit", "signin", "context", "long"} {
 		t.Run(message, func(t *testing.T) {
 			live := open(t, standin, conversation.Start{})
 			turns := uint64(1)
@@ -197,6 +199,15 @@ func TestStartingAgainKeepsTheOrderOfTheHistory(t *testing.T) {
 		"user One more",
 		"notice Claude ended",
 	)
+}
+
+func TestStartingAgainDoesNotDoubleTheOutputOfASlashCommand(t *testing.T) {
+	a := open(t, standin, conversation.Start{})
+	a.say("context")
+	a.untilStatus("idle", "working", "done")
+	a.tell(conversation.FromApp{T: "restart"})
+	a.untilStatus("idle", "working", "done", "idle")
+	a.check("user context", "text 12k of 200k tokens are used.")
 }
 
 func TestOnlyWhatClaudeNeverGotIsSentAgain(t *testing.T) {

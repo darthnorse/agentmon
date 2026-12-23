@@ -76,6 +76,7 @@ func find(home, id string) (*os.File, error) {
 // can be far larger than what is shown of it.
 type link struct {
 	Type          string `json:"type"`
+	Subtype       string `json:"subtype"`
 	UUID          string `json:"uuid"`
 	Parent        string `json:"parentUuid"`
 	LogicalParent string `json:"logicalParentUuid"`       // where a compaction cut the chain
@@ -130,7 +131,8 @@ func current(links []link) []link {
 	last := ""
 	for _, l := range links {
 		byID[l.UUID] = l
-		if !l.Helper && (l.Type == "user" || l.Type == "assistant" || l.Attachment.Type == "queued_command") {
+		said := l.Type == "user" || l.Type == "assistant" || l.Subtype == "local_command" || l.Attachment.Type == "queued_command"
+		if said && !l.Helper {
 			last = l.UUID
 		}
 	}
@@ -159,8 +161,8 @@ func current(links []link) []link {
 	return out
 }
 
-// Claude stores this as its own reply where a resumed conversation needs one. It
-// answers nothing that the user said.
+// Claude Code stores this in the place of a reply where a resumed conversation
+// needs one. The model can also really answer with these words.
 const noReply = "No response requested."
 
 type record struct {
@@ -175,6 +177,7 @@ type record struct {
 	Content json.RawMessage `json:"content"`
 	Message struct {
 		ID      string          `json:"id"`
+		Model   string          `json:"model"`
 		Content json.RawMessage `json:"content"`
 	} `json:"message"`
 	Attachment struct {
@@ -198,9 +201,11 @@ type past struct{ replies }
 func (p *past) add(r record) {
 	switch {
 	case r.Meta || r.Summary:
-	case r.Type == "assistant" && textOf(r.Message.Content) == noReply:
+	case r.Type == "assistant" && r.Message.Model == synthetic && textOf(r.Message.Content) == noReply:
 	case r.Type == "assistant":
-		p.replied(message{UUID: r.UUID, Error: r.Error, Message: reply{ID: r.Message.ID, Content: blocks(r.Message.Content)}})
+		p.replied(message{UUID: r.UUID, Error: r.Error, Message: reply{
+			ID: r.Message.ID, Model: r.Message.Model, Content: blocks(r.Message.Content),
+		}})
 	case r.Type == "user":
 		results := false
 		for _, b := range blocks(r.Message.Content) {
@@ -214,7 +219,13 @@ func (p *past) add(r record) {
 			p.said(r.UUID, textOf(r.Message.Content), r.Origin)
 		}
 	case r.Subtype == "local_command":
-		p.said(r.UUID, textOf(r.Content), r.Origin)
+		text := textOf(r.Content)
+		if strings.HasPrefix(text, "<local-command-stdout>") {
+			output := block{Type: "text", Text: tag(text, "local-command-stdout")}
+			p.replied(message{UUID: r.UUID, Message: reply{Model: synthetic, Content: []block{output}}})
+			return
+		}
+		p.said(r.UUID, text, r.Origin)
 	case r.Attachment.Type == "queued_command" && !r.Attachment.Meta:
 		// Claude read this while it worked. The record has an id of its own.
 		p.said(r.Attachment.ID, textOf(r.Attachment.Prompt), r.Attachment.Origin)

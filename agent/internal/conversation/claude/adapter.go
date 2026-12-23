@@ -289,6 +289,7 @@ type message struct {
 
 type reply struct {
 	ID      string  `json:"id"`
+	Model   string  `json:"model"`
 	Content []block `json:"content"`
 }
 
@@ -359,6 +360,9 @@ func (r *run) stream(e event) {
 	}
 }
 
+// synthetic is the model of messages that Claude Code wrote itself.
+const synthetic = "<synthetic>"
+
 // replies turns what Claude says into items, live and from its history.
 type replies struct {
 	put     func(conversation.Item)
@@ -380,6 +384,10 @@ func (r *replies) notice(id, text, offer string) {
 // replied gets each part of a reply once it is complete, whether or not it was
 // streamed before.
 func (r *replies) replied(m message) {
+	if m.Message.Model == synthetic {
+		// The history keeps the output of a slash command without this id.
+		m.Message.ID = m.UUID
+	}
 	for _, b := range m.Message.Content {
 		switch {
 		case b.Type == "tool_use":

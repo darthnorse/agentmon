@@ -373,13 +373,19 @@ func (c *claude) control(id string, request message) {
 }
 
 // say writes a message and keeps it in the history if it belongs there. Claude
-// stores the end of a task in the words that the model gets.
+// stores the end of a task in the words that the model gets, and the output of
+// a slash command as something other than a reply.
 func (c *claude) say(m message) {
 	c.write(m)
 	if m["subtype"] == "task_notification" {
 		c.keep(message{"type": "user", "uuid": conversation.NewID(), "message": message{"role": "user", "content": fmt.Sprintf(
 			"<task-notification>\n<task-id>%v</task-id>\n<tool-use-id>%v</tool-use-id>\n<status>%v</status>\n<summary>%v</summary>\n</task-notification>",
 			m["task_id"], m["tool_use_id"], m["status"], m["summary"])}})
+	}
+	if said, _ := m["message"].(message); said["model"] == "<synthetic>" && m["error"] == nil {
+		c.keep(message{"type": "system", "subtype": "local_command", "uuid": m["uuid"],
+			"content": "<local-command-stdout>" + textOf(said["content"]) + "</local-command-stdout>"})
+		return
 	}
 	if (m["type"] == "assistant" || m["type"] == "user") && m["parent_tool_use_id"] == nil {
 		c.keep(m)
@@ -440,6 +446,10 @@ func (c *claude) keep(m message) {
 	record := message{
 		"type": m["type"], "message": m["message"], "uuid": m["uuid"], "parentUuid": c.parent, "isSidechain": false,
 		"cwd": c.folder, "sessionId": c.session, "timestamp": time.Now().UTC().Format(time.RFC3339Nano),
+	}
+	if m["type"] == "system" {
+		record["subtype"], record["content"] = m["subtype"], m["content"]
+		delete(record, "message")
 	}
 	if detail := m["tool_use_result"]; detail != nil {
 		record["toolUseResult"] = detail

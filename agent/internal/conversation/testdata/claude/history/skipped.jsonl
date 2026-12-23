@@ -6,10 +6,11 @@
 {"type":"user","uuid":"u2","parentUuid":"x4","isSidechain":false,"message":{"role":"user","content":"<command-name>/review</command-name>\n<command-message>review</command-message>\n<command-args>the last change</command-args>"},"cwd":"/work","sessionId":"s1"}
 {"type":"user","uuid":"x5","parentUuid":"u2","isSidechain":false,"message":{"role":"user","content":"<local-command-stdout>Nothing to review</local-command-stdout>"},"cwd":"/work","sessionId":"s1"}
 {"type":"system","subtype":"local_command","uuid":"u3","parentUuid":"x5","content":"<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args></command-args>"}
-{"type":"system","subtype":"local_command","uuid":"x6","parentUuid":"u3","content":"<local-command-stdout>Set the model</local-command-stdout>"}
-{"type":"user","uuid":"u4","parentUuid":"x6","isSidechain":false,"message":{"role":"user","content":"<bash-input>ls</bash-input>"},"cwd":"/work/other","sessionId":"s1"}
+{"type":"system","subtype":"local_command","uuid":"a2","parentUuid":"u3","content":"<local-command-stdout>Set the model</local-command-stdout>"}
+{"type":"user","uuid":"u4","parentUuid":"a2","isSidechain":false,"message":{"role":"user","content":"<bash-input>ls</bash-input>"},"cwd":"/work/other","sessionId":"s1"}
 {"type":"user","uuid":"x7","parentUuid":"u4","isSidechain":false,"message":{"role":"user","content":"<bash-stdout>brief.md</bash-stdout><bash-stderr></bash-stderr>"},"cwd":"/work","sessionId":"s1"}
-{"type":"assistant","uuid":"x8","parentUuid":"x7","isSidechain":false,"message":{"id":"m2","type":"message","role":"assistant","model":"claude-standin","content":[{"type":"text","text":"No response requested."}]},"cwd":"/work","sessionId":"s1"}
+{"type":"assistant","uuid":"a3","parentUuid":"x7","isSidechain":false,"message":{"id":"m2","type":"message","role":"assistant","model":"claude-standin","content":[{"type":"text","text":"No response requested."}]},"cwd":"/work","sessionId":"s1"}
+{"type":"assistant","uuid":"x8","parentUuid":"a3","isSidechain":false,"message":{"id":"m4","type":"message","role":"assistant","model":"<synthetic>","content":[{"type":"text","text":"No response requested."}]},"cwd":"/work","sessionId":"s1"}
 {"type":"assistant","uuid":"x9","parentUuid":"x8","isSidechain":false,"message":{"id":"m3","type":"message","role":"assistant","model":"claude-standin","content":[{"type":"text","text":""}]},"cwd":"/work","sessionId":"s1"}
 {"type":"user","uuid":"x10","parentUuid":"x9","isSidechain":false,"message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]},"cwd":"/work","sessionId":"s1"}
 {"type":"user","uuid":"x11","parentUuid":"x10","isSidechain":false,"message":{"role":"user","content":"Another session says hello"},"cwd":"/work","sessionId":"s1","origin":{"kind":"peer"}}
