@@ -9,7 +9,7 @@ extension KeyedDecodingContainer {
     }
 }
 
-/// Mirrors of the hub's JSON, as in web/src/lib/contracts.ts.
+/// The parts of the hub's JSON that the app uses.
 public enum SessionState: String, Codable, Sendable, CaseIterable {
     case blocked, done, working, idle, unknown
 
@@ -45,15 +45,11 @@ public struct Pane: Codable, Hashable, Sendable {
 }
 
 public struct Window: Codable, Hashable, Sendable {
-    public let id: String
-    public let index: String
-    public let name: String
     public let panes: [Pane]
 }
 
 public struct Session: Codable, Hashable, Sendable {
     public let name: String
-    public let server: String
     public let target: String
     public let cwd: String
     public let command: String
@@ -66,15 +62,9 @@ public struct Session: Codable, Hashable, Sendable {
 public struct ServerSummary: Codable, Hashable, Sendable, Identifiable {
     public let id: String
     public let name: String
-    public let labels: [String]
-    public let enabled: Bool
-    public let state: SessionState
 }
 
 public struct SessionInfo: Codable, Hashable, Sendable {
-    public let principalId: String
-    public let username: String
-    public let displayName: String
     public let csrfToken: String
     public let mustChangePassword: Bool?
 }
@@ -90,7 +80,6 @@ public struct StateEventFrame: Codable, Hashable, Sendable {
 
 public struct UploadResponse: Codable, Hashable, Sendable {
     public let path: String
-    public let size: Int
 }
 
 /// A pane's lasting identity. It leaves out the session name, which can change.

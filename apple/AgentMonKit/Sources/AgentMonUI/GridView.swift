@@ -81,9 +81,7 @@ private struct RailItem: View {
                     StatusDot(state: state, size: 8)
                     Text(name).textSize(15, weight: .bold).lineLimit(1)
                     Spacer(minLength: 4)
-                    Text(state.name)
-                        .textSize(13)
-                        .foregroundStyle(state == .blocked ? Palette.blocked : Palette.secondaryText)
+                    StatusText(state: state, since: nil, size: 13)
                 }
                 .padding(.horizontal, 13)
                 .frame(height: SessionTile.headerHeight)

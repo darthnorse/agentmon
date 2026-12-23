@@ -27,19 +27,23 @@ struct TerminalContainerView {
         host.fontSize = fontSize
         host.apply(theme)
         host.router = router
+        let becameActive = isActive && (!container.isActive || container.host !== host)
+        let followsActive = TerminalHost.followsActive
         container.show(host, session)
         host.findsCode = copiesCode
 
-        let becameActive = isActive && !container.isActive
         container.isActive = isActive
         // The view has no window until this update is over.
-        if becameActive, TerminalHost.followsActive { DispatchQueue.main.async { host.focus() } }
+        if becameActive, followsActive { DispatchQueue.main.async { host.focus() } }
     }
 }
 
 extension TerminalContainer {
     func show(_ host: TerminalHost, _ session: TerminalSession) {
-        if host !== self.host { scaled.addSubview(host.view) }
+        if host !== self.host {
+            if let old = self.host?.view, old.superview === scaled { old.removeFromSuperview() }
+            scaled.addSubview(host.view)
+        }
         self.host = host
         self.session = session
         layOutAgain()
@@ -114,10 +118,12 @@ extension TerminalContainer {
         }
         view.onSelection = { [weak self] in self?.placeCode() }
         delegate.onScroll = { [weak self] in self?.codeMoved() }
-        delegate.onLink = { [weak self] in self?.router?.follow($0.link, isHidden: $0.isExplicit) }
+        delegate.onLink = { [weak self] in self?.router?.follow($0.link) }
         view.installColors(TerminalTheme.ansi.map {
             SwiftTerm.Color(red8: UInt16($0 >> 16), green8: UInt16($0 >> 8 & 0xff), blue8: UInt16($0 & 0xff))
         })
+        // A program can redefine a colour as the background's.
+        view.minimumContrastRatio = 1.5
         apply(.dark)
         setGrid(grid)
     }
@@ -252,6 +258,8 @@ extension TerminalContainer {
     // MARK: TerminalSurface
 
     func reset() {
+        // On the Mac a reset alone would stay where the user had scrolled to.
+        view.scroll(toPosition: 1)
         view.resetToInitialState()
         found = []
         placeCode()

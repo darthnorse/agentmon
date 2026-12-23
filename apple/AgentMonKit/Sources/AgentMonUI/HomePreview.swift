@@ -2,7 +2,7 @@ import AgentMonCore
 import SwiftUI
 
 /// The question at the end of a screen: everything below the last line drawn right
-/// across, where Claude starts its own, or from the words Codex starts with. Without
+/// across from the first column, where Claude starts its own, or from the words Codex starts with. Without
 /// either, the last six lines.
 struct Question: Equatable {
     private(set) var lines: [String] = []
@@ -23,9 +23,9 @@ struct Question: Equatable {
 
 private let boxSides = CharacterSet(charactersIn: "│┃|")
 private func hasWords(_ row: String) -> Bool { row.contains { $0.isLetter || $0.isNumber } }
+/// One further in is part of what is being asked about.
 private func isTopEdge(_ row: String) -> Bool {
-    let row = row.trimmingCharacters(in: .whitespaces)
-    return row.count > 10 && row.allSatisfy { "─━╭╮┌┐┏┓".contains($0) }
+    row.count > 10 && row.allSatisfy { "─━╭╮┌┐┏┓".contains($0) }
 }
 
 /// The session that has waited longest, answered without opening it.
@@ -33,7 +33,7 @@ struct HomePreview: View {
     let app: AppModel
     let workspace: Workspace
     let row: SessionRow
-    /// Another session can take this place just as a key is pressed.
+    /// Another session or question can take this place just as a key is pressed.
     @State private var isArmed = false
 
     var body: some View {
@@ -61,8 +61,9 @@ struct HomePreview: View {
         .foregroundStyle(Palette.text)
         .background(Palette.card)
         .clipShape(.rect(cornerRadius: 20))
-        .task(id: row.ref) {
+        .task(id: isDrawn ? row.ref : nil) {
             isArmed = false
+            guard isDrawn else { return }
             try? await Task.sleep(for: .seconds(1))
             isArmed = !Task.isCancelled
         }
@@ -72,6 +73,8 @@ struct HomePreview: View {
     private var session: TerminalSession? {
         row.pane.size != nil && workspace.preview == row.ref ? workspace.session(for: row.ref) : nil
     }
+
+    private var isDrawn: Bool { session?.isDrawn == true }
 
     private var question: Question {
         guard let session, session.revision > 0 else { return Question([]) }
@@ -110,7 +113,7 @@ struct HomePreview: View {
         }
         .limitsTextSize()
         .padding(9)
-        .disabled(session.phase != .live || !isArmed)
+        .disabled(!isDrawn || !isArmed)
         .opacity(session.phase == .live ? 1 : 0.5)
     }
 }

@@ -19,7 +19,8 @@ With an older hub or agent the app still works, except:
 | Agent | Session sizes, so no previews; an exact screen after reconnecting; sending files |
 | Hub | The same, and a Mac app in the background holds back the web app's push notifications |
 
-The hub must have an `https://` address. Only debug builds accept `http://localhost`.
+The hub must have an `https://` address. Only debug builds accept `http://localhost`. It must also keep the
+default `session_cookie.name`, `agentmon_session`.
 
 ## Build and run
 

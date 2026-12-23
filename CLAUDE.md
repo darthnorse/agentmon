@@ -23,7 +23,7 @@ Run `/multi-review --codex` at every logical checkpoint (a finished phase or sel
 
 ## Conventions
 - **Commits:** conventional prefixes (`feat(web):`, `fix(review):`, …). **Never** add a `Co-Authored-By:` / AI-attribution trailer.
-- **`web/src/lib/contracts.ts` hand-mirrors the Go `shared` types** — change one, change the other; a new field must traverse DB → API → contract → UI.
+- **`web/src/lib/contracts.ts` hand-mirrors the Go `shared` types** — change one, change the other; a new field must traverse DB → API → contract → UI. `apple/AgentMonKit/Sources/AgentMonCore/Models.swift` mirrors the fields the Apple app reads, and `HubClient.swift` the limits in `shared/upload.go`.
 - **Verdict JSON keys are CAPITALIZED:** the Go `Verdict` struct carries only yaml tags, so `json.Marshal` emits `Findings`/`Unresolved`/… — `parseVerdict` reads those, not lowercase.
 - **Platform requirements fail the gate closed:** `Decide` iterates
   `Project.Requirements` and escalates unless each id is reported `met` in the

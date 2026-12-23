@@ -76,8 +76,7 @@ public enum Arrangement: Sendable {
         open = restored
         active = restored.first
         recent = restored
-        // Status goes by session name, so a rename moves the focus along.
-        fleet.onListed = { [weak self] in self?.updateFocus() }
+        fleet.onListed = { [weak self] in self?.listed($0) }
         update()
     }
 
@@ -112,10 +111,10 @@ public enum Arrangement: Sendable {
     // MARK: Changing what is open
 
     public func openSession(_ ref: PaneRef) {
-        // tmux starts its numbering over, so a new session can have an old id.
         if sessions[ref]?.phase == .ended {
             discard(ref)
-            drafts.removeValue(forKey: ref)?.attachments.forEach { $0.cancel() }
+            // Opening it again would otherwise change nothing for those watching.
+            if active == ref { active = nil }
         }
         if !open.contains(ref) {
             open.append(ref)
@@ -257,6 +256,12 @@ public enum Arrangement: Sendable {
         }
     }
 
+    private func listed(_ serverID: String) {
+        states.keep(only: Set(fleet.rows.map(\.key)), on: serverID)
+        // Status goes by session name, so a rename moves the focus along.
+        updateFocus()
+    }
+
     private func updateFocus() {
         let key = isInFront ? shown.flatMap { fleet.row(for: $0)?.key } : nil
         guard key != states.focused else { return }
@@ -276,11 +281,19 @@ public enum Arrangement: Sendable {
     /// For signing out. The list stays, for signing in again.
     public func closeAll() {
         for ref in sessions.keys { discard(ref) }
+        for ref in drafts.keys { dropDraft(ref) }
     }
 
     private func discard(_ ref: PaneRef) {
-        sessions.removeValue(forKey: ref)?.role = .closed
+        let session = sessions.removeValue(forKey: ref)
+        session?.role = .closed
+        // tmux starts its numbering over, so a new session can have an old id.
+        if session?.phase == .ended { dropDraft(ref) }
         fleet.untrack(ref)
         typedFiles.removeValue(forKey: ref)?.forEach { $0.cancel() }
+    }
+
+    private func dropDraft(_ ref: PaneRef) {
+        drafts.removeValue(forKey: ref)?.attachments.forEach { $0.cancel() }
     }
 }

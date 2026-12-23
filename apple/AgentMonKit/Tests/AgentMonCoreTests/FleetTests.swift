@@ -157,6 +157,45 @@ import TestSupport
         #expect(fleet.servers.map(\.id) == ["s1", "s2"])
     }
 
+    @Test func aListOfSessionsAheadOfTheirServerEndsNothing() async throws {
+        let hub = StubHub()
+        hub.set("servers/s1/sessions", listing([("a", "%1")]))
+        let fleet = Fleet(client: try hub.client())
+        let (session, _) = track(fleet)
+        await fleet.refresh(serverID: "s1")
+        #expect(session.phase != .ended)
+        hub.set("servers", Self.twoServers)
+        await fleet.refresh()
+        #expect(session.phase != .ended)
+        #expect(fleet.row(for: testRef) != nil)
+    }
+
+    @Test func aHostThatDoesNotAnswerHoldsUpNoOther() async throws {
+        let (hub, fleet) = try await start()
+        hub.set("servers/s2/sessions", .init(body: "[]", delay: 60))
+        fleet.start(every: .milliseconds(20))
+        defer { fleet.stop() }
+        func asked(_ server: String) -> Int { hub.received.count { $0.url.hasSuffix("/\(server)/sessions") } }
+        try await eventually { asked("s2") == 2 }
+        hub.set("servers/s1/sessions", listing([("new", "%9")]))
+        try await eventually { fleet.rows.first?.session.name == "new" }
+        let before = asked("s1")
+        try await eventually { asked("s1") > before + 3 }
+        #expect(asked("s2") == 2, "one question at a time")
+    }
+
+    @Test func anOlderFailureDoesNotHideANewerAnswer() async throws {
+        let (hub, fleet) = try await start()
+        hub.set("servers", .init(failure: .timedOut, delay: 0.3))
+        let before = hub.received.count
+        let slow = Task { await fleet.refresh() }
+        try await eventually { hub.received.count > before }
+        hub.set("servers", Self.twoServers)
+        await fleet.refresh()
+        await slow.value
+        #expect(!fleet.isOffline)
+    }
+
     @Test func anUnchangedListRedrawsNothing() async throws {
         let (hub, fleet) = try await start()
         let changes = Mutex(0)

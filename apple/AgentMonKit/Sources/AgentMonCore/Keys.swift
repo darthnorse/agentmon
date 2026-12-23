@@ -25,13 +25,15 @@ public enum AnswerKey: String, CaseIterable, Sendable {
     case one = "1", two = "2", three = "3", up = "↑", down = "↓", enter = "Return", esc = "Esc"
 
     func bytes(applicationCursor: Bool) -> [UInt8] {
+        let key: TerminalKey
         switch self {
-        case .one, .two, .three: Array(rawValue.utf8)
-        case .up: AgentMonCore.bytes(for: .up, applicationCursor: applicationCursor)
-        case .down: AgentMonCore.bytes(for: .down, applicationCursor: applicationCursor)
-        case .enter: AgentMonCore.bytes(for: .enter, applicationCursor: applicationCursor)
-        case .esc: AgentMonCore.bytes(for: .esc, applicationCursor: applicationCursor)
+        case .one, .two, .three: return Array(rawValue.utf8)
+        case .up: key = .up
+        case .down: key = .down
+        case .enter: key = .enter
+        case .esc: key = .esc
         }
+        return AgentMonCore.bytes(for: key, applicationCursor: applicationCursor)
     }
 }
 

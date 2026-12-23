@@ -74,7 +74,7 @@ struct WideLayout: View {
                 Label("Offline", systemImage: "wifi.slash").font(.callout).foregroundStyle(Palette.secondaryText)
             }
             Spacer()
-            JumpButton(app: app, workspace: workspace)
+            JumpButton(workspace: workspace)
             NewSessionButton()
             AppMenu(app: app)
         }
@@ -117,7 +117,6 @@ private struct ArrangementSwitch: View {
 
 /// Goes to the session that has waited longest for an answer.
 private struct JumpButton: View {
-    let app: AppModel
     let workspace: Workspace
 
     var body: some View {

@@ -116,6 +116,29 @@ extension WorkspaceTests {
             #expect(typed(it, 1) == "/up/a.txt ")
         }
 
+        @Test func theDraftOfAnEndedSessionGoesWithIt() throws {
+            let it = try ready()
+            it.workspace.drafts[ref(1)] = Draft(text: "for the old one")
+            it.workspace.drafts[ref(2)] = Draft(text: "still here")
+            it.workspace.session(for: ref(1)).end()
+            it.workspace.close(ref(1))
+            it.workspace.close(ref(2))
+            #expect(it.workspace.drafts[ref(1)] == nil)
+            #expect(it.workspace.drafts[ref(2)]?.text == "still here")
+        }
+
+        @Test func closingEverythingStopsUploads() async throws {
+            let it = try ready()
+            it.hub.set("servers/s1/uploads?name=a.txt", .init(status: 201, body: #"{"path":"/up/a.txt","size":1}"#, delay: 0.2))
+            it.workspace.attach([file], to: ref(1), typed: false)
+            let attachment = try #require(it.workspace.drafts[ref(1)]?.attachments.first)
+            try await eventually { attachment.state != .preparing }
+            it.workspace.closeAll()
+            try await Task.sleep(for: .milliseconds(400))
+            #expect(attachment.path == nil)
+            #expect(it.workspace.drafts.isEmpty)
+        }
+
         @Test func pathsAreTypedInTheOrderGiven() async throws {
             let it = try ready()
             it.hub.set("servers/s1/uploads?name=slow.txt", .init(status: 201, body: #"{"path":"/up/slow.txt","size":1}"#, delay: 0.3))

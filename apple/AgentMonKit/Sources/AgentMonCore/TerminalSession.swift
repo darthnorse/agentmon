@@ -37,6 +37,9 @@ import Observation
     /// The size the surface draws at.
     public private(set) var shownSize: GridSize?
     public private(set) var offersFit = false
+    /// The screen shows what the session shows now, not what it did before the
+    /// connection dropped.
+    public var isDrawn: Bool { phase == .live && !needsReset }
     /// Goes up with everything drawn, for whoever shows the text another way.
     public private(set) var revision = 0
 
@@ -66,7 +69,7 @@ import Observation
     @ObservationIgnored private var isSuspended = false
     @ObservationIgnored private var isOpen = false
     /// Set until the first output of a connection, which repeats the whole screen.
-    @ObservationIgnored private var needsReset = true
+    private var needsReset = true
     @ObservationIgnored private var waiting = Data()
     /// Output is not kept while there is nowhere to draw it, or a busy session
     /// that is never looked at would fill the memory.
@@ -133,7 +136,7 @@ import Observation
 
     /// The one input a watched session takes.
     public func answer(_ key: AnswerKey) {
-        guard phase == .live else { return }
+        guard isDrawn else { return }
         connection.send([key.bytes(applicationCursor: surface?.applicationCursor ?? false)])
     }
 

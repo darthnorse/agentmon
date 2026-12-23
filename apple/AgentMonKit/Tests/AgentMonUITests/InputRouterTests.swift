@@ -55,12 +55,12 @@ import TestSupport
         withExtendedLifetime((first, other)) {}
     }
 
-    @Test func aLinkThatHidesItsAddressAsksFirst() {
+    @Test func aLinkShowsItsAddressFirst() {
         let (router, _, session) = router()
-        router.follow("https://evil.example/login", isHidden: true)
+        router.follow("https://evil.example/login")
         #expect(router.pendingLink?.absoluteString == "https://evil.example/login")
         router.pendingLink = nil
-        router.follow("file:///etc/passwd", isHidden: true)
+        router.follow("file:///etc/passwd")
         #expect(router.pendingLink == nil)
         withExtendedLifetime(session) {}
     }

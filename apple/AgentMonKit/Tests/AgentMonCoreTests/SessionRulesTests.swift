@@ -2,15 +2,15 @@
 import Testing
 
 @Suite struct SessionRulesTests {
-    private let server = ServerSummary(id: "s1", name: "alpha", labels: [], enabled: true, state: .unknown)
+    private let server = ServerSummary(id: "s1", name: "alpha")
 
     private func session(_ name: String, command: String = "bash", windows: [Window]) -> Session {
-        Session(name: name, server: "s1", target: "default", cwd: "/", command: command,
+        Session(name: name, target: "default", cwd: "/", command: command,
                 windows: windows, state: .unknown, sizedBy: 0)
     }
 
-    private func window(_ id: String, _ panes: (id: String, command: String)...) -> Window {
-        Window(id: id, index: "0", name: "w", panes: panes.map {
+    private func window(_ panes: (id: String, command: String)...) -> Window {
+        Window(panes: panes.map {
             Pane(id: $0.id, command: $0.command, cwd: "/", width: nil, height: nil)
         })
     }
@@ -65,11 +65,11 @@ import Testing
     @Test func oneRowPerSessionShowingItsFirstPane() {
         let rows = sessionRows([server], ["s1": [
             session("split", command: "codex", windows: [
-                window("@1", ("%1", "claude"), ("%2", "codex")), window("@2", ("%3", "bash")),
+                window(("%1", "claude"), ("%2", "codex")), window(("%3", "bash")),
             ]),
             session("empty", windows: []),
-            session("bare", windows: [window("@4")]),
-        ], "gone": [session("x", windows: [window("@9", ("%9", "claude"))])]])
+            session("bare", windows: [window()]),
+        ], "gone": [session("x", windows: [window(("%9", "claude"))])]])
 
         #expect(rows.count == 1)
         #expect(rows[0].ref == PaneRef(serverID: "s1", target: "default", paneID: "%1"))

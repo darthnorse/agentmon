@@ -7,7 +7,7 @@ import XCTest
         continueAfterFailure = false
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad)
         app.launchSignedIn()
-        if app.buttons["All sessions"].exists { app.buttons["All sessions"].tap() }
+        app.goHome()
     }
 
     /// Every device shows the same blocked session, so each presses a key of its own.

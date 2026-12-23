@@ -26,6 +26,9 @@ import Observation
     @ObservationIgnored private var client: HubClient?
     @ObservationIgnored private var stream: EventStream?
     @ObservationIgnored private var network: NWPathMonitor?
+    /// Kept from an expired sign-in for the next one. The hub forgets every sign-in
+    /// when it restarts.
+    @ObservationIgnored private var drafts: [PaneRef: Draft] = [:]
     @ObservationIgnored private let allowLocalHTTP: Bool
     @ObservationIgnored private let configuration: URLSessionConfiguration
     @ObservationIgnored private let makeTokens: (HubAddress) -> any TokenStore
@@ -79,7 +82,10 @@ import Observation
         let info = try await client.login(username: username, password: password)
         self.client = client
         let address = client.address.url.absoluteString
-        if address != settings.hubAddress { settings.openPanes = [] }
+        if address != settings.hubAddress {
+            settings.openPanes = []
+            drafts = [:]
+        }
         settings.hubAddress = address
         enter(info)
     }
@@ -107,7 +113,7 @@ import Observation
     private func start() {
         guard let client else { return }
         let fleet = Fleet(client: client)
-        fleet.onUnauthorized = { [weak self] in self?.signedOut() }
+        fleet.onUnauthorized = { [weak self] in self?.expired(client) }
         self.fleet = fleet
         workspace = Workspace(client: client, fleet: fleet, states: states, settings: settings) { [unowned self] in
             makeSession($0, client: client, fleet: fleet)
@@ -118,8 +124,10 @@ import Observation
             client: client,
             onEvent: { [weak self] in self?.receive($0) },
             onConnected: { [weak self] in self?.states.isConnected = $0 },
-            onUnauthorized: { [weak self] in self?.signedOut() })
+            onUnauthorized: { [weak self] in self?.expired(client) })
         phase = .ready
+        workspace?.drafts = drafts
+        drafts = [:]
         workspace?.isInFront = isInFront
         if !isSuspended { connect() }
 
@@ -130,6 +138,13 @@ import Observation
         }
         network.start(queue: .main)
         self.network = network
+    }
+
+    /// A refusal can arrive after a newer sign-in.
+    private func expired(_ client: HubClient) {
+        guard client === self.client else { return }
+        if let workspace { swap(&drafts, &workspace.drafts) }
+        signedOut()
     }
 
     private func signedOut() {
@@ -198,7 +213,7 @@ import Observation
         // Too new to have been listed yet, or the app has only just started.
         if let fleet, row(for: key) == nil {
             // Returns without the sessions when a newer listing has overtaken it.
-            if fleet.servers.isEmpty { await fleet.refresh() }
+            if fleet.servers.isEmpty { await fleet.refreshServers() }
             await fleet.refresh(serverID: key.serverID)
         }
         if let row = row(for: key) { workspace?.openSession(row.ref) }
@@ -227,7 +242,10 @@ import Observation
         // Its panes can leave the list before the hub has answered.
         let refs = (workspace?.open ?? []).filter { $0 == row.ref || fleet?.row(for: $0)?.key == row.key }
         try await manage { try await $0.killSession(row.key) }
-        for ref in refs { workspace?.close(ref) }
+        for ref in refs {
+            workspace?.session(for: ref).end()
+            workspace?.close(ref)
+        }
         await fleet?.refresh(serverID: row.server.id)
     }
 
@@ -236,7 +254,7 @@ import Observation
         do {
             return try await work(client)
         } catch HubError.unauthorized {
-            signedOut()
+            expired(client)
             throw HubError.unauthorized
         }
     }

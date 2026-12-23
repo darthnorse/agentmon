@@ -1,5 +1,5 @@
 import AppKit
-import SwiftTerm
+@testable import SwiftTerm
 import Testing
 import TestSupport
 
@@ -112,6 +112,45 @@ import TestSupport
 
         window.contentView?.addSubview(old)
         #expect(host.view.isDescendant(of: old), "back on screen, as after scrolling")
+    }
+
+    @Test func aNewSessionInTheSamePlaceTakesTheKeyboardFromTheOldOne() async throws {
+        let (old, oldSession, _) = open()
+        let (new, newSession, _) = open()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [], backing: .buffered, defer: true)
+        let container = TerminalContainer()
+        window.contentView?.addSubview(container)
+        func show(_ session: TerminalSession) {
+            TerminalContainerView(
+                session: session, shownSize: nil, isActive: true, fontSize: 13, theme: .dark, router: InputRouter(), copiesCode: false
+            ).update(container)
+        }
+        show(oldSession)
+        try await eventually { window.firstResponder === old.view }
+        show(newSession)
+        try await eventually { window.firstResponder === new.view }
+        #expect(old.view.superview == nil)
+    }
+
+    @Test func aResetWhileScrolledUpFollowsTheOutputAgain() {
+        let (host, _, _) = open()
+        let lines = (1...100).map { "line \($0)" }.joined(separator: "\r\n")
+        feed(host, lines)
+        host.view.scroll(toPosition: 0)
+        host.reset()
+        feed(host, lines)
+        #expect(host.view.terminalContentSnapshot(region: .viewport)?.rows.last?.text.hasPrefix("line 100") == true)
+    }
+
+    @Test func aColourRedefinedAsTheBackgroundStillShows() throws {
+        let (host, _, _) = open()
+        feed(host, "\u{1b}[?25l\u{1b}]4;2;rgb:11/14/18\u{7}\u{1b}[32mHIDDEN")
+        let view = host.view
+        _ = view.prepareFrame(viewState: try #require(view.captureFrameViewState()))
+        let picture = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: picture)
+        // The background alone is 0.07.
+        #expect((0..<100).contains { x in (0..<40).contains { picture.colorAt(x: x, y: $0)!.brightnessComponent > 0.12 } })
     }
 
     @Test func theContainerAsksForWhatFits() async throws {

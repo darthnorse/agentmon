@@ -23,8 +23,8 @@ extension HubError: LocalizedError {
 public actor HubClient {
     private static let cookieName = "agentmon_session"
     private static let requestTimeout: TimeInterval = 20
+    // Both as in shared/upload.go.
     private static let uploadTimeout: TimeInterval = 300
-    /// Same as in shared/upload.go.
     private static let maxUploadMB = 50
 
     public nonisolated let address: HubAddress

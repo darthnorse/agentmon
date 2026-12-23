@@ -8,7 +8,7 @@ simulators against a throwaway hub, agent and tmux server. "Left" needs a person
 | # | Done means | Automated | Left | Owner's result |
 |---|---|---|---|---|
 | 1 | Keyboard and key row always appear; the keys work in Claude Code | `KeyboardTests`: the row comes with the keyboard, every key arrives as the right bytes. Folding and unfolding the Duo: `NarrowTests` | Try the keys in Claude Code on the Duo, folded and unfolded | |
-| 2 | iPad: 20 keyboard rounds never shift the layout | `KeyboardTests.testTheTerminalComesBackToWhereItWas` | Repeat on the iPad | |
+| 2 | iPad: 20 keyboard rounds never shift the layout | `KeyboardTests.testTheTerminalComesBackToWhereItWas`; a long message leaves the terminal its size | Repeat on the iPad | |
 | 3 | Hardware keyboard on iPad and Mac | iPad: ⌘., Ctrl+C, ⌘V, ⌥1 and the menu shortcuts. ⌘C and the Mac: only the key mapping, in unit tests | A real keyboard on both, Return and Shift+Return above all, since the simulator can't send them | |
 | 4 | Two devices: Fit, and the size given back | Size rules in unit tests against recorded connections; the agent's part in Go tests | Mac grid and Duo on the same session | |
 | 5 | Current within 2 seconds after 10 minutes in the background | Reconnecting in unit tests | On a device | |
@@ -85,3 +85,12 @@ Each names what it costs if it turns out wrong.
 - **Task 19:** the accessibility audit in the UI tests checks contrast, hit areas, descriptions and traits, not text sizes — bars of a fixed height (tiles, tabs, keys, message box) stop growing at the largest ordinary size, so the audit always reports them; the largest sizes were checked by eye — cost if wrong: someone using the largest accessibility sizes finds small text in the grid
 - **Task 19:** the terminal keeps catching Esc, New Line, Copy and Paste itself on iPhone and iPad, so the iPad's menu lists only the other commands — two owners of one shortcut would fight — cost if wrong: those four are missing from the iPad's shortcut list
 - **Task 19:** Close Tile is off when no session is open, so ⌘W never closes the main window — closing it quits the app — cost if wrong: ⌘W does nothing on an empty window
+- **Final review:** every link in a terminal shows its address and asks before it opens — invisible text can make an ordinary-looking link lead elsewhere — cost if wrong: one more tap per link
+- **Final review:** the message box keeps the room of one line and grows over the terminal — taking room from the terminals resized every real session on screen while a message was written — cost if wrong: a long message hides the terminal's last lines
+- **Final review:** drafts survive an expired sign-in, which every hub restart causes; they go when the owner signs out, or when their session is killed, or has ended and is closed — cost if wrong: text for an ended session is lost
+- **Final review:** the answer keys on the home card wait until one second after the question is drawn over the current connection — cost if wrong: a short wait after a reconnect
+- **Final review:** terminal text never gets closer to its background than a contrast of 1.5 — a program could otherwise hide text that a copy button copies — cost if wrong: very faint text looks slightly stronger than intended
+- **Final review:** Option+1–9 keep picking tiles, as the spec asks — cost if wrong: on a keyboard layout where they type @, [ or |, a terminal can't be given those from a hardware keyboard
+- **Final review:** the hub must keep the default name of its session cookie; the README says so — cost if wrong: such a hub can't be signed in to
+- **Final review:** Info.plist and Info-Debug.plist stay two files — they share one key, and one preprocessed file needs more settings than it saves — cost if wrong: a new key may be added to only one
+- **Final review:** a sent message leaves the box at once — the hub never confirms what is typed, and sending again by itself could answer an agent twice — cost if wrong: a message sent in the up to 25 seconds before a dead connection is noticed is lost

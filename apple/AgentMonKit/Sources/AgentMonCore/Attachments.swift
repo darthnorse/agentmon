@@ -149,6 +149,7 @@ public struct IncomingFile: Sendable {
         work = Task {
             await previous?.value
             do {
+                try Task.checkCancellation()
                 let path = try await send()
                 try Task.checkCancellation()
                 try deliver(self, path)

@@ -64,6 +64,7 @@ public func isAlertTransition(
     return next == .blocked || (next == .done && alertOnDone)
 }
 
+/// The rule in shared/session.go.
 public func isValidSessionName(_ name: String) -> Bool {
     name.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9_-]{0,63}/) != nil
 }

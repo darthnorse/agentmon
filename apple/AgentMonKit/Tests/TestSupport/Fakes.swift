@@ -28,12 +28,12 @@ import Foundation
     public func setGrid(_ size: GridSize) { log.append("grid \(size.cols)x\(size.rows)") }
 }
 
-public func row(pane size: GridSize?, sizedBy: Int = 0, panes: Int = 1, name: String = "api", ref: PaneRef = testRef) -> SessionRow {
-    let pane = Pane(id: ref.paneID, command: "claude", cwd: "/", width: size?.cols, height: size?.rows)
+public func row(pane size: GridSize?, sizedBy: Int = 0, panes: Int = 1) -> SessionRow {
+    let pane = Pane(id: testRef.paneID, command: "claude", cwd: "/", width: size?.cols, height: size?.rows)
     let session = Session(
-        name: name, server: ref.serverID, target: ref.target, cwd: "/", command: "claude",
-        windows: [Window(id: "@1", index: "0", name: "w", panes: [pane])], state: .unknown, sizedBy: sizedBy)
-    let server = ServerSummary(id: ref.serverID, name: "host", labels: [], enabled: true, state: .unknown)
+        name: "api", target: testRef.target, cwd: "/", command: "claude",
+        windows: [Window(panes: [pane])], state: .unknown, sizedBy: sizedBy)
+    let server = ServerSummary(id: testRef.serverID, name: "host")
     return SessionRow(server: server, session: session, pane: pane, paneCount: panes)
 }
 

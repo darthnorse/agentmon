@@ -59,6 +59,18 @@ private let small = GridSize(cols: 50, rows: 40)
         #expect(it.surface.log.last == "later")
     }
 
+    @Test func isDrawnOnceThisConnectionsScreenIsThere() async throws {
+        let it = Fixture(role: .watching)
+        it.emit(.open)
+        #expect(!it.session.isDrawn)
+        it.output("question")
+        try await eventually { it.session.isDrawn }
+        it.emit(.dropped)
+        #expect(!it.session.isDrawn)
+        it.emit(.open)
+        #expect(!it.session.isDrawn)
+    }
+
     @Test func openingResetsBeforeTheFirstOutputAndAsksForSizes() {
         let it = Fixture()
         #expect(it.connection.log == ["open"])
@@ -258,7 +270,10 @@ private let small = GridSize(cols: 50, rows: 40)
         it.connection.onEvent?(.open)
         it.session.type("x")
         it.session.press(.enter)
+        it.session.answer(.one)
         #expect(it.connection.sent == [])
+        it.output("question")
+        try await eventually { it.session.isDrawn }
         it.session.answer(.two)
         it.session.answer(.enter)
         it.session.answer(.esc)

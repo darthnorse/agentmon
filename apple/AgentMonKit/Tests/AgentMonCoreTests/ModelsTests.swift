@@ -47,16 +47,13 @@ private func decode<T: Decodable>(_ json: String, as type: T.Type = T.self) thro
     @Test func nullListsAreEmpty() throws {
         let session: Session = try decode(#"{"name":"a","server":"s","target":"t","cwd":"","command":"","windows":null}"#)
         #expect(session.windows.isEmpty)
-        let server: ServerSummary = try decode(#"{"id":"s","name":"s","labels":null,"enabled":true}"#)
-        #expect(server.labels.isEmpty)
-        #expect(server.state == .unknown)
     }
 
     @Test func decodesSignInAndUpload() throws {
         let info: SessionInfo = try decode(#"{"principalId":"p","username":"dev","displayName":"Dev","csrfToken":"c"}"#)
         #expect(info.csrfToken == "c")
         #expect(info.mustChangePassword == nil)
-        #expect(try decode(#"{"path":"/tmp/a","size":3}"#) == UploadResponse(path: "/tmp/a", size: 3))
+        #expect(try decode(#"{"path":"/tmp/a","size":3}"#) == UploadResponse(path: "/tmp/a"))
     }
 
     @Test func anImpossiblePaneSizeIsIgnored() {

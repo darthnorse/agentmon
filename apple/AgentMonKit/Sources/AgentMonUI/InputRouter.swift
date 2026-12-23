@@ -68,7 +68,7 @@ func appCommand(digit: Int?, characters: String, modifiers: EventModifiers) -> A
 
     var session: TerminalSession?
     var pendingPaste: PendingPaste?
-    /// A link whose text may say one thing and lead to another.
+    /// What a link says on screen needn't be where it leads.
     var pendingLink: URL?
     @ObservationIgnored var onSelectTile: ((Int) -> Void)?
     /// A terminal took the keyboard.
@@ -109,11 +109,9 @@ func appCommand(digit: Int?, characters: String, modifiers: EventModifiers) -> A
         }
     }
 
-    /// - Parameter isHidden: The program chose the address, which needn't be the
-    ///   text on screen.
-    func follow(_ link: String, isHidden: Bool) {
+    func follow(_ link: String) {
         guard let url = URL(string: link), ["http", "https"].contains(url.scheme?.lowercased()) else { return }
-        if isHidden { pendingLink = url } else { openInBrowser(url) }
+        pendingLink = url
     }
 
     func confirmPaste() {

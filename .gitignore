@@ -42,6 +42,5 @@ web/dist/
 
 # Apple app: build output and per-developer signing
 /apple/**/.build/
-/apple/.build/
 /apple/Config/Local.xcconfig
 xcuserdata/

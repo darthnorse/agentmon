@@ -14,7 +14,7 @@ private let key = SessionKey(serverID: "s1", target: "default", session: "api")
         let info = try await hub.client.login(username: "dev", password: "pw")
         _ = try await hub.client.servers()
 
-        #expect(info.username == "dev")
+        #expect(info.csrfToken == "csrf-1")
         #expect(hub.tokens.load() == "T1")
         let sent = hub.script.received
         #expect(sent[0].method == "POST")

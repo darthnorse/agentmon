@@ -2,6 +2,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import Synchronization
 import Testing
 import TestSupport
 import UniformTypeIdentifiers
@@ -130,6 +131,17 @@ private func lyingPhoto(_ type: UTType) throws -> Data {
         try await eventually { attachment.state == .uploaded(path: "/a") }
         #expect(delivered == ["/a"])
         #expect(sent.files.count == 1)
+    }
+
+    @Test func aFileRemovedWhileItWaitsIsNotRead() async throws {
+        let sent = Sent()
+        let reads = Mutex(0)
+        let slow = Attachment(IncomingFile(name: "slow") { try await Task.sleep(for: .milliseconds(100)); return Data() }, upload: sent.upload)
+        let next = Attachment(IncomingFile(name: "next") { reads.withLock { $0 += 1 }; return Data() }, after: slow, upload: sent.upload)
+        next.cancel()
+        try await eventually { slow.state == .uploaded(path: "/slow") }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(reads.withLock { $0 } == 0)
     }
 
     @Test func droppedAndPastedItems() async throws {

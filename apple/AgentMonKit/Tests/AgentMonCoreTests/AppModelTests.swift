@@ -169,6 +169,40 @@ private let expired = StubURLProtocol.Reply.json(#"{"error":"unauthorized"}"#, s
         #expect(it.hub.received.contains { $0.url.hasSuffix("/auth/logout") })
     }
 
+    private func signInAgain(_ it: Fixture) async throws {
+        it.hub.set("servers", .json(#"[{"id":"s1","name":"one","labels":[],"enabled":true}]"#))
+        it.hub.set("auth/login", .json(me, headers: ["Set-Cookie": "agentmon_session=T2; Path=/"]))
+        try await it.app.signIn(address: it.hub.host, username: "dev", password: "pw")
+    }
+
+    @Test func anExpiredSignInKeepsTheDrafts() async throws {
+        let it = Fixture()
+        try await it.openFirst()
+        it.app.workspace?.drafts[testRef] = Draft(text: "half")
+        it.hub.set("servers", expired)
+        await it.app.fleet?.refresh()
+        #expect(it.app.phase == .signedOut)
+        try await signInAgain(it)
+        #expect(it.app.workspace?.drafts[testRef]?.text == "half")
+        await it.app.signOut()
+        try await signInAgain(it)
+        #expect(it.app.workspace?.drafts.isEmpty == true)
+    }
+
+    @Test func aLateRefusalDoesNotUndoANewerSignIn() async throws {
+        let it = Fixture()
+        try await it.openFirst()
+        it.hub.set("servers", .init(status: 401, body: "{}", delay: 0.3))
+        let before = it.hub.received.count
+        let old = try #require(it.app.fleet)
+        let slow = Task { await old.refresh() }
+        try await eventually { it.hub.received.count > before }
+        await it.app.signOut()
+        try await signInAgain(it)
+        await slow.value
+        #expect(it.app.phase == .ready)
+    }
+
     @Test func theBackgroundGivesSizesBack() async throws {
         let it = Fixture()
         try await it.openFirst()
@@ -249,13 +283,13 @@ private let expired = StubURLProtocol.Reply.json(#"{"error":"unauthorized"}"#, s
 
 @Suite struct SessionListTests {
     private let servers = ["a", "b", "c"].map {
-        ServerSummary(id: $0, name: "host \($0)", labels: [], enabled: true, state: .unknown)
+        ServerSummary(id: $0, name: "host \($0)")
     }
 
     private func row(_ server: Int, _ name: String) -> SessionRow {
         let pane = Pane(id: "%\(name)", command: "bash", cwd: "/", width: nil, height: nil)
         let session = Session(
-            name: name, server: servers[server].id, target: "t", cwd: "/src/\(name)", command: "bash",
+            name: name, target: "t", cwd: "/src/\(name)", command: "bash",
             windows: [], state: .unknown, sizedBy: 0)
         return SessionRow(server: servers[server], session: session, pane: pane, paneCount: 1)
     }

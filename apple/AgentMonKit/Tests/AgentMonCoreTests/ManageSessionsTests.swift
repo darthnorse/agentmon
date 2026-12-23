@@ -59,6 +59,15 @@ extension AppModelTests {
             #expect(it.app.fleet?.rows.isEmpty == true)
         }
 
+        @Test func killingDropsTheDraft() async throws {
+            let it = try await ready()
+            it.app.workspace?.openSession(testRef)
+            it.app.workspace?.drafts[testRef] = Draft(text: "for the old one")
+            it.hub.set("servers/s1/sessions/kill?target=default", .json("", status: 204))
+            try await it.app.kill(try #require(it.app.fleet?.row(for: testRef)))
+            #expect(it.app.workspace?.drafts.isEmpty == true)
+        }
+
         @Test func anExpiredSignInWhileManagingAsksAgain() async throws {
             let it = try await ready()
             it.hub.set("servers/s1/sessions/kill?target=default", .json("{}", status: 401))

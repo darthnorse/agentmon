@@ -18,6 +18,7 @@ import SwiftUI
         let workspace: Workspace
         let ref: PaneRef
         @Environment(InputRouter.self) private var router
+        @Environment(\.dynamicTypeSize) private var textSize
 
         private var session: TerminalSession { workspace.session(for: ref) }
         private var draft: Draft { workspace.drafts[ref] ?? Draft() }
@@ -27,7 +28,19 @@ import SwiftUI
         private var isConnected: Bool { session.takesText }
         private var canSend: Bool { draft.message != nil && isConnected }
 
+        /// Takes the room of one line whatever is in it, and grows over the terminal.
+        /// Taking room from the terminals would resize their sessions.
         var body: some View {
+            let _ = textSize
+            Color.clear
+                .frame(height: MessageField.height(lines: 1) + 2 * Self.padding + 2 * Self.margin)
+                .overlay(alignment: .bottom) { box.fixedSize(horizontal: false, vertical: true) }
+        }
+
+        private static let padding: CGFloat = 4
+        private static let margin: CGFloat = 8
+
+        private var box: some View {
             VStack(alignment: .leading, spacing: 0) {
                 attachments
                 HStack(alignment: .bottom, spacing: 2) {
@@ -49,12 +62,12 @@ import SwiftUI
                         .padding(.bottom, 8)
                 }
             }
-            .padding(4)
+            .padding(Self.padding)
             .raised(in: .rect(cornerRadius: 26))
             .onFileDrop(attach)
             .frame(maxWidth: 860)
             .padding(.horizontal, 10)
-            .padding(.vertical, 8)
+            .padding(.vertical, Self.margin)
         }
 
         private func attach(_ files: [IncomingFile]) { workspace.attach(files, to: ref, typed: false) }
@@ -112,17 +125,21 @@ import SwiftUI
         let onSend: () -> Void
         let onPasteFiles: () -> Void
 
+        private static let inset: CGFloat = 11
+        private static var font: UIFont { .preferredFont(forTextStyle: .body) }
+        static func height(lines: CGFloat) -> CGFloat { max(44, (font.lineHeight * lines + 2 * inset).rounded(.up)) }
+
         func makeCoordinator() -> Coordinator { Coordinator() }
 
         func makeUIView(context: Context) -> MessageTextView {
             let view = MessageTextView()
             view.delegate = context.coordinator
-            view.font = .preferredFont(forTextStyle: .body)
+            view.font = Self.font
             view.adjustsFontForContentSizeCategory = true
             view.textColor = UIColor(Palette.text)
             view.backgroundColor = .clear
             view.keyboardAppearance = .dark
-            view.textContainerInset = UIEdgeInsets(top: 11, left: 0, bottom: 11, right: 0)
+            view.textContainerInset = UIEdgeInsets(top: Self.inset, left: 0, bottom: Self.inset, right: 0)
             view.accessibilityIdentifier = "message"
             view.inputAccessoryView = KeyboardBar(router: router, field: view)
             view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -142,8 +159,7 @@ import SwiftUI
 
         func sizeThatFits(_ proposal: ProposedViewSize, uiView: MessageTextView, context: Context) -> CGSize? {
             guard let width = proposal.width, width.isFinite else { return nil }
-            let line = uiView.font?.lineHeight ?? 20
-            let limit = (line * 6 + 22).rounded(.up)
+            let limit = Self.height(lines: 6)
             let height = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
             uiView.isScrollEnabled = height > limit
             return CGSize(width: width, height: min(max(height, 44), limit))

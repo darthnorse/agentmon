@@ -24,7 +24,6 @@ enum Palette {
     static let secondaryText = RGB(0xa9a9b2).color
     static let divider = RGB(0x34343a).color
     static let ring = Color.white.opacity(0.09)
-    static let code = RGB(0xafd7ff).color
     static let codeButton = RGB(0x1d2632).color
     static let codeButtonBorder = RGB(0x465364).color
 
@@ -91,7 +90,7 @@ struct RoundButtonStyle: ButtonStyle {
 }
 
 /// The web app's terminal colours, from web/src/lib/terminal-themes.ts.
-public enum TerminalTheme: String, CaseIterable, Sendable {
+enum TerminalTheme {
     case dark, light
 
     var background: RGB { self == .dark ? RGB(0x111418) : RGB(0xfbfbfd) }

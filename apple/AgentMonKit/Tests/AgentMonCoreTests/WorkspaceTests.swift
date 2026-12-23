@@ -1,5 +1,7 @@
 @testable import AgentMonCore
 import Foundation
+import Observation
+import Synchronization
 import Testing
 import TestSupport
 
@@ -107,6 +109,31 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
         #expect(it.workspace.drafts.isEmpty)
         #expect(it.workspace.session(for: ref(9)).phase == .ended)
         #expect(it.workspace.open.count == 3)
+    }
+
+    @Test func aReplacedSessionIsAnnounced() throws {
+        let it = try Fixture()
+        it.open(1)
+        it.workspace.session(for: ref(1)).end()
+        let changes = Mutex(0)
+        withObservationTracking { _ = it.workspace.active } onChange: { changes.withLock { $0 += 1 } }
+        it.open(1)
+        #expect(changes.withLock { $0 } == 1)
+        #expect(it.workspace.active == ref(1))
+    }
+
+    @Test func aNewSessionDoesNotInheritTheStatusOfAnOldOne() async throws {
+        let it = try Fixture()
+        await it.fleet.refresh()
+        it.states.isConnected = true
+        it.status(1, .blocked)
+        it.status(2, .blocked)
+        #expect(it.workspace.longestBlocked?.ref == ref(1))
+        it.hub.set("servers/s1/sessions", listing([("session2", "%2")]))
+        await it.fleet.refresh()
+        it.hub.set("servers/s1/sessions", listing([("session1", "%7"), ("session2", "%2")]))
+        await it.fleet.refresh()
+        #expect(it.workspace.longestBlocked?.ref == ref(2))
     }
 
     @Test func aRenameKeepsTheEntry() async throws {

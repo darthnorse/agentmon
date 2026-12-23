@@ -28,7 +28,8 @@ finish() {
     echo "ok    $1"
   else
     echo "FAIL  $1 (apple/$logs/$1.log)"
-    grep -E 'error:|✘' "$logs/$1.log" | sort -u | head -40 || tail -40 "$logs/$1.log"
+    errors=$(grep -E 'error:|✘' "$logs/$1.log" | sort -u | head -40)
+    if [ -n "$errors" ]; then echo "$errors"; else tail -40 "$logs/$1.log"; fi
     status=1
   fi
 }

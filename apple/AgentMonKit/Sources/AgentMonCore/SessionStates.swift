@@ -57,6 +57,16 @@ import Observation
     public func focus(_ key: SessionKey?) { focused = key }
     public func markSeen(_ key: SessionKey) { seen.insert(key) }
 
+    /// Forgets the server's other sessions. The hub doesn't say when one ends, and a
+    /// new one can have its name.
+    public func keep(only listed: Set<SessionKey>, on serverID: String) {
+        // One at a time, because assigning redraws every list even without a change.
+        for key in live.keys where key.serverID == serverID && !listed.contains(key) {
+            live[key] = nil
+            seen.remove(key)
+        }
+    }
+
     public func reset() {
         live = [:]
         seen = []

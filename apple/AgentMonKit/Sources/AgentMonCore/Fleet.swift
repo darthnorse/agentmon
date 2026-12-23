@@ -10,14 +10,17 @@ import Observation
     public var rows: [SessionRow] { sessionRows(servers, sessions) }
 
     @ObservationIgnored public var onUnauthorized: (() -> Void)?
-    /// Called after a server's sessions have been taken in.
-    @ObservationIgnored public var onListed: (() -> Void)?
+    /// Called with a server's id after its sessions have been taken in.
+    @ObservationIgnored public var onListed: ((String) -> Void)?
 
     private var sessions: [String: [Session]] = [:]
     @ObservationIgnored private var serversListedAt = Date.distantPast
     @ObservationIgnored private var listedAt: [String: Date] = [:]
     @ObservationIgnored private var tracked: [PaneRef: TerminalSession] = [:]
     @ObservationIgnored private var loop: Task<Void, Never>?
+    /// Servers asked by the loop that have yet to answer. One that is asleep takes
+    /// longer to fail than the time between two rounds.
+    @ObservationIgnored private var asked: Set<String> = []
     @ObservationIgnored private let client: HubClient
 
     public init(client: HubClient) {
@@ -48,9 +51,15 @@ import Observation
     public func start(every interval: Duration = .seconds(5)) {
         guard loop == nil else { return }
         loop = Task {
-            while !Task.isCancelled {
-                await refresh()
-                try? await Task.sleep(for: interval)
+            await withDiscardingTaskGroup { group in
+                while !Task.isCancelled {
+                    if await refreshServers() {
+                        for server in servers where asked.insert(server.id).inserted {
+                            group.addTask { await self.poll(server.id) }
+                        }
+                    }
+                    try? await Task.sleep(for: interval)
+                }
             }
         }
     }
@@ -58,13 +67,30 @@ import Observation
     public func stop() {
         loop?.cancel()
         loop = nil
+        asked = []
+    }
+
+    private func poll(_ serverID: String) async {
+        await refresh(serverID: serverID)
+        asked.remove(serverID)
     }
 
     public func refresh() async {
+        guard await refreshServers() else { return }
+        await withDiscardingTaskGroup { group in
+            for server in servers {
+                group.addTask { await self.refresh(serverID: server.id) }
+            }
+        }
+    }
+
+    /// Returns false when nothing new was learnt.
+    @discardableResult
+    func refreshServers() async -> Bool {
         let requestedAt = Date()
         do {
             let list = try await client.servers()
-            guard requestedAt >= serversListedAt else { return }
+            guard requestedAt >= serversListedAt else { return false }
             serversListedAt = requestedAt
             // Assigning redraws every list, even when nothing has changed, and a
             // menu open over one loses the tap it is being given.
@@ -72,18 +98,15 @@ import Observation
             if isOffline { isOffline = false }
         } catch {
             fail(error)
-            if !(error is CancellationError), error as? HubError != .unauthorized { isOffline = true }
-            return
+            if requestedAt >= serversListedAt, !(error is CancellationError), error as? HubError != .unauthorized {
+                isOffline = true
+            }
+            return false
         }
         let current = Set(servers.map(\.id))
         for id in sessions.keys where !current.contains(id) { sessions[id] = nil }
         for session in tracked.values where !current.contains(session.ref.serverID) { session.end() }
-
-        await withDiscardingTaskGroup { group in
-            for server in servers {
-                group.addTask { await self.refresh(serverID: server.id) }
-            }
-        }
+        return true
     }
 
     public func refresh(serverID: String) async {
@@ -93,10 +116,13 @@ import Observation
             // Lists can overtake each other. An old one would end a session opened
             // since it was asked for.
             guard requestedAt >= listedAt[serverID] ?? .distantPast else { return }
+            // A restored terminal can ask before the servers are known, and would
+            // find itself in no list.
+            guard servers.contains(where: { $0.id == serverID }) else { return }
             listedAt[serverID] = requestedAt
             if sessions[serverID] != list { sessions[serverID] = list }
             for session in tracked.values where session.ref.serverID == serverID { report(to: session) }
-            onListed?()
+            onListed?(serverID)
         } catch {
             fail(error)
         }

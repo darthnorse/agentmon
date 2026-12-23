@@ -66,6 +66,21 @@ import XCTest
         expect([0x1b, 0x5b, 0x41], "Up") { app.typeKey(XCUIKeyboardKey.upArrow, modifierFlags: []) }
     }
 
+    func testALongMessageLeavesTheTerminalItsSize() {
+        start()
+        app.message.tap()
+        XCTAssertTrue(waitUntil { app.escapeKey.isHittable })
+        let terminal = app.terminal.frame.size
+        let line = app.message.frame.height
+        app.message.typeText("one\ntwo\nthree\nfour")
+        XCTAssertTrue(waitUntil { app.message.frame.height > line * 1.5 })
+        RunLoop.current.run(until: .now + 2)
+        XCTAssertEqual(app.terminal.frame.size, terminal)
+        app.buttons["Send"].tap()
+        XCTAssertTrue(waitUntil { Hub.received.last == 13 })
+        XCTAssertEqual(app.terminal.frame.size, terminal)
+    }
+
     func testAMessageArrivesWithReturn() {
         start()
         app.message.tap()

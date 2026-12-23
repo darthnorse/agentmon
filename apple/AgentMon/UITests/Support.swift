@@ -75,8 +75,16 @@ import XCTest
         buttons["Sign out"].tap()
     }
 
+    func row(_ name: String) -> XCUIElement {
+        buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name + ",")).firstMatch
+    }
+
+    func goHome() {
+        if buttons["All sessions"].exists { buttons["All sessions"].tap() }
+    }
+
     func openSession(_ name: String = Hub.session) {
-        let row = buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name + ",")).firstMatch
+        let row = row(name)
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         for _ in 1...3 where !waitUntil(timeout: 1, { row.isHittable }) { swipeUp() }
         row.tap()
