@@ -71,9 +71,6 @@ func realPaneIO() http.Handler {
 			return tmux.NewControlClient(ctx, socket, session, pane)
 		},
 		Tune: tmux.TuneSession,
-		Restore: func(ctx context.Context, socket, pane string) ([]byte, error) {
-			return tmux.RestoreSequence(ctx, tmux.ExecRunner, socket, pane)
-		},
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /panes/{paneId}/io", RequireBearer(itToken, h.Handler()))

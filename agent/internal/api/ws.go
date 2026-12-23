@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"log"
@@ -44,11 +43,10 @@ type PaneIO struct {
 	Cfg       config.Config
 	Verifier  *directive.Verifier
 	Run       tmux.Runner
-	Capture   func(ctx context.Context, socket, pane string, lines int) ([]byte, error)
+	Capture   func(ctx context.Context, socket, pane string, lines int, restore bool) ([]byte, error)
 	NewClient func(ctx context.Context, socket, session, pane string) (PaneConn, error)
 	Tune      func(ctx context.Context, socket, session string)
 	Sizers    *Sizers // nil → not tracked
-	Restore   func(ctx context.Context, socket, pane string) ([]byte, error)
 }
 
 func (h *PaneIO) Handler() http.HandlerFunc {
@@ -135,14 +133,8 @@ func (h *PaneIO) Handler() http.HandlerFunc {
 
 		// 1) scrollback bootstrap before any live output. Deadline so a stalled
 		// client cannot block the handler on this pre-pump write.
-		if snap, err := h.Capture(ctx, target.SocketName, paneID, h.Cfg.ScrollbackLines); err == nil && len(snap) > 0 {
-			if r.URL.Query().Get("restore") == "1" {
-				if seq, err := h.Restore(ctx, target.SocketName, paneID); err != nil {
-					log.Printf("ws: restore pane %s: %v", paneID, err)
-				} else {
-					snap = append(bytes.TrimSuffix(snap, []byte("\r\n")), seq...)
-				}
-			}
+		restore := r.URL.Query().Get("restore") == "1"
+		if snap, err := h.Capture(ctx, target.SocketName, paneID, h.Cfg.ScrollbackLines, restore); err == nil && len(snap) > 0 {
 			_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 			_ = conn.WriteMessage(websocket.BinaryMessage, snap)
 		}
@@ -225,7 +217,7 @@ func readPump(cancel context.CancelFunc, conn *websocket.Conn, cc PaneConn, mode
 		case websocket.TextMessage:
 			var f shared.ResizeFrame
 			if json.Unmarshal(data, &f) == nil && f.Type == shared.FrameResize {
-				if err := cc.Resize(f.Cols, f.Rows); err == nil && f.Cols > 0 && f.Rows > 0 {
+				if err := cc.Resize(f.Cols, f.Rows); err == nil {
 					resized()
 				}
 			}

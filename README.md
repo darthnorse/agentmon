@@ -341,7 +341,7 @@ agentmon import-epics --dir docs/plan            # epic files → GitHub issues 
 returns its absolute path, ready to paste into a prompt. The web UI does not use it yet.
 
 - Files land in `~/.agentmon/uploads/` of the user the agent runs as, never in a project directory.
-- The limit is 50 MB per file. Files older than 14 days are removed at the next upload.
+- The limit is 50 MB per file. Uploads older than 14 days are removed at the next upload.
 - Both the hub and that host's agent must be up to date.
 
 Claude Code may ask before reading outside its project. To allow just this folder, read-only, add this to

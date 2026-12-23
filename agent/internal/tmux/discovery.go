@@ -11,9 +11,9 @@ import (
 
 // fieldSep is the ASCII Unit Separator (0x1f) we inject into -F format templates
 // as the field delimiter. It cannot occur in a session/window name or a path, so
-// it safely separates fields that may contain spaces. tmux escapes this control
-// byte in its output, rendering it as the literal token `\037` (delimToken), which
-// is what Discover actually splits on — see escape.go.
+// it safely separates fields that may contain spaces. tmux up to at least 3.5a prints
+// it as the literal token `\037` (delimToken), 3.8 prints it raw; splitFields accepts
+// both.
 const fieldSep = "\x1f"
 
 // Runner executes `tmux <args...>` and returns stdout. Production uses

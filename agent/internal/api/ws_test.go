@@ -14,6 +14,7 @@ import (
 
 	"agentmon/agent/internal/config"
 	"agentmon/agent/internal/directive"
+	"agentmon/agent/internal/tmux"
 	"agentmon/shared"
 )
 
@@ -43,8 +44,14 @@ func (f *fakePane) OutputChan() <-chan []byte     { return f.out }
 func (f *fakePane) DoneChan() <-chan struct{}     { return f.done }
 func (f *fakePane) AttachedChan() <-chan struct{} { return f.attached }
 func (f *fakePane) SendInput(b []byte) error      { f.inputs <- append([]byte(nil), b...); return nil }
-func (f *fakePane) Resize(c, r int) error         { f.resizes <- [2]int{c, r}; return nil }
-func (f *fakePane) Close()                        { close(f.closed) }
+func (f *fakePane) Resize(c, r int) error {
+	if c <= 0 || r <= 0 {
+		return tmux.ErrInvalidSize
+	}
+	f.resizes <- [2]int{c, r}
+	return nil
+}
+func (f *fakePane) Close() { close(f.closed) }
 
 func testTarget() config.Config {
 	return config.Config{
@@ -58,19 +65,19 @@ func testTarget() config.Config {
 // buildHandler wires a PaneIO whose tmux seams are fakes, returning the fake pane
 // so the test can drive output.
 func buildHandler(t *testing.T, fake *fakePane) http.Handler {
-	return buildHandlerCapture(t, fake, func(ctx context.Context, socket, pane string, lines int) ([]byte, error) {
+	return buildHandlerCapture(t, fake, func(ctx context.Context, socket, pane string, lines int, restore bool) ([]byte, error) {
 		return []byte("SCROLLBACK"), nil
 	})
 }
 
 // buildHandlerCapture is buildHandler with an injectable Capture, so tests can
 // observe exactly when the scrollback snapshot runs relative to attach.
-func buildHandlerCapture(t *testing.T, fake *fakePane, capture func(context.Context, string, string, int) ([]byte, error)) http.Handler {
+func buildHandlerCapture(t *testing.T, fake *fakePane, capture func(context.Context, string, string, int, bool) ([]byte, error)) http.Handler {
 	t.Helper()
 	return buildHandlerWith(t, fake, capture, func(*PaneIO) {})
 }
 
-func buildHandlerWith(t *testing.T, fake *fakePane, capture func(context.Context, string, string, int) ([]byte, error), configure func(*PaneIO)) http.Handler {
+func buildHandlerWith(t *testing.T, fake *fakePane, capture func(context.Context, string, string, int, bool) ([]byte, error), configure func(*PaneIO)) http.Handler {
 	t.Helper()
 	cfg := testTarget()
 	h := &PaneIO{
@@ -306,7 +313,7 @@ func TestSnapshotGatedOnAttach(t *testing.T) {
 	fake.attached = make(chan struct{}) // attach pending
 	captureCalled := make(chan struct{})
 	srv := httptest.NewServer(buildHandlerCapture(t, fake,
-		func(ctx context.Context, socket, pane string, lines int) ([]byte, error) {
+		func(ctx context.Context, socket, pane string, lines int, restore bool) ([]byte, error) {
 			close(captureCalled)
 			return []byte("SNAP"), nil
 		}))
@@ -379,7 +386,7 @@ func eventually(t *testing.T, what string, ok func() bool) {
 func dialWithSizers(t *testing.T, sizers *Sizers) (*fakePane, *websocket.Conn) {
 	t.Helper()
 	fake := newFakePane()
-	snapshot := func(context.Context, string, string, int) ([]byte, error) { return []byte("S"), nil }
+	snapshot := func(context.Context, string, string, int, bool) ([]byte, error) { return []byte("S"), nil }
 	srv := httptest.NewServer(buildHandlerWith(t, fake, snapshot, func(h *PaneIO) { h.Sizers = sizers }))
 	t.Cleanup(srv.Close)
 	conn, _, err := dial(t, srv, "rw")
@@ -422,44 +429,22 @@ func TestPaneWSIgnoresInvalidResizeForSizer(t *testing.T) {
 	}
 }
 
-func firstFrame(t *testing.T, query string, restore func(context.Context, string, string) ([]byte, error)) string {
-	t.Helper()
-	snapshot := func(context.Context, string, string, int) ([]byte, error) { return []byte("a\r\nb\r\n"), nil }
-	srv := httptest.NewServer(buildHandlerWith(t, newFakePane(), snapshot, func(h *PaneIO) { h.Restore = restore }))
-	defer srv.Close()
-	conn, _, err := dialQuery(t, srv, "rw", query)
-	if err != nil {
-		t.Fatalf("dial: %v", err)
-	}
-	defer conn.Close()
-	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
-	_, data, err := conn.ReadMessage()
-	if err != nil {
-		t.Fatalf("read: %v", err)
-	}
-	return string(data)
-}
-
-func TestPaneWSRestoreAppendsState(t *testing.T) {
-	got := firstFrame(t, "&restore=1", func(_ context.Context, _, pane string) ([]byte, error) { return []byte("<" + pane + ">"), nil })
-	if got != "a\r\nb<%3>" {
-		t.Fatalf("first frame = %q", got)
-	}
-}
-
-func TestPaneWSWithoutRestoreIsUnchanged(t *testing.T) {
-	got := firstFrame(t, "", func(context.Context, string, string) ([]byte, error) {
-		t.Error("Restore called without restore=1")
-		return nil, nil
-	})
-	if got != "a\r\nb\r\n" {
-		t.Fatalf("first frame = %q", got)
-	}
-}
-
-func TestPaneWSRestoreFailureSendsPlainSnapshot(t *testing.T) {
-	got := firstFrame(t, "&restore=1", func(context.Context, string, string) ([]byte, error) { return nil, context.DeadlineExceeded })
-	if got != "a\r\nb\r\n" {
-		t.Fatalf("first frame = %q", got)
+func TestPaneWSAsksForRestoreOnlyWhenRequested(t *testing.T) {
+	for query, want := range map[string]bool{"&restore=1": true, "": false} {
+		asked := make(chan bool, 1)
+		capture := func(_ context.Context, _, _ string, _ int, restore bool) ([]byte, error) {
+			asked <- restore
+			return []byte("a"), nil
+		}
+		srv := httptest.NewServer(buildHandlerCapture(t, newFakePane(), capture))
+		defer srv.Close()
+		conn, _, err := dialQuery(t, srv, "rw", query)
+		if err != nil {
+			t.Fatalf("dial: %v", err)
+		}
+		defer conn.Close()
+		if got := <-asked; got != want {
+			t.Errorf("%q: restore = %v, want %v", query, got, want)
+		}
 	}
 }

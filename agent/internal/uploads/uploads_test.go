@@ -40,7 +40,7 @@ func TestSaveNames(t *testing.T) {
 		if filepath.Dir(path) != s.Dir {
 			t.Errorf("%q: saved outside the uploads folder: %s", original, path)
 		}
-		re := regexp.MustCompile(`^20261222-153012-[0-9a-f]{8}-` + regexp.QuoteMeta(want) + `$`)
+		re := regexp.MustCompile(`^20261222-153012-[0-9]+-` + regexp.QuoteMeta(want) + `$`)
 		if !re.MatchString(filepath.Base(path)) {
 			t.Errorf("%q: name = %s, want suffix %s", original, filepath.Base(path), want)
 		}
@@ -83,11 +83,14 @@ func TestSaveFailureLeavesNothing(t *testing.T) {
 
 func TestSaveRemovesOldFiles(t *testing.T) {
 	s := testStore(t)
-	old, recent, sub := filepath.Join(s.Dir, "old"), filepath.Join(s.Dir, "recent"), filepath.Join(s.Dir, "sub")
+	old := filepath.Join(s.Dir, "20261207-153012-1-a.txt")
+	recent := filepath.Join(s.Dir, "20261209-153012-1-a.txt")
+	notOurs := filepath.Join(s.Dir, "keep.txt")
+	sub := filepath.Join(s.Dir, "20261122-153012-1-dir")
 	if err := os.MkdirAll(sub, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for p, age := range map[string]time.Duration{old: 15 * 24 * time.Hour, recent: 13 * 24 * time.Hour} {
+	for p, age := range map[string]time.Duration{old: 15 * 24 * time.Hour, notOurs: 15 * 24 * time.Hour, recent: 13 * 24 * time.Hour} {
 		if err := os.WriteFile(p, nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -104,7 +107,7 @@ func TestSaveRemovesOldFiles(t *testing.T) {
 	if _, err := os.Stat(old); !os.IsNotExist(err) {
 		t.Errorf("15-day-old file still there (err %v)", err)
 	}
-	for _, p := range []string{recent, sub} {
+	for _, p := range []string{recent, notOurs, sub} {
 		if _, err := os.Stat(p); err != nil {
 			t.Errorf("%s was removed: %v", p, err)
 		}

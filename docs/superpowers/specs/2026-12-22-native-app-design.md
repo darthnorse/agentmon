@@ -231,10 +231,10 @@ Add an optional `sizedBy` count to `shared.Session`: how many attached clients a
 `POST /api/v1/servers/{id}/uploads?name=<original name>`, with the raw file as the body, returns `201 {"path": "/home/…/file.png"}`.
 
 - **Hub**: same login, CSRF and authorization checks as other changes, using `terminal.write`, since anyone who can type in a terminal can already create files. Records an audit entry with name and size. Streams the body to the agent without buffering it.
-- **Agent**: `POST /uploads?name=…` behind the existing bearer check. Writes to `~/.agentmon/uploads/` (directory 0700, files 0600) through a temporary file and rename, so a dropped connection leaves no partial file.
+- **Agent**: `POST /uploads?name=…` behind the existing bearer check. Writes to `~/.agentmon/uploads/` (directory 0700, files 0600) and removes the file if the upload fails, so a dropped connection leaves no partial file.
 - **Names**: the agent chooses the final name from a timestamp, a random part and the original name reduced to `A–Z a–z 0–9 . _ -`. The original can never select a path, and the result needs no quoting.
 - **Limit**: 50 MB, enforced by both, answered with 413. **[Call]**
-- **Cleanup**: each upload first removes files in that folder older than 14 days. **[Call]**
+- **Cleanup**: each upload first removes earlier uploads in that folder older than 14 days. **[Call]**
 - **Timeouts**: both servers stop reading requests after 30 seconds and the hub's agent client gives up after 20. Uploads extend the read deadline to 5 minutes for their own request and use a separate client. The global limits do not change.
 - **Old software**: an old agent answers 404, which the hub reports as 501 "Update the agent on this server". An old hub answers 404, which the app reports as "Update AgentMon to send files".
 

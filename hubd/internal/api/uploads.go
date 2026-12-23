@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"log"
+	"net"
 	"net/http"
 	"time"
 
@@ -52,11 +53,15 @@ func (d Deps) ServerUploadHandler() http.HandlerFunc {
 		out, err := d.Agent.Upload(r.Context(), srv, name, r.ContentLength, http.MaxBytesReader(w, r.Body, shared.MaxUploadBytes))
 		if err != nil {
 			var tooLarge *http.MaxBytesError
+			var netErr net.Error
 			switch {
 			case errors.As(err, &tooLarge), errors.Is(err, registry.ErrUploadTooLarge):
 				writeUploadTooLarge(w)
 			case errors.Is(err, registry.ErrUploadUnsupported):
 				writeJSONError(w, http.StatusNotImplemented, "Update the agent on this server to send files")
+			case errors.As(err, &netErr) && netErr.Timeout():
+				log.Printf("upload: agent %s: %v", id, err)
+				writeJSONError(w, http.StatusGatewayTimeout, "the upload timed out")
 			default:
 				log.Printf("upload: agent %s: %v", id, err)
 				writeJSONError(w, http.StatusBadGateway, "agent unavailable")
@@ -69,5 +74,5 @@ func (d Deps) ServerUploadHandler() http.HandlerFunc {
 }
 
 func writeUploadTooLarge(w http.ResponseWriter) {
-	writeJSONError(w, http.StatusRequestEntityTooLarge, "file is larger than 50 MB")
+	writeJSONError(w, http.StatusRequestEntityTooLarge, shared.UploadTooLargeMessage)
 }

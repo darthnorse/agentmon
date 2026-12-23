@@ -3,6 +3,7 @@ package tmux
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -169,11 +170,13 @@ func (c *ControlClient) SendInput(b []byte) error {
 	return nil
 }
 
+var ErrInvalidSize = errors.New("terminal size must be positive")
+
 // Resize makes the passive control client adopt the viewer's size; under
 // `window-size latest` this resizes the window. Verified on 3.5a.
 func (c *ControlClient) Resize(cols, rows int) error {
 	if cols <= 0 || rows <= 0 {
-		return nil
+		return ErrInvalidSize
 	}
 	return c.writeCmd(fmt.Sprintf("refresh-client -C %dx%d", cols, rows))
 }

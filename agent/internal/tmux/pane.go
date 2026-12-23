@@ -37,15 +37,24 @@ func ResolvePaneSession(ctx context.Context, run Runner, socket, paneID string) 
 // CapturePane returns the pane's scrollback as a snapshot to bootstrap a new
 // viewer: -e keeps colour escapes, -S -<lines> reaches back, and bare LFs become
 // CRLF for xterm. socket "" uses the default tmux socket. (Ported from the spike.)
-func CapturePane(ctx context.Context, socket, pane string, lines int) ([]byte, error) {
+// With restore, the snapshot also sets the pane's cursor position and input modes.
+func CapturePane(ctx context.Context, socket, pane string, lines int, restore bool) ([]byte, error) {
 	if lines <= 0 {
 		lines = 5000
 	}
 	base := socketArgs(socket)
 	args := with(base, "capture-pane", "-p", "-e", "-t", pane, "-S", fmt.Sprintf("-%d", lines))
+	if restore {
+		// Chained, not a second tmux call: output between two calls would move the
+		// cursor away from the captured screen.
+		args = append(args, ";", "display-message", "-p", "-t", pane, restoreFmt)
+	}
 	out, err := exec.CommandContext(ctx, "tmux", args...).Output()
 	if err != nil {
 		return nil, err
+	}
+	if restore {
+		return restoreSnapshot(pane, out), nil
 	}
 	return captureToCRLF(out), nil
 }

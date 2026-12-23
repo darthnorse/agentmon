@@ -2,8 +2,6 @@
 package uploads
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"io"
 	"os"
 	"path/filepath"
@@ -31,26 +29,22 @@ func (s Store) Save(name string, body io.Reader) (path string, size int64, err e
 	s.removeOld()
 
 	// CreateTemp opens the file 0600.
-	tmp, err := os.CreateTemp(s.Dir, ".incoming-*")
+	f, err := os.CreateTemp(s.Dir, s.Now().UTC().Format("20060102-150405")+"-*-"+safeName(name))
 	if err != nil {
 		return "", 0, err
 	}
-	defer os.Remove(tmp.Name())
-	size, err = io.Copy(tmp, body)
-	if closeErr := tmp.Close(); err == nil {
+	size, err = io.Copy(f, body)
+	if closeErr := f.Close(); err == nil {
 		err = closeErr
 	}
 	if err != nil {
+		_ = os.Remove(f.Name())
 		return "", 0, err
 	}
-
-	id := make([]byte, 4)
-	if _, err := rand.Read(id); err != nil {
-		return "", 0, err
-	}
-	path = filepath.Join(s.Dir, s.Now().UTC().Format("20060102-150405")+"-"+hex.EncodeToString(id)+"-"+safeName(name))
-	return path, size, os.Rename(tmp.Name(), path)
+	return f.Name(), size, nil
 }
+
+var generatedName = regexp.MustCompile(`^\d{8}-\d{6}-\d+-`)
 
 func (s Store) removeOld() {
 	entries, err := os.ReadDir(s.Dir)
@@ -58,6 +52,9 @@ func (s Store) removeOld() {
 		return
 	}
 	for _, e := range entries {
+		if !generatedName.MatchString(e.Name()) {
+			continue
+		}
 		if fi, err := e.Info(); err == nil && fi.Mode().IsRegular() && s.Now().Sub(fi.ModTime()) > maxAge {
 			_ = os.Remove(filepath.Join(s.Dir, e.Name()))
 		}

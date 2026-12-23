@@ -23,7 +23,7 @@ func UploadHandler(save func(name string, body io.Reader) (path string, size int
 		if err != nil {
 			var tooLarge *http.MaxBytesError
 			if errors.As(err, &tooLarge) {
-				writeJSONError(w, http.StatusRequestEntityTooLarge, "file is larger than 50 MB")
+				writeJSONError(w, http.StatusRequestEntityTooLarge, shared.UploadTooLargeMessage)
 				return
 			}
 			log.Printf("upload: %v", err)

@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -153,5 +154,25 @@ func TestUploadRouteRequiresCSRF(t *testing.T) {
 		if w.Code != want {
 			t.Errorf("token %q: code %d, want %d (%s)", token, w.Code, want, w.Body)
 		}
+	}
+}
+
+type stalledBody struct{}
+
+func (stalledBody) Read([]byte) (int, error) { return 0, os.ErrDeadlineExceeded }
+
+func TestServerUploadSlowClientIsNotAgentFailure(t *testing.T) {
+	agent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+	}))
+	defer agent.Close()
+	d := depsWith(db.Server{ID: "server-a", URL: agent.URL, Status: "active"})
+	d.Audit = audit.NewRecorder(nopSink{})
+	r := withPrincipal(httptest.NewRequest("POST", "/x?name=a", stalledBody{}), authz.Principal{ID: "u1"})
+	r.SetPathValue("id", "server-a")
+	w := httptest.NewRecorder()
+	d.ServerUploadHandler()(w, r)
+	if w.Code != http.StatusGatewayTimeout || !strings.Contains(w.Body.String(), "the upload timed out") {
+		t.Fatalf("code %d body %s", w.Code, w.Body)
 	}
 }
