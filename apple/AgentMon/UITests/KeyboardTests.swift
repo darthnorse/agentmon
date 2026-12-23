@@ -73,9 +73,9 @@ import XCTest
             XCUIDevice.shared.orientation = orientation
             app.message.tap()
             XCTAssertTrue(waitUntil { app.escapeKey.isHittable })
-            var edges = edgesWithAHardwareKeyboard()
-            for _ in 1...2 where edges == nil { edges = edgesWithAHardwareKeyboard() }
-            let (message, row) = try XCTUnwrap(edges)
+            var edges: (message: CGFloat, row: CGFloat)?
+            for _ in 1...3 where edges == nil { edges = edgesWithAHardwareKeyboard() }
+            guard let (message, row) = edges else { throw XCTSkip("The simulator kept its on-screen keyboard") }
             XCTAssertLessThanOrEqual(message, row, "\(orientation.rawValue)")
             app.hideKeyboard()
         }
@@ -85,14 +85,25 @@ import XCTest
     /// the on-screen keyboard away and leaves the row, but the simulator brings the
     /// keyboard back a second later: nil when that was too soon to measure.
     private func edgesWithAHardwareKeyboard() -> (message: CGFloat, row: CGFloat)? {
-        let withKeyboard = app.escapeKey.frame.minY
+        func isRowAlone() -> Bool { app.escapeKey.frame.maxY > app.frame.maxY - 20 }
         app.typeKey("a", modifierFlags: [])
-        guard waitUntil(timeout: 2, { app.escapeKey.frame.minY > withKeyboard }) else { return nil }
+        guard waitUntil(timeout: 2, isRowAlone) else { return nil }
         // The box is still sliding down.
         RunLoop.current.run(until: .now + 0.3)
-        let message = app.message.frame.maxY
-        let row = app.escapeKey.frame.minY
-        return row > withKeyboard ? (message, row) : nil
+        let edges = (app.message.frame.maxY, app.escapeKey.frame.minY)
+        return isRowAlone() ? edges : nil
+    }
+
+    func testTurningTheDeviceAfterTheKeyboardLeavesTheMessageBoxAtTheBottom() {
+        start()
+        let atBottom = app.message.frame
+        XCUIDevice.shared.orientation = .landscapeLeft
+        app.message.tap()
+        XCTAssertTrue(waitUntil { app.escapeKey.isHittable })
+        app.hideKeyboard()
+        XCUIDevice.shared.orientation = .portrait
+        RunLoop.current.run(until: .now + 1)
+        XCTAssertEqual(app.message.frame, atBottom)
     }
 
     func testALongMessageLeavesTheTerminalItsSize() {

@@ -87,7 +87,7 @@ i=1
 for device in "$@"; do
   if wait "${pids[$i]}"; then result=ok; else result=FAIL; failed=1; fi
   echo "$result  $device ($out/device$i.log)"
-  grep -E "error: -|Test Case.*(passed|failed)|xcodebuild: error" "$out/device$i.log" | sort -u || true
+  grep -E "error: -|Test Case.*(passed|failed|skipped)|xcodebuild: error" "$out/device$i.log" | sort -u || true
   i=$((i + 1))
 done
 exit $failed
