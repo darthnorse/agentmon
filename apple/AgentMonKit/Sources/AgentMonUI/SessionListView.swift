@@ -85,6 +85,14 @@ struct SessionRowView: View {
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
+        TimelineView(.everyMinute) { time in
+            content.accessibilityValue(
+                rowDetails(
+                    state, since: since, now: max(time.date, .now), provider: row.provider, folder: row.session.cwd))
+        }
+    }
+
+    @ViewBuilder private var content: some View {
         // Side by side, the largest sizes leave no room for either.
         let layout =
             textSize.isAccessibilitySize
@@ -92,17 +100,14 @@ struct SessionRowView: View {
         HStack(spacing: 12) {
             StatusDot(state: state, size: 10)
             layout {
-                summary
-                if !textSize.isAccessibilitySize { Spacer(minLength: 0) }
+                summary.frame(maxWidth: .infinity, alignment: .leading)
                 StatusText(state: state, since: since, size: 15)
             }
-            Spacer(minLength: 0)
         }
         .frame(minHeight: 58)
         .contentShape(.rect)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(row.session.name), \(state.name), \(row.server.name)")
-        .accessibilityValue([row.provider?.name, folderName(row.session.cwd)].compactMap(\.self).joined(separator: ", "))
+        .accessibilityLabel(sessionLabel(row.session.name, state, host: row.server.name))
         .accessibilityAddTraits(.isButton)
     }
 
@@ -118,6 +123,13 @@ struct SessionRowView: View {
                 .lineLimit(1)
         }
     }
+}
+
+/// What VoiceOver adds to a row's label. The status only if it says a time.
+func rowDetails(_ state: SessionState, since: Date?, now: Date, provider: Provider?, folder: String) -> String {
+    let status = statusText(state, since: since, now: now)
+    return [status == state.name ? nil : status, provider?.name, folderName(folder)]
+        .compactMap(\.self).joined(separator: ", ")
 }
 
 func folderName(_ path: String) -> String {

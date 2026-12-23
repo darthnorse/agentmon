@@ -22,6 +22,9 @@ extension SessionState {
     }
 }
 
+/// What VoiceOver calls a session, wherever it is shown.
+func sessionLabel(_ name: String, _ state: SessionState, host: String) -> String { "\(name), \(state.name), \(host)" }
+
 func statusText(_ state: SessionState, since: Date?, now: Date) -> String {
     guard let since else { return state.name }
     switch state {

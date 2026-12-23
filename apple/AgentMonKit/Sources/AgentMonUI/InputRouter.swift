@@ -6,6 +6,14 @@ enum AppCommand: Equatable {
     case esc, newline, copy, paste
     case newSession, closeTile, nextWaiting, selectTile(Int)
     case toggleSidebar, showGrid, focus, maximize, biggerText, smallerText
+
+    /// Its shortcut types something in a text field: Option+2 is @ on some layouts.
+    var belongsToTextFields: Bool {
+        switch self {
+        case .newline, .selectTile: true
+        default: false
+        }
+    }
 }
 
 struct Shortcut {

@@ -97,6 +97,7 @@ struct CodeBlockButtons: View {
             }
         }
         .textSize(13, weight: .medium)
+        .limitsTextSize()
         .foregroundStyle(Palette.text)
         .frame(height: Self.size.height)
         .raised(in: .rect(cornerRadius: 6), fill: Palette.codeButton, border: Palette.codeButtonBorder)

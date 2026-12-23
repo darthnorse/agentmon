@@ -45,6 +45,5 @@ struct SettingsSheet: View {
                     ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
                 }
         }
-        .preferredColorScheme(.dark)
     }
 }

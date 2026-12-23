@@ -89,14 +89,17 @@ public enum Arrangement: Sendable {
         return session
     }
 
+    /// The active session, unless the home list is in front of it.
+    public var shown: PaneRef? { presentation == .narrowHome ? nil : active }
+
     /// The blocked session that has waited longest.
     public var longestBlocked: SessionRow? { blocked.first }
 
-    /// The one after the active session, from the longest wait to the shortest and
+    /// The one after the session shown, from the longest wait to the shortest and
     /// round again.
     public var nextBlocked: SessionRow? {
         let blocked = blocked
-        guard let index = blocked.firstIndex(where: { $0.ref == active }) else { return blocked.first }
+        guard let index = blocked.firstIndex(where: { $0.ref == shown }) else { return blocked.first }
         return blocked[(index + 1) % blocked.count]
     }
 
@@ -255,8 +258,7 @@ public enum Arrangement: Sendable {
     }
 
     private func updateFocus() {
-        let isLooking = isInFront && presentation != .narrowHome
-        let key = isLooking ? active.flatMap { fleet.row(for: $0)?.key } : nil
+        let key = isInFront ? shown.flatMap { fleet.row(for: $0)?.key } : nil
         guard key != states.focused else { return }
         states.focus(key)
         if let key {

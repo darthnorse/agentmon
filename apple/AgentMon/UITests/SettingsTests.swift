@@ -37,8 +37,9 @@ import XCTest
         app.terminal.tap()
         XCTAssertTrue(app.escapeKey.waitForExistence(timeout: 5))
         // Not the first hardware key, which may only put the on-screen keyboard away.
+        let before = Hub.received.count
         app.typeKey(".", modifierFlags: .command)
-        XCTAssertTrue(waitUntil { Hub.received.last == 0x1b })
+        XCTAssertTrue(waitUntil { Hub.received.dropFirst(before) == [0x1b] })
         XCTAssertTrue(app.buttons["Hide the sidebar"].exists)
         app.typeKey("s", modifierFlags: [.command, .control])
         XCTAssertTrue(app.buttons["Show the sidebar"].waitForExistence(timeout: 5))
@@ -48,12 +49,23 @@ import XCTest
         XCTAssertTrue(app.buttons["Back to the grid"].waitForExistence(timeout: 5))
         app.typeKey("g", modifierFlags: .command)
         XCTAssertTrue(app.buttons["Back to the grid"].waitForNonExistence(timeout: 5))
+        app.openSession(Hub.others[0])
+        XCTAssertEqual(app.message.label, "Message \(Hub.others[0])")
+        app.typeKey("1", modifierFlags: .option)
+        XCTAssertTrue(waitUntil { app.message.label == "Message \(Hub.session)" }, app.message.label)
+        app.typeKey("2", modifierFlags: .option)
+        XCTAssertTrue(waitUntil { app.message.label == "Message \(Hub.others[0])" }, app.message.label)
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(waitUntil { app.message.label == "Message \(Hub.session)" }, app.message.label)
         app.typeKey("n", modifierFlags: .command)
         XCTAssertTrue(app.textFields["name"].waitForExistence(timeout: 5))
         app.buttons["Cancel"].tap()
         XCTAssertTrue(app.textFields["name"].waitForNonExistence(timeout: 5))
-        app.typeKey("w", modifierFlags: .command)
-        XCTAssertTrue(app.terminal.waitForNonExistence(timeout: 5))
+        // Last, because XCTest waits a minute before each step while its cursor blinks.
+        let search = app.textFields["Search"]
+        search.tap()
+        app.typeKey("1", modifierFlags: .option)
+        XCTAssertTrue(waitUntil { search.value as? String == "¡" }, "\(search.value ?? "")")
     }
 
     /// Sizes are checked by eye: the grid limits them on purpose.

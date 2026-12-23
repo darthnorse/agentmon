@@ -270,6 +270,15 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
         #expect(it.workspace.longestBlocked?.session.name == "session4")
     }
 
+    @Test func theHomeListShowsNoSession() throws {
+        let it = try Fixture(.narrowSession)
+        it.open(1)
+        #expect(it.workspace.shown == ref(1))
+        it.workspace.presentation = .narrowHome
+        #expect(it.workspace.shown == nil)
+        #expect(it.workspace.active == ref(1))
+    }
+
     @Test func theNextWaitingGoesRound() async throws {
         let it = try Fixture()
         await it.fleet.refresh()
@@ -282,6 +291,8 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
             return next?.session.name
         }
         #expect(names == ["session4", "session2", "session4"])
+        it.workspace.presentation = .narrowHome
+        #expect(it.workspace.nextBlocked?.session.name == "session4")
     }
 
     @Test func onlyASessionBeingLookedAtCountsAsSeen() async throws {

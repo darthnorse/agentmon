@@ -101,7 +101,7 @@ private struct RailItem: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(name), \(state.name), \(app.host(of: ref))")
+        .accessibilityLabel(sessionLabel(name, state, host: app.host(of: ref)))
         .accessibilityAddTraits(.isButton)
     }
 }

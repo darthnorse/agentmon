@@ -35,6 +35,12 @@ import Testing
         #expect(command("v", [.command, .shift]) == nil)
     }
 
+    @Test func textFieldsKeepKeysWithoutCommand() {
+        #expect(AppCommand.selectTile(2).belongsToTextFields)
+        #expect(AppCommand.newline.belongsToTextFields)
+        #expect(!AppCommand.esc.belongsToTextFields)
+    }
+
     @Test func macKeyCodesForTheDigitRow() {
         #expect([18, 19, 20, 21, 23, 22, 26, 28, 25].map(digit(macKeyCode:)) == Array(1...9))
         #expect(digit(macKeyCode: 29) == nil)

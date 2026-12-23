@@ -16,11 +16,13 @@ public struct AgentMonScene: Scene {
     public var body: some Scene {
         #if os(macOS)
             // A single window: closing it quits, which gives the sessions' sizes
-            // back. In a group its connections would outlive it.
-            Window("AgentMon", id: "main") { RootView(app: app) }
-                .windowStyle(.hiddenTitleBar)
-                .defaultSize(width: 1440, height: 900)
-                .commands { MenuCommands() }
+            // back. By itself it would not while the settings are open.
+            Window("AgentMon", id: "main") {
+                RootView(app: app).onDisappear { NSApplication.shared.terminate(nil) }
+            }
+            .windowStyle(.hiddenTitleBar)
+            .defaultSize(width: 1440, height: 900)
+            .commands { MenuCommands() }
             SwiftUI.Settings { SettingsForm(app: app).frame(width: 440) }
         #else
             WindowGroup { RootView() }
@@ -87,7 +89,6 @@ private struct MenuCommands: Commands {
 
         private func perform(_ command: AppCommand) {
             guard let commands else { return NSApplication.shared.keyWindow?.performClose(nil) ?? () }
-            // Shift+Return in a text field is not meant for the session.
             if [.esc, .newline].contains(command), !TerminalHost.hasKeyboard { return }
             commands.perform(command)
         }

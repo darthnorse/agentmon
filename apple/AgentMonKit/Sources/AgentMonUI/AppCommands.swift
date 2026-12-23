@@ -12,16 +12,16 @@ import SwiftUI
     private var workspace: Workspace? { app.workspace }
 
     func isEnabled(_ command: AppCommand) -> Bool {
-        let hasActive = workspace?.active != nil
+        let hasSession = workspace?.shown != nil
         let isWide = workspace?.presentation == .wide
         return switch command {
-        case .esc, .newline, .copy, .paste, .closeTile: hasActive
+        case .esc, .newline, .copy, .paste, .closeTile: hasSession
         case .newSession: workspace != nil
         case .nextWaiting: workspace?.nextBlocked != nil
         case .selectTile(let number): number <= workspace?.open.count ?? 0
         case .toggleSidebar: sidebar != nil
         case .showGrid: isWide
-        case .focus, .maximize: isWide && hasActive
+        case .focus, .maximize: isWide && hasSession
         case .biggerText: app.settings.fontSize < Settings.fontSizes.upperBound
         case .smallerText: app.settings.fontSize > Settings.fontSizes.lowerBound
         }
@@ -31,13 +31,13 @@ import SwiftUI
         switch command {
         case .esc, .newline, .copy, .paste: router.perform(command)
         case .newSession: manager.editing = .new
-        case .closeTile: workspace?.active.map { workspace?.close($0) }
+        case .closeTile: workspace?.shown.map { workspace?.close($0) }
         case .nextWaiting: workspace?.nextBlocked.map { workspace?.openSession($0.ref) }
         case .selectTile(let number): workspace?.selectTile(number)
         case .toggleSidebar: sidebar?.wrappedValue.toggle()
         case .showGrid: workspace?.showGrid()
-        case .focus: workspace?.active.map { workspace?.show($0, as: .focus) }
-        case .maximize: workspace?.active.map { workspace?.show($0, as: .maximized) }
+        case .focus: workspace?.shown.map { workspace?.show($0, as: .focus) }
+        case .maximize: workspace?.shown.map { workspace?.show($0, as: .maximized) }
         case .biggerText: resizeText(by: 1)
         case .smallerText: resizeText(by: -1)
         }

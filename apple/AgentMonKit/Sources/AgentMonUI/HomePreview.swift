@@ -54,7 +54,7 @@ struct HomePreview: View {
             }
             .buttonStyle(.plain)
             .contextMenu { SessionActions(row: row) }
-            .accessibilityLabel("\(row.session.name), \(SessionState.blocked.name), \(row.server.name)")
+            .accessibilityLabel(sessionLabel(row.session.name, .blocked, host: row.server.name))
             .accessibilityValue(question.lines.joined(separator: "\n"))
             if let session { keys(session) }
         }

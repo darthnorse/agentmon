@@ -9,8 +9,8 @@ func digit(macKeyCode: Int) -> Int? {
     import AppKit
 
     /// SwiftTerm's `keyDown` and `becomeFirstResponder` can't be overridden, so
-    /// shortcuts are caught before they reach it, only while a terminal has the
-    /// keyboard, and a click that gives a terminal the keyboard is noticed here.
+    /// shortcuts are caught before they reach it, and a click that gives a terminal
+    /// the keyboard is noticed here.
     struct HardwareKeys: ViewModifier {
         let router: InputRouter
         @State private var monitor: Any?
@@ -25,13 +25,18 @@ func digit(macKeyCode: Int) -> Int? {
                             }
                             return event
                         }
-                        guard event.window?.firstResponder is SessionTerminalView,
+                        guard
                             let command = appCommand(
                                 digit: digit(macKeyCode: Int(event.keyCode)),
                                 characters: event.charactersIgnoringModifiers ?? "",
                                 modifiers: event.modifierFlags.swiftUI)
                         else { return event }
-                        router.perform(command)
+                        switch event.window?.firstResponder {
+                        case is SessionTerminalView: router.perform(command)
+                        // The menus would take it first.
+                        case let field as NSTextView where command.belongsToTextFields: field.keyDown(with: event)
+                        default: return event
+                        }
                         return nil
                     }
                 }

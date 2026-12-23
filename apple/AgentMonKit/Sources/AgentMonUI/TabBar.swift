@@ -61,7 +61,7 @@ private struct Tab: View {
             Button("Close tab", systemImage: "xmark") { workspace.close(ref) }
             if let row = app.fleet?.row(for: ref) { SessionActions(row: row) }
         }
-        .accessibilityLabel("\(name), \(state.name), \(app.host(of: ref))")
+        .accessibilityLabel(sessionLabel(name, state, host: app.host(of: ref)))
         .accessibilityAddTraits(isActive ? .isSelected : [])
         .id(ref)
     }

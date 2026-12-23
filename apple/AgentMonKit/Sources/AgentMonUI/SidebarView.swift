@@ -79,7 +79,7 @@ private struct SidebarRow: View {
         }
         .buttonStyle(.plain)
         .contextMenu { SessionActions(row: row) }
-        .accessibilityLabel("\(row.session.name), \(state.name), \(row.server.name)")
+        .accessibilityLabel(sessionLabel(row.session.name, state, host: row.server.name))
         .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 }
