@@ -109,7 +109,7 @@ public enum ConversationEvent { case connecting, open, message(IncomingMessage),
     public var waiting: [Item] { get }                  // requests without an outcome
     public func send(_ text: String, confirmed: @escaping () -> Void)
     public private(set) var isSending: Bool
-    public func answer(_ request: String, choice: String, answers: [[String]]?)
+    public func answer(_ request: String, choice: String?, answers: [[String]]?)  // a question: answers and no choice, or the choice "refuse"
     public func stop(); public func restart(); public func loadEarlier()
     public func setModel(_ id: String); public func setMode(_ id: String)
     public func whole(_ item: String) async -> Item?
