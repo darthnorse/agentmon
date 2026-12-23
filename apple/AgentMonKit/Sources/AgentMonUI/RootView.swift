@@ -38,7 +38,7 @@ public struct RootView: View {
                         if isWide(space.size) {
                             WideLayout(app: app, fleet: fleet, workspace: workspace, size: space.size)
                         } else if workspace.presentation == .narrowSession, let active = workspace.active {
-                            SessionScreen(app: app, workspace: workspace, ref: active).id(active)
+                            SessionScreen(app: app, workspace: workspace, ref: active)
                         } else {
                             SessionListView(app: app, fleet: fleet, workspace: workspace)
                         }

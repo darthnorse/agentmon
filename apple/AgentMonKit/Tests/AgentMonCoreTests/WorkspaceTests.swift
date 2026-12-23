@@ -161,6 +161,59 @@ private func listing(_ panes: [(Int, String)], server: String = "s1") -> StubURL
         #expect(it.workspace.active == ref(5))
     }
 
+    @Test func openingFromHomeShowsIt() throws {
+        let it = try Fixture(.narrowHome)
+        it.open(1)
+        #expect(it.workspace.presentation == .narrowSession)
+    }
+
+    @Test func closingTheLastTabGoesHome() throws {
+        let it = try Fixture(.narrowSession)
+        it.open(1, 2)
+        it.workspace.close(ref(2))
+        #expect(it.workspace.presentation == .narrowSession)
+        #expect(it.workspace.active == ref(1))
+        it.workspace.close(ref(1))
+        #expect(it.workspace.presentation == .narrowHome)
+    }
+
+    @Test func thePreviewWatchesWithoutOpening() throws {
+        let it = try Fixture(.narrowSession)
+        it.open(1, 2, 3, 4)
+        it.workspace.presentation = .narrowHome
+        it.workspace.preview = ref(6)
+        #expect(it.workspace.session(for: ref(6)).role == .watching)
+        #expect(it.workspace.open == [ref(1), ref(2), ref(3), ref(4)])
+        #expect(it.workspace.active == ref(4))
+        #expect(it.connections.values.count { $0.log.last == "open" } == 4)
+
+        it.workspace.preview = ref(4)
+        #expect(it.connections[ref(6)]?.log == ["open", "close"])
+        #expect(it.roles == [.closed, .warm, .warm, .watching])
+        it.workspace.preview = nil
+        #expect(it.roles == [.closed, .warm, .warm, .warm])
+    }
+
+    @Test func thePreviewEndsWithHome() throws {
+        let it = try Fixture(.narrowHome)
+        it.workspace.preview = ref(6)
+        it.open(1)
+        #expect(it.connections[ref(6)]?.log == ["open", "close"])
+        it.workspace.presentation = .narrowHome
+        it.open(6)
+        #expect(it.workspace.session(for: ref(6)).role == .active)
+    }
+
+    @Test func swipingGoesToTheNeighbour() throws {
+        let it = try Fixture(.narrowSession)
+        it.open(1, 2, 3)
+        it.workspace.activateNeighbour(-1)
+        #expect(it.workspace.active == ref(2))
+        it.workspace.activateNeighbour(1)
+        it.workspace.activateNeighbour(1)
+        #expect(it.workspace.active == ref(3))
+    }
+
     @Test func foldingKeepsTheSameSessions() throws {
         let it = try Fixture()
         it.open(1, 2)
@@ -184,8 +237,8 @@ private func listing(_ panes: [(Int, String)], server: String = "s1") -> StubURL
         #expect(it.workspace.presentation == .wide)
         it.workspace.fit(isWide: false)
         #expect(it.workspace.presentation == .narrowHome)
-        it.open(1)
         it.workspace.fit(isWide: true)
+        it.open(1)
         it.workspace.fit(isWide: false)
         #expect(it.workspace.presentation == .narrowSession)
     }
@@ -213,8 +266,9 @@ private func listing(_ panes: [(Int, String)], server: String = "s1") -> StubURL
     }
 
     @Test func onlyASessionBeingLookedAtCountsAsSeen() async throws {
-        let it = try Fixture(.narrowHome)
+        let it = try Fixture(.narrowSession)
         it.open(1)
+        it.workspace.presentation = .narrowHome
         await it.fleet.refresh()
         #expect(it.seen == [])
         it.workspace.presentation = .narrowSession

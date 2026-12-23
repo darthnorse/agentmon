@@ -119,6 +119,10 @@ struct TerminalContainerView {
         if view.getSelection()?.isEmpty == false { view.copy(self) }
     }
 
+    func lastLines(_ count: Int) -> [String] {
+        previewLines(view.terminalContentSnapshot(region: .viewport)?.rows.map(\.text) ?? [], count: count)
+    }
+
     var cellSize: CGSize {
         let frame = view.getOptimalFrameSize()
         let grid = view.terminalDimensions

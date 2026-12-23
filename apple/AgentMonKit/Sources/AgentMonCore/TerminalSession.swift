@@ -37,6 +37,8 @@ import Observation
     /// The size the surface draws at.
     public private(set) var shownSize: GridSize?
     public private(set) var offersFit = false
+    /// Goes up with everything drawn, for whoever shows the text another way.
+    public private(set) var revision = 0
 
     public var role = Role.closed {
         didSet { if role != oldValue { roleChanged() } }
@@ -117,6 +119,12 @@ import Observation
 
     public func sendText(_ text: String, submit: Bool) {
         send(textFrames(text, bracketedPaste: surface?.bracketedPaste ?? false, submit: submit))
+    }
+
+    /// The one input a watched session takes.
+    public func answer(_ key: AnswerKey) {
+        guard phase == .live else { return }
+        connection.send([key.bytes(applicationCursor: surface?.applicationCursor ?? false)])
     }
 
     private func send(_ frames: [[UInt8]]) {
@@ -214,6 +222,7 @@ import Observation
             surface.reset()
         }
         surface.feed(waiting)
+        revision += 1
         waiting = Data()
     }
 

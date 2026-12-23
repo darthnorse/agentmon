@@ -32,6 +32,15 @@ public enum Arrangement: Sendable {
         didSet { if presentation != oldValue { update() } }
     }
 
+    /// The session whose question the home list shows. It need not be open.
+    public var preview: PaneRef? {
+        didSet {
+            guard preview != oldValue else { return }
+            if let oldValue, !open.contains(oldValue) { discard(oldValue) }
+            update()
+        }
+    }
+
     /// On the Mac, whether this is the app being used.
     @ObservationIgnored public var isInFront = true {
         didSet { if isInFront != oldValue { updateFocus() } }
@@ -92,6 +101,7 @@ public enum Arrangement: Sendable {
         }
         activate(ref)
         gridPosition = ref
+        if presentation == .narrowHome { presentation = .narrowSession }
     }
 
     public func activate(_ ref: PaneRef) {
@@ -112,6 +122,7 @@ public enum Arrangement: Sendable {
             active = open.indices.contains(index) ? open[index] : open.last
             if let active { return activate(active) }
             arrangement = .grid
+            if presentation == .narrowSession { presentation = .narrowHome }
         }
         update()
     }
@@ -127,6 +138,11 @@ public enum Arrangement: Sendable {
     public func selectTile(_ number: Int) {
         guard open.indices.contains(number - 1) else { return }
         openSession(open[number - 1])
+    }
+
+    public func activateNeighbour(_ offset: Int) {
+        guard let active, let index = open.firstIndex(of: active) else { return }
+        selectTile(index + 1 + offset)
     }
 
     // MARK: Layout
@@ -156,6 +172,9 @@ public enum Arrangement: Sendable {
 
     private func update() {
         for ref in open { session(for: ref).role = role(of: ref) }
+        if let preview, !open.contains(preview) {
+            if presentation == .narrowHome { session(for: preview).role = .watching } else { discard(preview) }
+        }
         updateFocus()
     }
 
@@ -167,7 +186,7 @@ public enum Arrangement: Sendable {
             ref == active ? .active : recent.prefix(Self.connectedWhenNarrow).contains(ref) ? .warm : .closed
         case .narrowHome:
             // One fewer, which leaves room for the preview.
-            recent.prefix(Self.connectedWhenNarrow - 1).contains(ref) ? .warm : .closed
+            ref == preview ? .watching : recent.prefix(Self.connectedWhenNarrow - 1).contains(ref) ? .warm : .closed
         }
     }
 

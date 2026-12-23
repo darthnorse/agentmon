@@ -6,22 +6,17 @@ struct SessionScreen: View {
     let workspace: Workspace
     let ref: PaneRef
 
-    private var row: SessionRow? { app.fleet?.row(for: ref) }
-    private var name: String { row?.session.name ?? "session" }
+    private var name: String { app.fleet?.row(for: ref)?.session.name ?? "session" }
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Button { workspace.presentation = .narrowHome } label: { Image(systemName: "chevron.left") }
                     .buttonStyle(RoundButtonStyle())
                     .accessibilityLabel("All sessions")
-                if let row {
-                    StatusDot(state: app.state(row))
-                    Text(name).font(.headline).lineLimit(1)
-                }
-                Spacer()
+                TabBar(app: app, workspace: workspace)
             }
-            .padding(.horizontal, 10)
+            .padding(.leading, 10)
             .padding(.vertical, 7)
             .background(Palette.background)
             .zIndex(1)
@@ -31,10 +26,8 @@ struct SessionScreen: View {
                     TerminalPane(
                         session: workspace.session(for: ref), isActive: true, fontSize: app.settings.fontSize,
                         theme: app.settings.usesLightTerminal ? .light : .dark
-                    ) {
-                        workspace.close(ref)
-                        workspace.presentation = .narrowHome
-                    }
+                    ) { workspace.close(ref) }
+                    .id(ref)
                     MessageBox(workspace: workspace, ref: ref, name: name)
                 }
                 .offset(y: -lift)

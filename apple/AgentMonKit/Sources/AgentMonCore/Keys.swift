@@ -20,6 +20,21 @@ public func bytes(for key: TerminalKey, applicationCursor: Bool) -> [UInt8] {
     }
 }
 
+/// The keys that answer a question without opening its session.
+public enum AnswerKey: String, CaseIterable, Sendable {
+    case one = "1", two = "2", three = "3", up = "↑", down = "↓", enter = "Return", esc = "Esc"
+
+    func bytes(applicationCursor: Bool) -> [UInt8] {
+        switch self {
+        case .one, .two, .three: Array(rawValue.utf8)
+        case .up: AgentMonCore.bytes(for: .up, applicationCursor: applicationCursor)
+        case .down: AgentMonCore.bytes(for: .down, applicationCursor: applicationCursor)
+        case .enter: AgentMonCore.bytes(for: .enter, applicationCursor: applicationCursor)
+        case .esc: AgentMonCore.bytes(for: .esc, applicationCursor: applicationCursor)
+        }
+    }
+}
+
 /// Text typed while Ctrl is held on the key bar: the first character becomes a
 /// control byte and the rest is sent as is.
 public func controlBytes(for text: String) -> [UInt8] {

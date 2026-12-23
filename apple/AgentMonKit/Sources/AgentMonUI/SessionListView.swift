@@ -23,20 +23,23 @@ struct SessionListView: View {
                         .padding(.vertical, 8)
                 }
 
-                ForEach(hostGroups(fleet.servers, fleet.rows, query: "", blockedFirst: true, state: app.state)) { group in
+                let blocked = workspace.longestBlocked
+                if let blocked {
+                    HomePreview(app: app, workspace: workspace, row: blocked).padding(.top, 8)
+                }
+                ForEach(hostGroups(fleet.servers, fleet.rows.filter { $0.ref != blocked?.ref }, query: "", blockedFirst: true, state: app.state)) { group in
                     Text(group.server.name)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Palette.secondaryText)
                         .padding(.top, 18)
                         .padding(.bottom, 4)
                         .accessibilityAddTraits(.isHeader)
-                    if group.rows.isEmpty {
+                    if group.rows.isEmpty, group.server.id != blocked?.server.id {
                         Text("No sessions").foregroundStyle(Palette.secondaryText).padding(.vertical, 10)
                     }
                     ForEach(group.rows) { row in
                         Button {
                             workspace.openSession(row.ref)
-                            workspace.presentation = .narrowSession
                         } label: {
                             SessionRowView(row: row, state: app.state(row), since: app.states.since(row.key))
                         }
@@ -52,6 +55,11 @@ struct SessionListView: View {
         }
         .foregroundStyle(Palette.text)
         .background(Palette.background)
+        .onChange(of: workspace.longestBlocked.flatMap { $0.pane.size == nil ? nil : $0.ref }, initial: true) {
+            workspace.preview = $1
+            // Nothing is drawn, or read back, without it.
+            if let ref = $1 { _ = TerminalHost.host(for: workspace.session(for: ref)) }
+        }
     }
 }
 
@@ -69,7 +77,7 @@ struct SessionRowView: View {
             StatusDot(state: state, size: 10)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 7) {
-                    Text(row.session.name).font(.system(size: 18, weight: .bold)).lineLimit(1)
+                    Text(row.session.name).font(.system(size: 18, weight: .bold, design: .rounded)).lineLimit(1)
                     if let provider = row.provider { ProviderTag(provider: provider) }
                 }
                 Text(folderName(row.session.cwd))

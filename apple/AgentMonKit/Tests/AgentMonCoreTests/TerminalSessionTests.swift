@@ -261,4 +261,20 @@ private let small = GridSize(cols: 50, rows: 40)
         #expect(it.connection.log == ["open", "close"])
         #expect(it.session.phase == .ended)
     }
+
+    @Test func aWatchedSessionTakesAnswersOnly() async throws {
+        let it = Fixture(role: .watching)
+        it.connection.onEvent?(.open)
+        it.session.type("x")
+        it.session.press(.enter)
+        #expect(it.connection.sent == [])
+        it.session.answer(.two)
+        it.session.answer(.enter)
+        it.session.answer(.esc)
+        #expect(it.connection.sent == [0x32, 0x0d, 0x1b])
+        #expect(!it.connection.log.contains { $0.hasPrefix("resize") })
+        it.connection.onEvent?(.dropped)
+        it.session.answer(.one)
+        #expect(it.connection.sent == [0x32, 0x0d, 0x1b])
+    }
 }

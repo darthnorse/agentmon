@@ -31,9 +31,9 @@ import XCTest
 
     /// XCTest waits for animations to end before every step, and a blinking
     /// cursor never does. Naming the hub keeps the tests off any other one this
-    /// simulator is signed in to.
+    /// simulator is signed in to. No sessions are open from an earlier test.
     func start() {
-        launchArguments = ["-steadyCursor", "YES", "-hubAddress", Hub.address]
+        launchArguments = ["-steadyCursor", "YES", "-hubAddress", Hub.address, "-openPanes", ""]
         launch()
     }
 
@@ -70,7 +70,7 @@ import XCTest
     func openSession(_ name: String = Hub.session) {
         let row = buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name + ",")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
-        XCTAssertTrue(waitUntil { row.isHittable })
+        for _ in 1...3 where !waitUntil(timeout: 1, { row.isHittable }) { swipeUp() }
         row.tap()
         XCTAssertTrue(terminal.waitForExistence(timeout: 10))
     }
