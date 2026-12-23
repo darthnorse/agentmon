@@ -55,3 +55,13 @@ func TestSplitFieldsWrongCountIsError(t *testing.T) {
 		t.Fatal("want error for record that splits into the wrong field count, got nil")
 	}
 }
+
+func TestSplitFieldsAcceptsRawSeparator(t *testing.T) {
+	got, err := splitFields("%0\x1f/home/dev/a\\037b\x1f1", 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0] != "%0" || got[1] != `/home/dev/a\037b` || got[2] != "1" {
+		t.Fatalf("fields = %q", got)
+	}
+}
