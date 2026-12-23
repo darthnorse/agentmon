@@ -1,0 +1,67 @@
+[0m
+[38;5;231m⏺ [39mHere is an untagged block:
+
+  [38;5;153mmake build
+  make install PREFIX=/opt/demo[39m              
+
+  [38;5;153mretries [39mis inline code at the start of this
+  line, and [38;5;153mtimeout [39mis in the middle.        
+
+  [38;5;153mstandalone[39m                                 
+
+  A Go function:
+
+  [32m// Add returns the sum.
+  [94mfunc [39mAdd(a, b [2m[36mint[0m[33m) [2m[36mint [0m{                   
+          [94mif [39ma == [32m0 [39m{
+                  [94mreturn [39mb                   
+          }                         
+
+          [94mreturn [39ma + b
+  }                                          
+
+  A Python one:                              
+
+  [94mdef [33mgreet[39m(name: [36mstr[39m) -> [36mstr[39m:
+      [31m"""Say hello."""
+[39m      [94mreturn [31mf"Hello, [39m{name}!"
+
+  - A list item with a block:
+
+  {                                 
+    [36m"name"[39m: [31m"demo"[39m,
+    [36m"ports"[39m: [[32m80[39m, [32m443[39m],
+    [36m"debug"[39m: [94mfalse[39m                           
+  }
+
+  Some shell:                       
+
+  [94mfor [39mf [94min [39m*.txt; [94mdo
+    [36mecho [31m"[39m$f" | [36mtr [39ma-z A-Z                   
+  [94mdone
+
+[39m  ┌───────┬──────┐
+  │ Name  │ Size │                           
+  ├───────┼──────┤
+  │ alpha │ 10   │                           
+  ├───────┼──────┤                  
+  │ beta  │ 20   │
+  └───────┴──────┘
+
+  A long line:
+
+  [38;5;153mcurl --silent --show-error --location
+  --header "Accept: application/json"[39m        
+  [38;5;153m--output result.json
+  https://example.com/api/v1/items?limit=100[39m 
+
+  [2m▎ [0;3mA quote, not code.
+
+  [0mThat is all.                               
+
+[38;5;248m✻ Brewed for 3s · done 2:05 AM[39m               
+
+[38;5;244m─────────────────────────────────────────────
+[39m❯ 
+[38;5;244m─────────────────────────────────────────────
+[39m  [38;5;220m⏵⏵ auto mode on [38;5;248m(shift+tab to cycle)

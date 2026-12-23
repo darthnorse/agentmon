@@ -1,0 +1,87 @@
+[0m
+[49m  [38;5;248mRead [1m1 [0m[38;5;248mfile (ctrl+o to expand)[39m                                                          
+
+[38;5;211m⏺ [1m[39mUpdate[0m(]8;id=5hqmer;file:///demo/settings.toml\settings.toml]8;;\)
+  [38;5;248m⎿  [38;5;211mCouldn't edit file[39m          
+
+[38;5;231m⏺[39m The first edit call was a mistake: I passed identical old and new strings, so nothing
+  changed. I need to read settings.toml before making the real edit.
+
+  [38;5;248mRead [1m1 [0m[38;5;248mfile (ctrl+o to expand)[39m    
+
+[38;5;114m⏺[38;5;248m [1m[39mUpdate[0m(]8;id=5hqmer;file:///demo/settings.toml\settings.toml]8;;\)
+[38;5;114m  [38;5;248m⎿  [39mAdded [1m1 [0mline, removed [1m1 [0mline
+      [2m1  [0m[38;5;148mcolour [39m= [38;5;186m"red"[39m                  
+     [38;5;174m[48;5;52m 2 -[38;5;231msize = 3                                                                  [39m[49m       
+     [38;5;114m[48;5;22m 2 +[38;5;148msize[38;5;231m = [48;5;28m4[48;5;22m                                                                  
+
+[39m[49m  [38;5;248mListed [1m1 [0m[38;5;248mdirectory (ctrl+o to expand)[39m  
+
+[38;5;231m⏺ [39mHere is an untagged block:
+
+  [38;5;153mmake build
+  make install PREFIX=/opt/demo[39m                                                           
+
+  [38;5;153mretries [39mis inline code at the start of this line, and [38;5;153mtimeout [39mis in the middle.
+
+  [38;5;153mstandalone
+
+[39m  A Go function:                                         
+
+  [32m// Add returns the sum.
+[39m  [94mfunc [39mAdd(a, b [2m[36mint[0m[33m) [2m[36mint [0m{
+          [94mif [39ma == [32m0 [39m{                                                                     
+                  [94mreturn [39mb
+          }                                                                               
+
+          [94mreturn [39ma + b
+  }
+
+  A Python one:
+
+  [94mdef [33mgreet[39m(name: [36mstr[39m) -> [36mstr[39m:
+      [31m"""Say hello."""[39m                                                                    
+      [94mreturn [31mf"Hello, [39m{name}!"
+
+  - A list item with a block:                            
+
+  {                                                                                       
+    [36m"name"[39m: [31m"demo"[39m,
+    [36m"ports"[39m: [[32m80[39m, [32m443[39m],                                                                   
+    [36m"debug"[39m: [94mfalse
+  [39m}                                                                                       
+
+  Some shell:                                                                             
+
+  [94mfor [39mf [94min [39m*.txt; [94mdo
+[39m    [36mecho [31m"[39m$f" | [36mtr [39ma-z A-Z
+  [94mdone[39m                                                                                    
+
+  ┌───────┬──────┐                                                                        
+  │ Name  │ Size │                                       
+  ├───────┼──────┤
+  │ alpha │ 10   │
+  ├───────┼──────┤
+  │ beta  │ 20   │
+  └───────┴──────┘                                                                        
+
+  A long line:                                                                            
+
+  [38;5;153mcurl --silent --show-error --location --header "Accept: application/json" --output
+[39m  [38;5;153mresult.json https://example.com/api/v1/items?limit=100
+
+[39m  [2m▎ [0;3mA quote, not code.
+
+[0m  That is all.                                           
+
+  I changed [38;5;153msize [39mfrom 3 to 4 in settings.toml, and [38;5;153mls [39mlists [38;5;153msample.md [39mand [38;5;153msettings.toml[39m.
+  One thing went wrong along the way: my first Edit call had identical old and new
+  strings, so it changed nothing and was rejected, and I then re-read settings.toml before
+  making the real edit.                                                                   
+
+[38;5;248m✻ Brewed for 6s · done 2:04 AM[39m                                                            
+
+[38;5;244m──────────────────────────────────────────────────────────────────────────────────────────
+[39m❯ 
+[38;5;244m──────────────────────────────────────────────────────────────────────────────────────────
+[39m  [38;5;220m⏵⏵ auto mode on [38;5;248m(shift+tab to cycle)[39m                   

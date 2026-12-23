@@ -15,12 +15,12 @@ let package = Package(
         .target(name: "AgentMonCore"),
         .target(name: "AgentMonUI", dependencies: ["AgentMonCore", "SwiftTerm"]),
         .target(name: "TestSupport", dependencies: ["AgentMonCore"], path: "Tests/TestSupport"),
+        .testTarget(name: "AgentMonCoreTests", dependencies: ["AgentMonCore", "SwiftTerm", "TestSupport"]),
         .testTarget(
-            name: "AgentMonCoreTests",
-            dependencies: ["AgentMonCore", "SwiftTerm", "TestSupport"],
+            name: "AgentMonUITests",
+            dependencies: ["AgentMonUI", "AgentMonCore", "SwiftTerm", "TestSupport"],
             resources: [.copy("Fixtures")]
         ),
-        .testTarget(name: "AgentMonUITests", dependencies: ["AgentMonUI", "AgentMonCore", "SwiftTerm", "TestSupport"]),
     ],
     swiftLanguageModes: [.v6]
 )
