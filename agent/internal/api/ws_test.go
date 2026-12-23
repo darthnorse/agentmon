@@ -118,7 +118,12 @@ func signedHeader(t *testing.T, mode string) string {
 // dial upgrades to the pane WS with bearer + directive headers set.
 func dial(t *testing.T, srv *httptest.Server, mode string) (*websocket.Conn, *http.Response, error) {
 	t.Helper()
-	u := "ws" + strings.TrimPrefix(srv.URL, "http") + panePath("%3") + "?target=default&mode=" + mode
+	return dialQuery(t, srv, mode, "")
+}
+
+func dialQuery(t *testing.T, srv *httptest.Server, mode, extra string) (*websocket.Conn, *http.Response, error) {
+	t.Helper()
+	u := "ws" + strings.TrimPrefix(srv.URL, "http") + panePath("%3") + "?target=default&mode=" + mode + extra
 	h := http.Header{}
 	h.Set("Authorization", "Bearer "+wsToken)
 	h.Set("X-AgentMon-Directive", signedHeader(t, mode))
@@ -414,5 +419,47 @@ func TestPaneWSIgnoresInvalidResizeForSizer(t *testing.T) {
 	<-fake.inputs
 	if got := sizers.Count("default", []string{"%3"}); got != 0 {
 		t.Fatalf("count = %d, want 0", got)
+	}
+}
+
+func firstFrame(t *testing.T, query string, restore func(context.Context, string, string) ([]byte, error)) string {
+	t.Helper()
+	snapshot := func(context.Context, string, string, int) ([]byte, error) { return []byte("a\r\nb\r\n"), nil }
+	srv := httptest.NewServer(buildHandlerWith(t, newFakePane(), snapshot, func(h *PaneIO) { h.Restore = restore }))
+	defer srv.Close()
+	conn, _, err := dialQuery(t, srv, "rw", query)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	return string(data)
+}
+
+func TestPaneWSRestoreAppendsState(t *testing.T) {
+	got := firstFrame(t, "&restore=1", func(_ context.Context, _, pane string) ([]byte, error) { return []byte("<" + pane + ">"), nil })
+	if got != "a\r\nb<%3>" {
+		t.Fatalf("first frame = %q", got)
+	}
+}
+
+func TestPaneWSWithoutRestoreIsUnchanged(t *testing.T) {
+	got := firstFrame(t, "", func(context.Context, string, string) ([]byte, error) {
+		t.Error("Restore called without restore=1")
+		return nil, nil
+	})
+	if got != "a\r\nb\r\n" {
+		t.Fatalf("first frame = %q", got)
+	}
+}
+
+func TestPaneWSRestoreFailureSendsPlainSnapshot(t *testing.T) {
+	got := firstFrame(t, "&restore=1", func(context.Context, string, string) ([]byte, error) { return nil, context.DeadlineExceeded })
+	if got != "a\r\nb\r\n" {
+		t.Fatalf("first frame = %q", got)
 	}
 }

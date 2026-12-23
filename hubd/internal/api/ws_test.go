@@ -53,6 +53,7 @@ type dialRecord struct {
 	mu                     sync.Mutex
 	auth, directive, reqID string
 	paneID, target, mode   string
+	query                  string
 	got                    [][]byte
 	closed                 chan struct{}
 }
@@ -75,6 +76,7 @@ func fakeAgentWS(t *testing.T, rec *dialRecord) *httptest.Server {
 		rec.paneID = r.PathValue("paneId")
 		rec.target = r.URL.Query().Get("target")
 		rec.mode = r.URL.Query().Get("mode")
+		rec.query = r.URL.RawQuery
 		rec.mu.Unlock()
 		c, err := up.Upgrade(w, r, nil)
 		if err != nil {
@@ -678,5 +680,25 @@ func TestHubPaneIDReRejectsInjection(t *testing.T) {
 		if hubPaneIDRe.MatchString(s) {
 			t.Errorf("hubPaneIDRe should reject %q", s)
 		}
+	}
+}
+
+func TestRelayForwardsRestoreOnlyWhenAsked(t *testing.T) {
+	for query, want := range map[string]bool{"target=default&restore=1": true, "target=default": false} {
+		rec := &dialRecord{}
+		agent := fakeAgentWS(t, rec)
+		hub := relayServer(relayDeps(agent.URL, "b", "k", &recSink{}), authz.Principal{ID: "u1"})
+		c, _, err := dialBrowser(t, hub, "/api/v1/servers/aigallery/panes/%253/io?"+query, testOrigin)
+		if err != nil {
+			t.Fatalf("dial: %v", err)
+		}
+		_ = c.Close()
+		rec.mu.Lock()
+		if got := strings.Contains(rec.query, "restore=1"); got != want {
+			t.Errorf("%q: agent query = %q, want restore forwarded = %v", query, rec.query, want)
+		}
+		rec.mu.Unlock()
+		hub.Close()
+		agent.Close()
 	}
 }

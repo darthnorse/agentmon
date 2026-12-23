@@ -122,6 +122,9 @@ func main() {
 		},
 		Tune:   tmux.TuneSession,
 		Sizers: sizers,
+		Restore: func(ctx context.Context, socket, pane string) ([]byte, error) {
+			return tmux.RestoreSequence(ctx, tmux.ExecRunner, socket, pane)
+		},
 	}
 	mux.Handle("GET /panes/{paneId}/io", api.RequireBearer(cfg.HubToken, paneIO.Handler()))
 

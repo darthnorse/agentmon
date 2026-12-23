@@ -135,7 +135,7 @@ func (d Deps) PaneRelayHandler() http.HandlerFunc {
 			return
 		}
 
-		agentURL, err := agentWSURL(srv.URL, paneID, target)
+		agentURL, err := agentWSURL(srv.URL, paneID, target, r.URL.Query().Get("restore") == "1")
 		if err != nil {
 			log.Printf("relay: agent url (server=%s): %v", id, err)
 			writeJSONError(w, http.StatusInternalServerError, "internal error")
@@ -226,7 +226,7 @@ func findSessionForPane(sessions []shared.Session, paneID string) (sessName, ses
 
 // agentWSURL builds the agent dial URL: scheme http→ws / https→wss, the pane id
 // URL-escaped into the path (%3 → %253), mode pinned to rw.
-func agentWSURL(rawURL, paneID, target string) (string, error) {
+func agentWSURL(rawURL, paneID, target string, restore bool) (string, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return "", err
@@ -238,8 +238,12 @@ func agentWSURL(rawURL, paneID, target string) (string, error) {
 	if u.Scheme == "https" {
 		scheme = "wss"
 	}
-	return scheme + "://" + u.Host + "/panes/" + url.PathEscape(paneID) +
-		"/io?target=" + url.QueryEscape(target) + "&mode=rw", nil
+	agentURL := scheme + "://" + u.Host + "/panes/" + url.PathEscape(paneID) +
+		"/io?target=" + url.QueryEscape(target) + "&mode=rw"
+	if restore {
+		agentURL += "&restore=1"
+	}
+	return agentURL, nil
 }
 
 // relayPanes copies WS frames in both directions until either side closes or

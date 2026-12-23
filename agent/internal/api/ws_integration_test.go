@@ -71,6 +71,9 @@ func realPaneIO() http.Handler {
 			return tmux.NewControlClient(ctx, socket, session, pane)
 		},
 		Tune: tmux.TuneSession,
+		Restore: func(ctx context.Context, socket, pane string) ([]byte, error) {
+			return tmux.RestoreSequence(ctx, tmux.ExecRunner, socket, pane)
+		},
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /panes/{paneId}/io", RequireBearer(itToken, h.Handler()))
@@ -221,4 +224,48 @@ func TestWSRejectsBadDirectivesRealPane(t *testing.T) {
 	}
 	conn.Close()
 	expect403(t, "replayed-nonce", hdr)
+}
+
+func TestWSRestoresModesRealPane(t *testing.T) {
+	itRequireTmux(t)
+	pane := startRealSession(t)
+	tm := func(args ...string) string {
+		out, err := exec.Command("tmux", append([]string{"-L", itSocket}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("tmux %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	tm("respawn-pane", "-k", "-t", pane, `printf '\033[?1h\033[?2004hready'; sleep 30`)
+	for i := 0; tm("display-message", "-p", "-t", pane, "#{keypad_cursor_flag}") != "1"; i++ {
+		if i > 100 {
+			t.Fatal("pane never entered application-cursor mode")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	srv := httptest.NewServer(realPaneIO())
+	defer srv.Close()
+	h := http.Header{}
+	h.Set("Authorization", "Bearer "+itToken)
+	h.Set("X-AgentMon-Directive", mint(t, pane, "rw", time.Now().Add(time.Minute), "restore"))
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL(srv, pane, "rw")+"&restore=1", h)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	_, frame, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"ready", "\x1b[?1h", "\x1b[29A\x1b[6G"}
+	if tm("display-message", "-p", "-t", pane, "#{bracket_paste_flag}") != "" {
+		want = append(want, "\x1b[?2004h")
+	}
+	for _, w := range want {
+		if !strings.Contains(string(frame), w) {
+			t.Errorf("first frame lacks %q: %q", w, frame)
+		}
+	}
 }

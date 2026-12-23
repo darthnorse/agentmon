@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"log"
@@ -47,6 +48,7 @@ type PaneIO struct {
 	NewClient func(ctx context.Context, socket, session, pane string) (PaneConn, error)
 	Tune      func(ctx context.Context, socket, session string)
 	Sizers    *Sizers // nil → not tracked
+	Restore   func(ctx context.Context, socket, pane string) ([]byte, error)
 }
 
 func (h *PaneIO) Handler() http.HandlerFunc {
@@ -134,6 +136,13 @@ func (h *PaneIO) Handler() http.HandlerFunc {
 		// 1) scrollback bootstrap before any live output. Deadline so a stalled
 		// client cannot block the handler on this pre-pump write.
 		if snap, err := h.Capture(ctx, target.SocketName, paneID, h.Cfg.ScrollbackLines); err == nil && len(snap) > 0 {
+			if r.URL.Query().Get("restore") == "1" {
+				if seq, err := h.Restore(ctx, target.SocketName, paneID); err != nil {
+					log.Printf("ws: restore pane %s: %v", paneID, err)
+				} else {
+					snap = append(bytes.TrimSuffix(snap, []byte("\r\n")), seq...)
+				}
+			}
 			_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 			_ = conn.WriteMessage(websocket.BinaryMessage, snap)
 		}
