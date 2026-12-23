@@ -212,7 +212,6 @@ import Observation
         if banner?.key == key { banner = nil }
         // Too new to have been listed yet, or the app has only just started.
         if let fleet, row(for: key) == nil {
-            // Returns without the sessions when a newer listing has overtaken it.
             if fleet.servers.isEmpty { await fleet.refreshServers() }
             await fleet.refresh(serverID: key.serverID)
         }
@@ -240,12 +239,9 @@ import Observation
     /// Ends the session for every device.
     public func kill(_ row: SessionRow) async throws {
         // Its panes can leave the list before the hub has answered.
-        let refs = (workspace?.open ?? []).filter { $0 == row.ref || fleet?.row(for: $0)?.key == row.key }
+        let refs = workspace.map { Set($0.open).union($0.drafts.keys) }?.filter { $0 == row.ref || fleet?.row(for: $0)?.key == row.key }
         try await manage { try await $0.killSession(row.key) }
-        for ref in refs {
-            workspace?.session(for: ref).end()
-            workspace?.close(ref)
-        }
+        for ref in refs ?? [] { workspace?.killed(ref) }
         await fleet?.refresh(serverID: row.server.id)
     }
 

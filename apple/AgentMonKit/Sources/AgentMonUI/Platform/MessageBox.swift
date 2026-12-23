@@ -18,6 +18,8 @@ import SwiftUI
         let workspace: Workspace
         let ref: PaneRef
         @Environment(InputRouter.self) private var router
+        /// Read only to measure the line again for a new text size, which UIFont
+        /// doesn't announce.
         @Environment(\.dynamicTypeSize) private var textSize
 
         private var session: TerminalSession { workspace.session(for: ref) }
@@ -162,7 +164,7 @@ import SwiftUI
             let limit = Self.height(lines: 6)
             let height = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
             uiView.isScrollEnabled = height > limit
-            return CGSize(width: width, height: min(max(height, 44), limit))
+            return CGSize(width: width, height: min(max(height, Self.height(lines: 1)), limit))
         }
 
         final class Coordinator: NSObject, UITextViewDelegate {

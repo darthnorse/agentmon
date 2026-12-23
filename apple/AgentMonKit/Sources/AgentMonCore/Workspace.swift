@@ -148,6 +148,11 @@ public enum Arrangement: Sendable {
         update()
     }
 
+    func killed(_ ref: PaneRef) {
+        close(ref)
+        dropDraft(ref)
+    }
+
     public func move(_ ref: PaneRef, to index: Int) {
         guard let from = open.firstIndex(of: ref), open.indices.contains(index) else { return }
         open.remove(at: from)

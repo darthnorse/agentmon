@@ -1,7 +1,5 @@
 @testable import AgentMonCore
 import Foundation
-import Observation
-import Synchronization
 import Testing
 import TestSupport
 
@@ -198,15 +196,11 @@ import TestSupport
 
     @Test func anUnchangedListRedrawsNothing() async throws {
         let (hub, fleet) = try await start()
-        let changes = Mutex(0)
-        func watch() {
-            withObservationTracking { _ = (fleet.rows, fleet.isOffline) } onChange: { changes.withLock { $0 += 1 } }
-        }
-        watch()
+        let changes = countChanges { _ = (fleet.rows, fleet.isOffline) }
         await fleet.refresh()
-        #expect(changes.withLock { $0 } == 0)
+        #expect(changes() == 0)
         hub.set("servers/s1/sessions", listing([("a", "%1")]))
         await fleet.refresh()
-        #expect(changes.withLock { $0 } == 1)
+        #expect(changes() == 1)
     }
 }

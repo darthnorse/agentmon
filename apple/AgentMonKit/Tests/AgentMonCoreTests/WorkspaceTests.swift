@@ -1,7 +1,5 @@
 @testable import AgentMonCore
 import Foundation
-import Observation
-import Synchronization
 import Testing
 import TestSupport
 
@@ -115,10 +113,9 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
         let it = try Fixture()
         it.open(1)
         it.workspace.session(for: ref(1)).end()
-        let changes = Mutex(0)
-        withObservationTracking { _ = it.workspace.active } onChange: { changes.withLock { $0 += 1 } }
+        let changes = countChanges { _ = it.workspace.active }
         it.open(1)
-        #expect(changes.withLock { $0 } == 1)
+        #expect(changes() == 1)
         #expect(it.workspace.active == ref(1))
     }
 

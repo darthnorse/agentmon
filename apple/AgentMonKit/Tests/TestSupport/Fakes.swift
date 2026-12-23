@@ -1,5 +1,7 @@
 @testable import AgentMonCore
 import Foundation
+import Observation
+import Synchronization
 
 @MainActor public final class RecordingConnection: TerminalConnecting {
     public init() {}
@@ -38,6 +40,14 @@ public func row(pane size: GridSize?, sizedBy: Int = 0, panes: Int = 1) -> Sessi
 }
 
 public let testRef = PaneRef(serverID: "s1", target: "default", paneID: "%1")
+
+/// Counts how often something read here changes, up to the first time.
+public func countChanges(_ read: () -> Void) -> () -> Int {
+    final class Count: Sendable { let value = Mutex(0) }
+    let count = Count()
+    withObservationTracking(read) { count.value.withLock { $0 += 1 } }
+    return { count.value.withLock { $0 } }
+}
 
 public struct TimedOut: Error {
     public init() {}

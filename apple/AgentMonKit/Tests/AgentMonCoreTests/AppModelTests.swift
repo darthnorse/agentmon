@@ -4,6 +4,7 @@ import Testing
 import TestSupport
 
 private let mustChange = #"{"principalId":"p","username":"dev","displayName":"Dev","csrfToken":"c","mustChangePassword":true}"#
+private let oneServer = StubURLProtocol.Reply.json(#"[{"id":"s1","name":"one","labels":[],"enabled":true}]"#)
 private let expired = StubURLProtocol.Reply.json(#"{"error":"unauthorized"}"#, status: 401)
 
 @MainActor @Suite struct AppModelTests {
@@ -23,7 +24,7 @@ private let expired = StubURLProtocol.Reply.json(#"{"error":"unauthorized"}"#, s
             hub.set("auth/logout", .json("", status: 204))
             // Says nothing while a test runs. Each answer would clear every status.
             hub.set("events", StubURLProtocol.Reply(body: "", delay: 60))
-            hub.set("servers", .json(#"[{"id":"s1","name":"one","labels":[],"enabled":true}]"#))
+            hub.set("servers", oneServer)
             hub.set("servers/s1/sessions", listing([("api", "%1")]))
             app = AppModel(
                 settings: Settings(defaults), allowLocalHTTP: false, configuration: hub.configuration,
@@ -170,7 +171,7 @@ private let expired = StubURLProtocol.Reply.json(#"{"error":"unauthorized"}"#, s
     }
 
     private func signInAgain(_ it: Fixture) async throws {
-        it.hub.set("servers", .json(#"[{"id":"s1","name":"one","labels":[],"enabled":true}]"#))
+        it.hub.set("servers", oneServer)
         it.hub.set("auth/login", .json(me, headers: ["Set-Cookie": "agentmon_session=T2; Path=/"]))
         try await it.app.signIn(address: it.hub.host, username: "dev", password: "pw")
     }

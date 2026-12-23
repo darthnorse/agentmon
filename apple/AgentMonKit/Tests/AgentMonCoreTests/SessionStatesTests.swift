@@ -1,8 +1,7 @@
 @testable import AgentMonCore
 import Foundation
-import Observation
-import Synchronization
 import Testing
+import TestSupport
 
 @MainActor @Suite struct SessionStatesTests {
     private func frame(_ session: String, _ state: SessionState) -> StateEventFrame {
@@ -30,11 +29,10 @@ import Testing
         states.isConnected = true
         states.apply(.snapshot([frame("a", .done), frame("b", .blocked)]))
         states.markSeen(key("a"))
-        let changes = Mutex(0)
-        withObservationTracking { _ = states.state(of: key("a"), listed: nil) } onChange: { changes.withLock { $0 += 1 } }
+        let changes = countChanges { _ = states.state(of: key("a"), listed: nil) }
         states.keep(only: [key("a"), key("b")], on: "s")
         states.keep(only: [], on: "another")
-        #expect(changes.withLock { $0 } == 0)
+        #expect(changes() == 0)
         states.keep(only: [key("b")], on: "s")
         #expect(states.state(of: key("a"), listed: nil) == .unknown)
         #expect(states.state(of: key("b"), listed: nil) == .blocked)
