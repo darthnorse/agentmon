@@ -244,7 +244,7 @@ public actor HubClient {
 
 /// The hub never redirects. Following one would hand the hand-written cookie to
 /// whatever address it names.
-private final class RedirectRefuser: NSObject, URLSessionTaskDelegate {
+class RedirectRefuser: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     func urlSession(
         _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
         newRequest request: URLRequest
