@@ -1,0 +1,5 @@
+{"out":{"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"retry_delay_ms":100,"error_status":429,"error":"rate_limit"}}
+{"wait":100}
+{"out":{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"five_hour"}}}
+{"out":{"type":"assistant","message":{"id":"synthetic_$turn","type":"message","role":"assistant","model":"<synthetic>","content":[{"type":"text","text":"You've hit your session limit · resets 3pm"}],"stop_reason":"stop_sequence","stop_sequence":""},"parent_tool_use_id":null,"error":"rate_limit"}}
+{"out":{"type":"result","subtype":"success","is_error":true,"num_turns":0,"result":"You've hit your session limit · resets 3pm","stop_reason":"stop_sequence","terminal_reason":"api_error","total_cost_usd":0,"permission_denials":[],"api_error_status":429}}

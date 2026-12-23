@@ -1,0 +1,6 @@
+helpers.ndjson, limit.ndjson, signin.ndjson and wakes.ndjson are cut down from
+t3code (https://github.com/pingdotgg/t3code), commit df92992, MIT licence:
+claude_background_subagent_lifecycle, usage_limit, claude_result_is_error and
+claude_background_task_wake in apps/server/testkit/fixtures. Their texts and ids
+are replaced. The licence is in THIRD_PARTY_NOTICES.md at the root of this
+repository.

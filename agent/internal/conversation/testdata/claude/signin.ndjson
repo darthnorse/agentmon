@@ -1,0 +1,2 @@
+{"out":{"type":"assistant","message":{"id":"synthetic_$turn","type":"message","role":"assistant","model":"<synthetic>","content":[{"type":"text","text":"Not logged in · Please run /login"}],"stop_reason":"stop_sequence","stop_sequence":""},"parent_tool_use_id":null,"error":"authentication_failed"}}
+{"out":{"type":"result","subtype":"success","is_error":true,"num_turns":0,"result":"Not logged in · Please run /login","stop_reason":"stop_sequence","terminal_reason":"api_error","total_cost_usd":0,"permission_denials":[],"api_error_status":401}}

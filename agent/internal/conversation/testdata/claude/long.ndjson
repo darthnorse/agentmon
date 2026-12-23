@@ -1,0 +1,207 @@
+{"out":{"type":"stream_event","event":{"type":"message_start","message":{"id":"msg_$turn_1","type":"message","role":"assistant","model":"$model","content":[],"stop_reason":null,"stop_sequence":null}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 1 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 2 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 3 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 4 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 5 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 6 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 7 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 8 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 9 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 10 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 11 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 12 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 13 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 14 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 15 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 16 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 17 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 18 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 19 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 20 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 21 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 22 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 23 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 24 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 25 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 26 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 27 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 28 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 29 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 30 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 31 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 32 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 33 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 34 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 35 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 36 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 37 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 38 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 39 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 40 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 41 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 42 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 43 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 44 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 45 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 46 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 47 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 48 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 49 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 50 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 51 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 52 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 53 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 54 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 55 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 56 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 57 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 58 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 59 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 60 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 61 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 62 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 63 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 64 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 65 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 66 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 67 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 68 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 69 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 70 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 71 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 72 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 73 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 74 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 75 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 76 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 77 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 78 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 79 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 80 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 81 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 82 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 83 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 84 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 85 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 86 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 87 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 88 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 89 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 90 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 91 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 92 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 93 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 94 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 95 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 96 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 97 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 98 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 99 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"wait":50}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 100 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"out":{"type":"assistant","message":{"id":"msg_$turn_1","type":"message","role":"assistant","model":"$model","content":[{"type":"text","text":"Line 1 of a long reply.\nLine 2 of a long reply.\nLine 3 of a long reply.\nLine 4 of a long reply.\nLine 5 of a long reply.\nLine 6 of a long reply.\nLine 7 of a long reply.\nLine 8 of a long reply.\nLine 9 of a long reply.\nLine 10 of a long reply.\nLine 11 of a long reply.\nLine 12 of a long reply.\nLine 13 of a long reply.\nLine 14 of a long reply.\nLine 15 of a long reply.\nLine 16 of a long reply.\nLine 17 of a long reply.\nLine 18 of a long reply.\nLine 19 of a long reply.\nLine 20 of a long reply.\nLine 21 of a long reply.\nLine 22 of a long reply.\nLine 23 of a long reply.\nLine 24 of a long reply.\nLine 25 of a long reply.\nLine 26 of a long reply.\nLine 27 of a long reply.\nLine 28 of a long reply.\nLine 29 of a long reply.\nLine 30 of a long reply.\nLine 31 of a long reply.\nLine 32 of a long reply.\nLine 33 of a long reply.\nLine 34 of a long reply.\nLine 35 of a long reply.\nLine 36 of a long reply.\nLine 37 of a long reply.\nLine 38 of a long reply.\nLine 39 of a long reply.\nLine 40 of a long reply.\nLine 41 of a long reply.\nLine 42 of a long reply.\nLine 43 of a long reply.\nLine 44 of a long reply.\nLine 45 of a long reply.\nLine 46 of a long reply.\nLine 47 of a long reply.\nLine 48 of a long reply.\nLine 49 of a long reply.\nLine 50 of a long reply.\nLine 51 of a long reply.\nLine 52 of a long reply.\nLine 53 of a long reply.\nLine 54 of a long reply.\nLine 55 of a long reply.\nLine 56 of a long reply.\nLine 57 of a long reply.\nLine 58 of a long reply.\nLine 59 of a long reply.\nLine 60 of a long reply.\nLine 61 of a long reply.\nLine 62 of a long reply.\nLine 63 of a long reply.\nLine 64 of a long reply.\nLine 65 of a long reply.\nLine 66 of a long reply.\nLine 67 of a long reply.\nLine 68 of a long reply.\nLine 69 of a long reply.\nLine 70 of a long reply.\nLine 71 of a long reply.\nLine 72 of a long reply.\nLine 73 of a long reply.\nLine 74 of a long reply.\nLine 75 of a long reply.\nLine 76 of a long reply.\nLine 77 of a long reply.\nLine 78 of a long reply.\nLine 79 of a long reply.\nLine 80 of a long reply.\nLine 81 of a long reply.\nLine 82 of a long reply.\nLine 83 of a long reply.\nLine 84 of a long reply.\nLine 85 of a long reply.\nLine 86 of a long reply.\nLine 87 of a long reply.\nLine 88 of a long reply.\nLine 89 of a long reply.\nLine 90 of a long reply.\nLine 91 of a long reply.\nLine 92 of a long reply.\nLine 93 of a long reply.\nLine 94 of a long reply.\nLine 95 of a long reply.\nLine 96 of a long reply.\nLine 97 of a long reply.\nLine 98 of a long reply.\nLine 99 of a long reply.\nLine 100 of a long reply.\n"}],"stop_reason":null,"stop_sequence":null},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_stop","index":0},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"message_stop"},"parent_tool_use_id":null}}
+{"out":{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"Line 1 of a long reply.\nLine 2 of a long reply.\nLine 3 of a long reply.\nLine 4 of a long reply.\nLine 5 of a long reply.\nLine 6 of a long reply.\nLine 7 of a long reply.\nLine 8 of a long reply.\nLine 9 of a long reply.\nLine 10 of a long reply.\nLine 11 of a long reply.\nLine 12 of a long reply.\nLine 13 of a long reply.\nLine 14 of a long reply.\nLine 15 of a long reply.\nLine 16 of a long reply.\nLine 17 of a long reply.\nLine 18 of a long reply.\nLine 19 of a long reply.\nLine 20 of a long reply.\nLine 21 of a long reply.\nLine 22 of a long reply.\nLine 23 of a long reply.\nLine 24 of a long reply.\nLine 25 of a long reply.\nLine 26 of a long reply.\nLine 27 of a long reply.\nLine 28 of a long reply.\nLine 29 of a long reply.\nLine 30 of a long reply.\nLine 31 of a long reply.\nLine 32 of a long reply.\nLine 33 of a long reply.\nLine 34 of a long reply.\nLine 35 of a long reply.\nLine 36 of a long reply.\nLine 37 of a long reply.\nLine 38 of a long reply.\nLine 39 of a long reply.\nLine 40 of a long reply.\nLine 41 of a long reply.\nLine 42 of a long reply.\nLine 43 of a long reply.\nLine 44 of a long reply.\nLine 45 of a long reply.\nLine 46 of a long reply.\nLine 47 of a long reply.\nLine 48 of a long reply.\nLine 49 of a long reply.\nLine 50 of a long reply.\nLine 51 of a long reply.\nLine 52 of a long reply.\nLine 53 of a long reply.\nLine 54 of a long reply.\nLine 55 of a long reply.\nLine 56 of a long reply.\nLine 57 of a long reply.\nLine 58 of a long reply.\nLine 59 of a long reply.\nLine 60 of a long reply.\nLine 61 of a long reply.\nLine 62 of a long reply.\nLine 63 of a long reply.\nLine 64 of a long reply.\nLine 65 of a long reply.\nLine 66 of a long reply.\nLine 67 of a long reply.\nLine 68 of a long reply.\nLine 69 of a long reply.\nLine 70 of a long reply.\nLine 71 of a long reply.\nLine 72 of a long reply.\nLine 73 of a long reply.\nLine 74 of a long reply.\nLine 75 of a long reply.\nLine 76 of a long reply.\nLine 77 of a long reply.\nLine 78 of a long reply.\nLine 79 of a long reply.\nLine 80 of a long reply.\nLine 81 of a long reply.\nLine 82 of a long reply.\nLine 83 of a long reply.\nLine 84 of a long reply.\nLine 85 of a long reply.\nLine 86 of a long reply.\nLine 87 of a long reply.\nLine 88 of a long reply.\nLine 89 of a long reply.\nLine 90 of a long reply.\nLine 91 of a long reply.\nLine 92 of a long reply.\nLine 93 of a long reply.\nLine 94 of a long reply.\nLine 95 of a long reply.\nLine 96 of a long reply.\nLine 97 of a long reply.\nLine 98 of a long reply.\nLine 99 of a long reply.\nLine 100 of a long reply.\n","stop_reason":"end_turn","terminal_reason":"completed","total_cost_usd":0,"permission_denials":[]}}

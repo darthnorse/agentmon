@@ -1,0 +1,396 @@
+// Command agentmon-standin takes the place of Claude Code or Codex in tests and
+// when trying the app. It is the program whose name it is run under, through a
+// link or a copy.
+//
+// Everything it is sent is added to $STANDIN_LOG/<name of the folder>. A message
+// that starts with the name of a recording plays that recording.
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"agentmon/agent/internal/conversation"
+	"agentmon/agent/internal/conversation/testdata"
+)
+
+func main() {
+	args := os.Args[1:]
+	switch name := filepath.Base(os.Args[0]); {
+	case name == "claude" && slices.Contains(args, "-p"):
+		runClaude(args)
+	case name == "codex" && slices.Contains(args, "app-server"):
+		fail("codex app-server is not supported yet")
+	case name == "claude" || name == "codex":
+		fmt.Println(strings.Join(args, " "))
+		eachLine(func(line []byte) { fmt.Printf("%s\n", line) })
+	default:
+		fail("run this as claude or codex")
+	}
+}
+
+func fail(reason string) {
+	fmt.Fprintln(os.Stderr, reason)
+	os.Exit(1)
+}
+
+// eachLine reads what the program is sent until there is no more, and logs it.
+func eachLine(do func(line []byte)) {
+	input := bufio.NewReader(os.Stdin)
+	for {
+		line, err := input.ReadBytes('\n')
+		if err != nil {
+			return
+		}
+		if folder := os.Getenv("STANDIN_LOG"); folder != "" {
+			os.MkdirAll(folder, 0o755)
+			appendTo(filepath.Join(folder, filepath.Base(workingFolder())), line)
+		}
+		do(line[:len(line)-1])
+	}
+}
+
+func appendTo(path string, data []byte) {
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		fail(err.Error())
+	}
+	defer file.Close()
+	if _, err := file.Write(data); err != nil {
+		fail(err.Error())
+	}
+}
+
+func workingFolder() string {
+	folder, err := os.Getwd()
+	if err == nil {
+		folder, err = filepath.EvalSymlinks(folder)
+	}
+	if err != nil {
+		fail(err.Error())
+	}
+	return folder
+}
+
+type message = map[string]any
+
+// line is one line of a recording: a message to write, a kind of message to
+// wait for, a pause in milliseconds, or an end with its error output.
+type line struct {
+	Out   json.RawMessage `json:"out"`
+	In    string          `json:"in"`
+	Wait  int             `json:"wait"`
+	Exit  *int            `json:"exit"`
+	Error string          `json:"error"`
+}
+
+// recording finds the one that a message asks for, or else the usual reply.
+func recording(program, text string) string {
+	name, _, _ := strings.Cut(strings.TrimSpace(text), " ")
+	data, err := fs.ReadFile(testdata.Recordings, program+"/"+name+".ndjson")
+	if err != nil {
+		data, err = fs.ReadFile(testdata.Recordings, program+"/reply.ndjson")
+	}
+	if err != nil {
+		fail(err.Error())
+	}
+	return string(data)
+}
+
+// play stops early when ctx ends. The names in values are filled in, inside
+// JSON strings.
+func play(ctx context.Context, recording string, values map[string]string, arrived <-chan string, out func(message)) {
+	var pairs []string
+	// Longest first, or $model would be read as $mode and an l.
+	for _, name := range slices.SortedFunc(maps.Keys(values), func(a, b string) int { return len(b) - len(a) }) {
+		quoted, _ := json.Marshal(values[name])
+		pairs = append(pairs, "$"+name, string(quoted[1:len(quoted)-1]))
+	}
+	fill := strings.NewReplacer(pairs...)
+	for text := range strings.Lines(recording) {
+		var l line
+		if err := json.Unmarshal([]byte(fill.Replace(text)), &l); err != nil {
+			fail(err.Error() + ": " + text)
+		}
+		switch {
+		case l.Out != nil:
+			var m message
+			json.Unmarshal(l.Out, &m)
+			out(m)
+		case l.In != "":
+			for waiting := true; waiting; {
+				select {
+				case kind := <-arrived:
+					waiting = kind != l.In
+				case <-ctx.Done():
+					waiting = false
+				}
+			}
+		case l.Exit != nil:
+			fmt.Fprintln(os.Stderr, l.Error)
+			os.Exit(*l.Exit)
+		default:
+			select {
+			case <-time.After(time.Duration(l.Wait) * time.Millisecond):
+			case <-ctx.Done():
+			}
+		}
+		if ctx.Err() != nil {
+			return
+		}
+	}
+}
+
+type claude struct {
+	session string
+	folder  string
+	replay  bool
+	history string // path
+	parent  any    // uuid of the last record in the history
+
+	mu      sync.Mutex
+	model   string
+	mode    string
+	request string // the last request id it was sent
+	stop    context.CancelFunc
+}
+
+type userMessage struct{ id, text string }
+
+func runClaude(args []string) {
+	c := &claude{
+		folder: workingFolder(), session: value(args, "--session-id"), replay: slices.Contains(args, "--replay-user-messages"),
+		model: value(args, "--model"), mode: value(args, "--permission-mode"),
+	}
+	if c.model == "" {
+		c.model = "claude-standin"
+	}
+	if c.mode == "" {
+		c.mode = "default"
+	}
+	c.openHistory(value(args, "--resume"))
+
+	said := make(chan userMessage, 100)
+	arrived := make(chan string, 100)
+	go func() {
+		for m := range said {
+			c.turn(m, arrived)
+		}
+	}()
+	eachLine(func(line []byte) {
+		var m struct {
+			Type     string `json:"type"`
+			UUID     string `json:"uuid"`
+			ID       string `json:"request_id"`
+			Request  message
+			Message  struct{ Content any }
+			Response struct {
+				ID string `json:"request_id"`
+			}
+		}
+		if err := json.Unmarshal(line, &m); err != nil {
+			fail("not a message: " + err.Error())
+		}
+		switch m.Type {
+		case "user":
+			if m.UUID == "" {
+				m.UUID = conversation.NewID()
+			}
+			c.write(message{"type": "command_lifecycle", "command_uuid": m.UUID, "state": "queued"})
+			said <- userMessage{id: m.UUID, text: textOf(m.Message.Content)}
+		case "control_request":
+			c.control(m.ID, m.Request)
+		case "control_response":
+			c.mu.Lock()
+			c.request = m.Response.ID
+			c.mu.Unlock()
+		}
+		select {
+		case arrived <- m.Type:
+		default:
+		}
+	})
+}
+
+func value(args []string, name string) string {
+	if i := slices.Index(args, name); i >= 0 && i+1 < len(args) {
+		return args[i+1]
+	}
+	return ""
+}
+
+func textOf(content any) string {
+	blocks, isList := content.([]any)
+	if !isList {
+		return fmt.Sprint(content)
+	}
+	var texts []string
+	for _, block := range blocks {
+		if block, _ := block.(message); block["type"] == "text" {
+			texts = append(texts, fmt.Sprint(block["text"]))
+		}
+	}
+	return strings.Join(texts, "\n")
+}
+
+func (c *claude) turn(m userMessage, arrived <-chan string) {
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	c.mu.Lock()
+	c.stop = stop
+	values := map[string]string{
+		"session": c.session, "turn": conversation.NewID()[:8], "message": m.id, "request": c.request,
+		"model": c.model, "mode": c.mode, "text": m.text,
+	}
+	c.mu.Unlock()
+
+	said := message{"type": "user", "uuid": m.id, "message": message{"role": "user", "content": m.text}, "parent_tool_use_id": nil}
+	c.write(message{"type": "command_lifecycle", "command_uuid": m.id, "state": "started"})
+	if c.replay {
+		said["isReplay"] = true
+		c.write(said)
+		delete(said, "isReplay")
+	}
+	c.keep(said)
+	c.write(message{
+		"type": "system", "subtype": "init", "cwd": c.folder, "model": values["model"], "permissionMode": values["mode"],
+		"tools": []any{}, "slash_commands": []any{},
+	})
+	for len(arrived) > 0 {
+		<-arrived
+	}
+	play(ctx, recording("claude", m.text), values, arrived, c.say)
+	if ctx.Err() != nil {
+		c.say(message{
+			"type": "user", "parent_tool_use_id": nil,
+			"message": message{"role": "user", "content": []any{message{"type": "text", "text": "[Request interrupted by user]"}}},
+		})
+		c.write(message{"type": "result", "subtype": "error_during_execution", "is_error": true, "errors": []any{}})
+	}
+	c.write(message{"type": "command_lifecycle", "command_uuid": m.id, "state": "completed"})
+}
+
+func (c *claude) control(id string, request message) {
+	response := message{"subtype": "success", "request_id": id}
+	c.mu.Lock()
+	c.request = id
+	stop := c.stop
+	switch request["subtype"] {
+	case "initialize":
+		response["response"] = message{
+			"commands": []any{
+				message{"name": "compact", "description": "Shorten the conversation", "argumentHint": "[instructions]"},
+				message{"name": "review", "description": "Review the changes", "argumentHint": ""},
+			},
+			"models": []any{
+				message{"value": "default", "displayName": "Default", "description": "The recommended model"},
+				message{"value": "opus", "displayName": "Opus", "description": "For hard work"},
+				message{"value": "haiku", "displayName": "Haiku", "description": "For quick answers"},
+			},
+			"account":                 message{"email": "someone@example.com", "organization": "Example"},
+			"current_permission_mode": c.mode,
+		}
+	case "set_permission_mode":
+		c.mode = fmt.Sprint(request["mode"])
+		response["response"] = message{"mode": c.mode}
+	case "set_model":
+		c.model = fmt.Sprint(request["model"])
+	case "interrupt":
+		response["response"] = message{"still_queued": []any{}}
+	default:
+		response["subtype"], response["error"] = "error", fmt.Sprintf("Unknown request %v", request["subtype"])
+	}
+	c.mu.Unlock()
+	c.write(message{"type": "control_response", "response": response})
+	if request["subtype"] == "interrupt" && stop != nil {
+		stop()
+	}
+}
+
+// say writes a message and keeps it in the history if it belongs there.
+func (c *claude) say(m message) {
+	c.write(m)
+	if (m["type"] == "assistant" || m["type"] == "user") && m["parent_tool_use_id"] == nil {
+		c.keep(m)
+	}
+}
+
+func (c *claude) write(m message) {
+	if m["type"] != "control_request" && m["type"] != "control_response" {
+		m["session_id"] = c.session
+		if m["uuid"] == nil {
+			m["uuid"] = conversation.NewID()
+		}
+	}
+	data, err := json.Marshal(m)
+	if err != nil {
+		fail(err.Error())
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	os.Stdout.Write(append(data, '\n'))
+}
+
+var notInFolderNames = regexp.MustCompile(`[^a-zA-Z0-9]`)
+
+// openHistory finds a conversation only from the folder it was started in, and
+// starts none under an id that is taken, as Claude does.
+func (c *claude) openHistory(resume string) {
+	home := os.Getenv("CLAUDE_CONFIG_DIR")
+	if home == "" {
+		home = filepath.Join(os.Getenv("HOME"), ".claude")
+	}
+	project := filepath.Join(home, "projects", notInFolderNames.ReplaceAllString(c.folder, "-"))
+	if resume != "" {
+		c.session = resume
+	} else if c.session == "" {
+		c.session = conversation.NewID()
+	}
+	c.history = filepath.Join(project, c.session+".jsonl")
+	data, err := os.ReadFile(c.history)
+	switch {
+	case resume != "" && err != nil:
+		fail("No conversation found with session ID: " + resume)
+	case resume == "" && err == nil:
+		fail("Error: Session ID " + c.session + " is already in use.")
+	}
+	if err := os.MkdirAll(project, 0o700); err != nil {
+		fail(err.Error())
+	}
+	for text := range strings.Lines(string(data)) {
+		var record message
+		json.Unmarshal([]byte(text), &record)
+		c.parent = record["uuid"]
+	}
+}
+
+// keep adds a message to the history, where some fields have other names.
+func (c *claude) keep(m message) {
+	record := message{
+		"type": m["type"], "message": m["message"], "uuid": m["uuid"], "parentUuid": c.parent, "isSidechain": false,
+		"cwd": c.folder, "sessionId": c.session, "timestamp": time.Now().UTC().Format(time.RFC3339Nano),
+	}
+	if detail := m["tool_use_result"]; detail != nil {
+		record["toolUseResult"] = detail
+	}
+	if m["error"] != nil {
+		record["error"], record["isApiErrorMessage"] = m["error"], true
+	}
+	c.parent = m["uuid"]
+	data, err := json.Marshal(record)
+	if err != nil {
+		fail(err.Error())
+	}
+	appendTo(c.history, append(data, '\n'))
+}

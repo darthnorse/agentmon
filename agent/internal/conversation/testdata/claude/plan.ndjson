@@ -1,0 +1,18 @@
+{"out":{"type":"stream_event","event":{"type":"message_start","message":{"id":"msg_$turn_1","type":"message","role":"assistant","model":"$model","content":[],"stop_reason":null,"stop_sequence":null}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_$turn_1","name":"ExitPlanMode","input":{}}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"plan\": \"# Three columns\\n\\n1. Change the grid in `layout.go`.\\n2. Update the brief.\\n3. Run the tests.\"}"}},"parent_tool_use_id":null}}
+{"out":{"type":"assistant","message":{"id":"msg_$turn_1","type":"message","role":"assistant","model":"$model","content":[{"type":"tool_use","id":"toolu_$turn_1","name":"ExitPlanMode","input":{"plan":"# Three columns\n\n1. Change the grid in `layout.go`.\n2. Update the brief.\n3. Run the tests."}}],"stop_reason":null,"stop_sequence":null},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_stop","index":0},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"message_stop"},"parent_tool_use_id":null}}
+{"out":{"type":"control_request","request_id":"ask_$turn_1","request":{"subtype":"can_use_tool","tool_name":"ExitPlanMode","display_name":"ExitPlanMode","input":{"plan":"# Three columns\n\n1. Change the grid in `layout.go`.\n2. Update the brief.\n3. Run the tests."},"tool_use_id":"toolu_$turn_1"}}}
+{"in":"control_response"}
+{"out":{"type":"user","message":{"role":"user","content":[{"tool_use_id":"toolu_$turn_1","type":"tool_result","content":"The user has answered."}]},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"message_start","message":{"id":"msg_$turn_2","type":"message","role":"assistant","model":"$model","content":[],"stop_reason":null,"stop_sequence":null}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"I have your answer about the plan."}},"parent_tool_use_id":null}}
+{"out":{"type":"assistant","message":{"id":"msg_$turn_2","type":"message","role":"assistant","model":"$model","content":[{"type":"text","text":"I have your answer about the plan."}],"stop_reason":null,"stop_sequence":null},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_stop","index":0},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"message_stop"},"parent_tool_use_id":null}}
+{"out":{"type":"result","subtype":"success","is_error":false,"num_turns":2,"result":"I have your answer about the plan.","stop_reason":"end_turn","terminal_reason":"completed","total_cost_usd":0,"permission_denials":[]}}

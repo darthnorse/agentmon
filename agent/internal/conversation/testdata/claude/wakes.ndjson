@@ -1,0 +1,31 @@
+{"out":{"type":"stream_event","event":{"type":"message_start","message":{"id":"msg_$turn_1","type":"message","role":"assistant","model":"$model","content":[],"stop_reason":null,"stop_sequence":null}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_$turn_1","name":"Bash","input":{}}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"command\": \"sleep 1 && echo built\", \"description\": \"Build in the background\", \"run_in_background\": true}"}},"parent_tool_use_id":null}}
+{"out":{"type":"assistant","message":{"id":"msg_$turn_1","type":"message","role":"assistant","model":"$model","content":[{"type":"tool_use","id":"toolu_$turn_1","name":"Bash","input":{"command":"sleep 1 && echo built","description":"Build in the background","run_in_background":true}}],"stop_reason":null,"stop_sequence":null},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_stop","index":0},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"message_stop"},"parent_tool_use_id":null}}
+{"out":{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"b$turn","task_type":"local_bash","description":"Build in the background"}]}}
+{"out":{"type":"system","subtype":"task_started","task_id":"b$turn","tool_use_id":"toolu_$turn_1","description":"Build in the background","is_backgrounded":true,"task_type":"local_bash"}}
+{"out":{"type":"user","message":{"role":"user","content":[{"tool_use_id":"toolu_$turn_1","type":"tool_result","content":"Command running in background with ID: b$turn. You will be notified when it completes.","is_error":false}]},"parent_tool_use_id":null,"tool_use_result":{"stdout":"","stderr":"","interrupted":false,"isImage":false,"noOutputExpected":false,"backgroundTaskId":"b$turn"}}}
+{"out":{"type":"stream_event","event":{"type":"message_start","message":{"id":"msg_$turn_2","type":"message","role":"assistant","model":"$model","content":[],"stop_reason":null,"stop_sequence":null}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"The build is running."}},"parent_tool_use_id":null}}
+{"out":{"type":"assistant","message":{"id":"msg_$turn_2","type":"message","role":"assistant","model":"$model","content":[{"type":"text","text":"The build is running."}],"stop_reason":null,"stop_sequence":null},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_stop","index":0},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"message_stop"},"parent_tool_use_id":null}}
+{"out":{"type":"result","subtype":"success","is_error":false,"num_turns":2,"result":"The build is running.","stop_reason":"end_turn","terminal_reason":"completed","total_cost_usd":0,"permission_denials":[]}}
+{"wait":500}
+{"out":{"type":"system","subtype":"background_tasks_changed","tasks":[]}}
+{"out":{"type":"system","subtype":"task_updated","task_id":"b$turn","patch":{"status":"completed"}}}
+{"out":{"type":"system","subtype":"task_notification","task_id":"b$turn","tool_use_id":"toolu_$turn_1","status":"completed","output_file":"","summary":"Background command \"Build in the background\" completed (exit code 0)"}}
+{"out":{"type":"system","subtype":"init","cwd":"/work","model":"$model","permissionMode":"$mode","tools":[],"slash_commands":[]}}
+{"out":{"type":"stream_event","event":{"type":"message_start","message":{"id":"msg_$turn_3","type":"message","role":"assistant","model":"$model","content":[],"stop_reason":null,"stop_sequence":null}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"The build has finished."}},"parent_tool_use_id":null}}
+{"out":{"type":"assistant","message":{"id":"msg_$turn_3","type":"message","role":"assistant","model":"$model","content":[{"type":"text","text":"The build has finished."}],"stop_reason":null,"stop_sequence":null},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_stop","index":0},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"message_stop"},"parent_tool_use_id":null}}
+{"out":{"type":"result","subtype":"success","is_error":false,"num_turns":3,"result":"The build has finished.","stop_reason":"end_turn","terminal_reason":"completed","total_cost_usd":0,"permission_denials":[],"origin":{"kind":"task-notification"}}}
