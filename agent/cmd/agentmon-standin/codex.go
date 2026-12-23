@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"agentmon/agent/internal/conversation"
 )
@@ -213,7 +214,11 @@ func codexHome() string {
 }
 
 func turn(id, status string) message {
-	return message{"id": id, "items": []any{}, "itemsView": "notLoaded", "status": status, "error": nil}
+	t := message{"id": id, "items": []any{}, "itemsView": "notLoaded", "status": status, "error": nil, "completedAt": nil}
+	if status != "inProgress" {
+		t["completedAt"] = time.Now().Unix()
+	}
+	return t
 }
 
 func userItem(p message) message {

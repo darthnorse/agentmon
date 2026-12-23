@@ -14,7 +14,6 @@ const (
 )
 
 var modeNames = map[string]string{
-	"on-request/read-only":       "Read only",
 	"on-request/workspace-write": "Works in this folder",
 	skipsChecks:                  "Skips all checks",
 	plansOnly:                    "Plans only",
@@ -31,7 +30,7 @@ func ModeName(id string) string {
 
 // offered lists the modes to choose from. Those in use are always among them.
 func offered(inUse ...string) []conversation.Mode {
-	ids := []string{"on-request/read-only", "on-request/workspace-write", skipsChecks, plansOnly}
+	ids := []string{"on-request/workspace-write", skipsChecks, plansOnly}
 	for _, id := range inUse {
 		if id != "" && !slices.Contains(ids, id) {
 			ids = append(ids, id)
@@ -102,14 +101,16 @@ type reported struct {
 	} `json:"collaborationMode"`
 }
 
-// chosenSettings are the user's, for the next turn. Empty is no choice.
+// chosenSettings are the user's, for the next turn. Empty is no choice. The mode
+// is never plan, which leaves the permissions as they were.
 type chosenSettings struct{ mode, model string }
 
 type settings struct {
 	chosen    chosenSettings
 	modes     map[string]permissions // that Codex has reported
 	unplanned string                 // the mode to go back to from plan
-	planning  bool                   // Codex is in plan mode
+	plans     bool                   // the user is in plan mode
+	planning  bool                   // Codex is
 	effort    json.RawMessage
 }
 
@@ -118,25 +119,25 @@ func (r *run) settled(s reported) {
 		s.Sandbox, s.Effort = s.StartSandbox, s.StartEffort
 	}
 	r.effort = s.Effort
+	follow := r.plans == r.planning
 	r.planning = s.Collaboration.Mode == plansOnly
+	if follow {
+		r.plans = r.planning
+	}
 	now := permissions{s.Policy, s.Sandbox}
 	mode := now.mode()
 	if mode != "" {
 		r.modes[mode] = now
+		if r.chosen.mode == "" {
+			r.unplanned = mode
+		}
 	}
 	r.c.Update(func(state *conversation.State) {
 		if s.Model != "" && r.chosen.model == "" {
 			state.Model = s.Model
 		}
-		if mode == "" || r.chosen.mode != "" {
-			return
-		}
-		r.unplanned, state.Mode = mode, mode
-		if r.planning {
-			state.Mode = plansOnly
-		}
-		state.Modes = offered(mode)
 	})
+	r.showMode()
 }
 
 func (r *run) setModel(id string) {
@@ -157,11 +158,21 @@ func (r *run) setMode(id string) error {
 }
 
 func (r *run) choose(mode string) {
-	r.chosen.mode = mode
-	if mode != plansOnly {
-		r.unplanned = mode
+	r.plans = mode == plansOnly
+	if !r.plans {
+		r.chosen.mode, r.unplanned = mode, mode
 	}
-	r.c.Update(func(state *conversation.State) { state.Mode, state.Modes = mode, offered(r.unplanned, mode) })
+	r.showMode()
+}
+
+func (r *run) showMode() {
+	mode := r.unplanned
+	if r.plans {
+		mode = plansOnly
+	}
+	if mode != "" {
+		r.c.Update(func(state *conversation.State) { state.Mode, state.Modes = mode, offered(r.unplanned) })
+	}
 }
 
 // override adds what the user chose to the start of a turn.
@@ -169,14 +180,14 @@ func (r *run) override(turn map[string]any, chosen chosenSettings) {
 	if chosen.model != "" {
 		turn["model"] = chosen.model
 	}
-	if chosen.mode != "" && chosen.mode != plansOnly {
+	if chosen.mode != "" {
 		now, known := r.modes[chosen.mode]
 		if !known {
 			now = usual(chosen.mode)
 		}
 		turn["approvalPolicy"], turn["sandboxPolicy"] = now.Policy, now.Sandbox
 	}
-	if !r.planning && chosen.mode != plansOnly || chosen == (chosenSettings{}) {
+	if r.plans == r.planning && (!r.plans || chosen.model == "") {
 		return
 	}
 	// This comes before the model above, so it has to name one too. The effort
@@ -186,7 +197,7 @@ func (r *run) override(turn map[string]any, chosen chosenSettings) {
 		settings["reasoning_effort"] = r.effort
 	}
 	mode := "default"
-	if chosen.mode == plansOnly || chosen.mode == "" {
+	if r.plans {
 		mode = plansOnly
 	}
 	turn["collaborationMode"] = map[string]any{"mode": mode, "settings": settings}

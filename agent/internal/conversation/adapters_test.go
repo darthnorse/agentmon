@@ -45,7 +45,7 @@ var programs = []program{
 	},
 	{
 		name: "Codex", new: codex.New, command: func() string { return conversationtest.Codex },
-		mode: "on-request/workspace-write", asks: "/bin/bash -lc 'npm view left-pad version'",
+		mode: "on-request/workspace-write", asks: "npm view left-pad version",
 		reason:    "May I ask the registry for the newest version?\n\nIn /work",
 		choices:   []string{"allow: Allow", "always: Allow for this conversation this command", "deny: Don't allow"},
 		answers:   map[string]string{"allow": `"decision":"accept"`, "always": `"decision":"acceptForSession"`, "deny": `"decision":"decline"`},

@@ -41,6 +41,18 @@ func TestResumedConversationsLookAsTheyDidLive(t *testing.T) {
 	}
 }
 
+func TestAStopIsResumed(t *testing.T) {
+	live := open(t, conversationtest.Codex, conversation.Start{})
+	live.Say("long")
+	live.Until("some text", func() bool { return len(live.Items) == 2 })
+	live.Tell(conversation.FromApp{T: "stop"})
+	live.UntilStatus("idle", "working", "idle")
+	resumed := open(t, conversationtest.Codex, conversation.Start{ID: live.Now().ID, Folder: live.Folder})
+	if last := resumed.Items[len(resumed.Items)-1]; !reflect.DeepEqual(last, live.Items[len(live.Items)-1]) || last.Text != "Stopped" {
+		t.Errorf("shows %q", resumed.Shown())
+	}
+}
+
 func TestAPlanModeIsResumed(t *testing.T) {
 	live := standinWithLog(t, conversation.Start{Mode: "on-request/read-only"})
 	live.Tell(conversation.FromApp{T: "mode", Value: "plan"})
@@ -66,15 +78,16 @@ func TestAThreadThatIsNotKeptInPages(t *testing.T) {
 read c; echo '{"id":2,"result":{"thread":{"id":"t9","historyMode":"legacy"},"model":"big","cwd":"/work","approvalPolicy":"never","sandbox":{"type":"readOnly"}}}'
 read d; echo "$d" >log; echo '{"id":3,"result":{"thread":{"turns":[
  {"id":"u1","status":"completed","items":[{"type":"userMessage","id":"i1","clientId":"m1","content":[{"type":"text","text":"Hello"},{"type":"skill","name":"x"}]},{"type":"agentMessage","id":"i2","text":"Hi"}]},
- {"id":"u2","status":"interrupted","items":[{"type":"userMessage","id":"i3","clientId":null,"content":[{"type":"text","text":"Typed in a terminal"}]},{"type":"commandExecution","id":"i4","command":"ls","status":"inProgress"}]},
+ {"id":"u2","status":"interrupted","completedAt":1790297707,"items":[{"type":"userMessage","id":"i3","clientId":null,"content":[{"type":"text","text":"Typed in a terminal"}]},{"type":"commandExecution","id":"i4","command":"ls","status":"inProgress"}]},
+ {"id":"u4","status":"interrupted","completedAt":null,"items":[]},
  {"id":"u3","status":"failed","error":{"message":"It broke"},"items":[]}]}}}' | tr -d '\n'; echo
 exec cat >/dev/null`), conversation.Start{ID: "t9"})
-	a.Check("user Hello", "text Hi", "user Typed in a terminal", "step run, failed: ls", "notice It broke (offers terminal)")
+	a.Check("user Hello", "text Hi", "user Typed in a terminal", "step run, failed: ls", "notice Stopped", "notice It broke (offers terminal)")
 	var ids []string
 	for _, item := range a.Items {
 		ids = append(ids, item.ID)
 	}
-	if got := strings.Join(ids, " "); got != "m1 i2 i3 i4 turn/u3" {
+	if got := strings.Join(ids, " "); got != "m1 i2 i3 i4 turn/u2 turn/u3" {
 		t.Errorf("ids %s", got)
 	}
 }

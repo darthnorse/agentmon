@@ -36,8 +36,6 @@ type request struct {
 	item      string
 	questions []string // their ids
 	answering bool     // Codex has been answered, or is about to be
-	outcome   string   // of the answer that was sent as a message
-	answers   [][]string
 }
 
 // asks shows a request, and leaves it waiting whether or not it is known.
@@ -133,6 +131,13 @@ func (r *run) settle(q *request, outcome string, answers ...[]string) {
 	r.asked.Settle(q.item, outcome, answers...)
 }
 
+// askAgain is for an answer that Codex turned down after it was shown as given.
+func (r *run) askAgain(q *request) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.ask(q)
+}
+
 func (r *run) answer(item string, a conversation.Answer, patience time.Duration) error {
 	r.mu.Lock()
 	q, waiting := r.asked.Get(item)
@@ -178,10 +183,7 @@ func (r *run) answerQuestions(q *request, a conversation.Answer, patience time.D
 		for i, answer := range a.Answers {
 			texts = append(texts, q.card.Questions[i].Text+"\n"+strings.Join(answer, ", "))
 		}
-		r.mu.Lock()
-		q.outcome, q.answers = "answered", a.Answers
-		r.mu.Unlock()
-		err = r.deliver(&said{id: q.item, text: answersHeader + strings.Join(texts, "\n\n")}, patience)
+		err = r.deliver(&said{id: q.item, text: answersHeader + strings.Join(texts, "\n\n")}, patience, func() { r.askAgain(q) })
 	} else {
 		answers := map[string]any{}
 		for i, answer := range a.Answers {
@@ -198,17 +200,22 @@ func (r *run) answerQuestions(q *request, a conversation.Answer, patience time.D
 
 func (r *run) answerPlan(q *request, choice string, patience time.Duration) error {
 	if choice == "yes" {
-		before := r.c.State().Mode
 		r.mu.Lock()
-		q.outcome = choice
-		if before == plansOnly {
-			r.choose(r.unplanned)
-		}
+		before := r.plans
+		r.choose(r.unplanned)
 		r.mu.Unlock()
-		if err := r.deliver(&said{id: q.item, text: implement}, patience); err != nil {
+		undo := func() {
 			r.mu.Lock()
-			r.choose(before)
-			r.mu.Unlock()
+			defer r.mu.Unlock()
+			r.plans = before
+			r.showMode()
+		}
+		err := r.deliver(&said{id: q.item, text: implement}, patience, func() {
+			undo()
+			r.askAgain(q)
+		})
+		if err != nil {
+			undo()
 			return err
 		}
 	}
@@ -296,7 +303,7 @@ func commandCard(in map[string]json.RawMessage, folder string) *conversation.Req
 	if ok {
 		shown = append(shown, "reason")
 	}
-	card := &conversation.Request{Choices: choices(in["availableDecisions"], "this command")}
+	card := &conversation.Request{}
 	command, _ := conversation.Text(in["command"])
 	if command != "" && (kind == "command" || in["kind"] == nil) {
 		where := ""
@@ -308,7 +315,8 @@ func commandCard(in map[string]json.RawMessage, folder string) *conversation.Req
 				}
 			}
 		}
-		card.Ask, card.Title, card.Command = "command", "Codex wants to run a command", command
+		card.Ask, card.Title, card.Command = "command", "Codex wants to run a command", unwrapped(command)
+		card.Choices = choices(in["availableDecisions"], "this command")
 		card.Text = conversation.Paragraphs(reason, where, conversation.Others(in, append(shown, "command")...))
 		return card
 	}
@@ -317,6 +325,7 @@ func commandCard(in map[string]json.RawMessage, folder string) *conversation.Req
 		return nil
 	}
 	card.Ask, card.Title, card.Command, card.Text = "tool", "Codex wants your approval", what, reason
+	card.Choices = choices(in["availableDecisions"], "")
 	if in["networkApprovalContext"] != nil && command == "" {
 		card.Title = "Codex wants to use the network"
 	}
@@ -351,7 +360,9 @@ func editCard(in map[string]json.RawMessage, changes []change) *conversation.Req
 }
 
 // choices leaves out what Codex does not take here, where it says so. It offers
-// wider ones too, such as rules for later commands, which have no button.
+// wider ones too, such as rules for later commands, which have no button. The
+// reach is what is allowed for the conversation, and is empty where that cannot
+// be said.
 func choices(available json.RawMessage, reach string) (out []conversation.Choice) {
 	var decisions []any
 	json.Unmarshal(available, &decisions)
@@ -359,7 +370,7 @@ func choices(available json.RawMessage, reach string) (out []conversation.Choice
 	if takes("accept") {
 		out = append(out, conversation.Choice{ID: "allow", Label: "Allow"})
 	}
-	if takes("acceptForSession") {
+	if reach != "" && takes("acceptForSession") {
 		out = append(out, conversation.Choice{ID: "always", Label: "Allow for this conversation", Detail: reach})
 	}
 	return append(out, conversation.Choice{ID: "deny", Label: "Don't allow"})

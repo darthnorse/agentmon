@@ -11,7 +11,7 @@ import (
 // open begins a thread, or resumes one and gives its history to the
 // conversation.
 func (r *run) open(s conversation.Start, resume bool, patience time.Duration) error {
-	err := r.call(patience, "initialize", map[string]any{
+	err := r.call(patience, patience, "initialize", map[string]any{
 		"clientInfo":   map[string]any{"name": "agentmon", "title": "AgentMon", "version": "1"},
 		"capabilities": map[string]any{"experimentalApi": true},
 	}, func(json.RawMessage) {})
@@ -38,7 +38,7 @@ func (r *run) open(s conversation.Start, resume bool, patience time.Duration) er
 		params["cwd"] = s.Folder
 	}
 	var history string
-	err = r.call(patience, method, params, func(result json.RawMessage) {
+	err = r.call(patience, patience, method, params, func(result json.RawMessage) {
 		var now struct {
 			reported
 			Thread struct {
@@ -48,8 +48,12 @@ func (r *run) open(s conversation.Start, resume bool, patience time.Duration) er
 		}
 		json.Unmarshal(result, &now)
 		r.thread, history = now.Thread.ID, now.Thread.History
+		before := r.unplanned
 		r.settled(now.reported)
-		if s.Mode == plansOnly && !r.planning {
+		if s.Mode == plansOnly {
+			if before != "" {
+				r.choose(before)
+			}
 			r.choose(plansOnly)
 		}
 		r.c.Update(func(state *conversation.State) {
@@ -149,7 +153,7 @@ func (r *run) history(inPages bool, patience time.Duration) (turns []pastTurn, e
 				Turns []pastTurn `json:"turns"`
 			} `json:"thread"`
 		}
-		err := r.call(patience, "thread/read", map[string]any{"threadId": r.thread, "includeTurns": true}, func(result json.RawMessage) {
+		err := r.call(patience, patience, "thread/read", map[string]any{"threadId": r.thread, "includeTurns": true}, func(result json.RawMessage) {
 			json.Unmarshal(result, &answer)
 		})
 		return answer.Thread.Turns, err
@@ -189,7 +193,7 @@ func pages[T any](r *run, method string, params map[string]any, patience time.Du
 			Data []T    `json:"data"`
 			Next string `json:"nextCursor"`
 		}
-		err := r.call(patience, method, params, func(result json.RawMessage) { json.Unmarshal(result, &page) })
+		err := r.call(patience, patience, method, params, func(result json.RawMessage) { json.Unmarshal(result, &page) })
 		if err != nil {
 			return nil, err
 		}
@@ -227,8 +231,11 @@ func past(turns []pastTurn) (out []conversation.Item) {
 				s.completed(t.ID, i)
 			}
 		}
-		if t.Status == "failed" {
+		switch {
+		case t.Status == "failed":
 			s.notice(noticeID(t.turn), failure(t.turn), "terminal")
+		case t.Status == "interrupted" && t.Completed != 0:
+			s.notice(noticeID(t.turn), "Stopped", "")
 		}
 		s.steps.CloseGroup()
 	}

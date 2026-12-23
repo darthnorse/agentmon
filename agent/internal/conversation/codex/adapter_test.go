@@ -412,20 +412,68 @@ func TestAProgramThatDoesNotReadIsEnded(t *testing.T) {
 	}
 }
 
-func TestAMessageThatCodexAnswersTooLate(t *testing.T) {
-	a := open(t, conversationtest.Script(t, begins+`read message
+// answersLate is a program that answers the first message once there is a file
+// named go.
+func answersLate(t *testing.T, before, answer string) app {
+	t.Helper()
+	a := open(t, conversationtest.Script(t, begins+before+`read message; echo "$message" >log
 while [ ! -e go ]; do sleep 0.01; done
+echo '{"id":5,`+answer+`}'
 id=$(echo "$message" | sed 's/.*"clientUserMessageId":"\([^"]*\)".*/\1/')
-echo '{"id":5,"result":{"turn":{"id":"u1"}}}'
-`+says(turnBegins)+`echo '{"method":"item/started","params":{"threadId":"t1","turnId":"u1","item":{"type":"userMessage","clientId":"'$id'","content":[{"type":"text","text":"hello"}]}}}'
-exec cat >/dev/null`), conversation.Start{})
+`+strings.ReplaceAll("echo '"+turnBegins, "u1", "u2")+`'
+echo '{"method":"item/started","params":{"threadId":"t1","turnId":"u2","item":{"type":"userMessage","clientId":"'$id'","content":[{"type":"text","text":"hello"}]}}}'
+exec cat >>log`), conversation.Start{Mode: "plan"})
 	a.adapter.patience = 50 * time.Millisecond
-	a.Say("hello")
-	a.UntilRefused(errNoAnswer.Error())
-	a.Check()
-	os.WriteFile(filepath.Join(a.Folder, "go"), nil, 0o600)
-	a.Until("the message", func() bool { return len(a.Items) == 1 })
+	return a
+}
+
+func (a app) letGo() {
+	a.T.Helper()
+	if err := os.WriteFile(filepath.Join(a.Folder, "go"), nil, 0o600); err != nil {
+		a.T.Fatal(err)
+	}
+}
+
+// afterThat waits until the adapter has done everything that it was told.
+func (a app) afterThat() {
+	a.T.Helper()
+	a.Tell(conversation.FromApp{T: "model", Value: "last"})
+	a.Until("the model", func() bool { return a.State.Model == "last" })
+}
+
+func TestAMessageThatCodexAnswersLate(t *testing.T) {
+	a := answersLate(t, "", `"result":{"turn":{"id":"u2"}}`)
+	id := a.Say("hello")
+	a.afterThat()
+	a.Check("user (unread) hello")
+	a.Tell(conversation.FromApp{T: "send", ID: id, Text: "hello"})
+	a.letGo()
+	a.Until("the message to be read", func() bool { return !a.Items[0].Unread })
 	a.Check("user hello")
+	if got := a.Told("clientUserMessageId", 1); len(got) != 1 || len(a.Refused) != 0 {
+		t.Errorf("Codex got %q, refused %q", got, a.Refused)
+	}
+}
+
+func TestAMessageThatCodexRefusesLate(t *testing.T) {
+	a := answersLate(t, "", `"error":{"code":-32600,"message":"not now"}`)
+	a.Say("hello")
+	a.afterThat()
+	a.Check("user (unread) hello")
+	a.letGo()
+	a.Until("the notice", func() bool { return len(a.Items) == 1 && a.Items[0].Kind == "notice" })
+	a.Check("notice not now\n\nThis was not sent:\n\nhello")
+}
+
+func TestAMessageThatCodexTookBeforeItEnded(t *testing.T) {
+	a := open(t, conversationtest.Script(t, begins+`read message; echo "$message" >>log; exit 3`), conversation.Start{})
+	id := a.Say("hello")
+	a.UntilStatus("idle", "ended")
+	a.Check("user (unread) hello", "notice Codex ended: exit status 3 (offers restart)")
+	a.Tell(conversation.FromApp{T: "restart"})
+	if got := a.Told(id, 2); len(got) != 2 || len(a.Refused) != 0 {
+		t.Errorf("Codex got %q, refused %q", got, a.Refused)
+	}
 }
 
 func TestASkill(t *testing.T) {
@@ -451,7 +499,6 @@ func TestWhatCanBeChosen(t *testing.T) {
 		t.Errorf("commands %+v", now.Commands)
 	}
 	if want := []conversation.Mode{
-		{ID: "on-request/read-only", Name: "Read only"},
 		{ID: "on-request/workspace-write", Name: "Works in this folder"},
 		{ID: "never/danger-full-access", Name: "Skips all checks", Unsafe: true},
 		{ID: "plan", Name: "Plans only"},
@@ -490,13 +537,14 @@ func TestAChangeAppliesFromTheNextTurn(t *testing.T) {
 	hello()
 	change("model", "codex-small")
 	change("mode", "never/danger-full-access")
-	change("mode", "on-request/read-only")
+	change("mode", "on-request/workspace-write")
 	hello()
 	hello()
 	change("mode", "plan")
 	hello()
 	change("model", "codex-big")
 	hello()
+	change("mode", "never/danger-full-access")
 	change("mode", "on-request/workspace-write")
 	hello()
 	hello()
@@ -505,7 +553,7 @@ func TestAChangeAppliesFromTheNextTurn(t *testing.T) {
 	}
 	want := []string{
 		`{}`,
-		`{"approvalPolicy":"on-request","model":"codex-small","sandboxPolicy":{"type":"readOnly"}}`,
+		`{"approvalPolicy":"on-request","model":"codex-small","sandboxPolicy":{"networkAccess":false,"type":"workspaceWrite"}}`,
 		`{}`,
 		`{` + plan("plan", "codex-small", `"medium"`) + `}`,
 		`{` + plan("plan", "codex-big", `null`) + `,"model":"codex-big"}`,
@@ -523,6 +571,44 @@ func TestAChangeAppliesFromTheNextTurn(t *testing.T) {
 	a.UntilRefused(conversation.ErrNoChoice.Error())
 }
 
+func TestPlanningKeepsThePermissionsChosenLast(t *testing.T) {
+	const chosen = "on-request/workspace-write"
+	for _, earlier := range []bool{false, true} {
+		for _, restart := range []bool{false, true} {
+			a := standinWithLog(t, conversation.Start{Mode: skipsChecks})
+			turns := 0
+			if earlier {
+				a.Say("hello")
+				a.UntilStatus("idle", "working", "done")
+				turns = 1
+			}
+			a.Tell(conversation.FromApp{T: "mode", Value: chosen})
+			a.Tell(conversation.FromApp{T: "mode", Value: "plan"})
+			a.Until("the change", func() bool { return a.State.Mode == "plan" })
+			if restart {
+				a.adapter.run.process.Kill()
+				a.Until("the end", func() bool { return a.State.Status == "ended" })
+				a.Tell(conversation.FromApp{T: "restart"})
+				a.Until("the restart", func() bool { return a.State.Status == "idle" })
+			}
+			a.Say("plan")
+			id, _ := a.Request()
+			a.Answer(id, "yes")
+			a.UntilOutcome(id, "yes")
+			a.Until("the end", func() bool { return a.State.Status == "done" })
+			for i, mode := range []string{"plan", "default"} {
+				got := a.overrides(turns + 2)[turns+i]
+				if !strings.Contains(got, `"approvalPolicy":"on-request"`) || !strings.Contains(got, `"type":"workspaceWrite"`) || !strings.Contains(got, `"mode":"`+mode+`"`) {
+					t.Errorf("earlier turn %v, restart %v: %s turn started with %s", earlier, restart, mode, got)
+				}
+			}
+			if mode := a.Now().Mode; mode != chosen {
+				t.Errorf("earlier turn %v, restart %v: mode %s after the plan", earlier, restart, mode)
+			}
+		}
+	}
+}
+
 func TestAChangeWhileCodexWorks(t *testing.T) {
 	a := asking(t, `{"method":"thread/settings/updated","params":{"threadId":"t1","threadSettings":{"model":"small","approvalPolicy":"never","sandboxPolicy":{"type":"readOnly"}}}}`)
 	a.Until("the first settings", func() bool { return a.State.Mode == "never/read-only" && a.State.Model == "small" })
@@ -535,12 +621,12 @@ func TestAChangeWhileCodexWorks(t *testing.T) {
 
 func TestARefusedTurnKeepsTheChange(t *testing.T) {
 	a := open(t, conversationtest.Script(t, begins+`read message; echo '{"id":5,"error":{"code":-32600,"message":"not now"}}'; exec cat >log`), conversation.Start{})
-	a.Tell(conversation.FromApp{T: "mode", Value: "on-request/read-only"})
+	a.Tell(conversation.FromApp{T: "mode", Value: "never/danger-full-access"})
 	a.Say("hello")
 	a.UntilRefused("not now")
 	a.adapter.patience = 100 * time.Millisecond
 	a.Say("hello")
-	if got := a.overrides(1); got[0] != `{"approvalPolicy":"on-request","sandboxPolicy":{"type":"readOnly"}}` {
+	if got := a.overrides(1); got[0] != `{"approvalPolicy":"never","sandboxPolicy":{"type":"dangerFullAccess"}}` {
 		t.Errorf("started with %s", got)
 	}
 }
@@ -556,7 +642,7 @@ func TestTheHostsOwnSettings(t *testing.T) {
 			t.Errorf("%s and %s are %q, want %q", c.policy, c.sandbox, got, c.id)
 		}
 	}
-	if modes := offered("on-request/danger-full-access", "plan", ""); len(modes) != 5 || modes[4] != (conversation.Mode{ID: "on-request/danger-full-access", Name: "on-request/danger-full-access", Unsafe: true}) {
+	if modes := offered("on-request/danger-full-access", "plan", ""); len(modes) != 4 || modes[3] != (conversation.Mode{ID: "on-request/danger-full-access", Name: "on-request/danger-full-access", Unsafe: true}) {
 		t.Errorf("offers %+v", modes)
 	}
 }

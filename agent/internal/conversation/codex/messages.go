@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -42,9 +43,9 @@ func (r *run) post(patience time.Duration, method string, params any, answered f
 }
 
 // call waits for the answer. What Codex answers later than that still counts.
-func (r *run) call(patience time.Duration, method string, params any, accepted func(result json.RawMessage)) error {
+func (r *run) call(toWrite, toAnswer time.Duration, method string, params any, accepted func(result json.RawMessage)) error {
 	done := make(chan error, 1)
-	err := r.post(patience, method, params, func(result json.RawMessage, err error) {
+	err := r.post(toWrite, method, params, func(result json.RawMessage, err error) {
 		if err == nil {
 			accepted(result)
 		}
@@ -57,8 +58,8 @@ func (r *run) call(patience time.Duration, method string, params any, accepted f
 	case err := <-done:
 		return err
 	case <-r.gone:
-		return errNotRunning
-	case <-time.After(patience):
+		return errNoAnswer
+	case <-time.After(toAnswer):
 		return errNoAnswer
 	}
 }
@@ -81,7 +82,7 @@ func (r *run) send(id, text string, patience time.Duration) error {
 			return err
 		}
 	}
-	err := r.deliver(&said{id: id, text: text}, patience)
+	err := r.deliver(&said{id: id, text: text}, patience, func() { r.c.Remove(id) })
 	if err != nil {
 		r.c.Remove(id)
 		for _, q := range asked {
@@ -91,8 +92,31 @@ func (r *run) send(id, text string, patience time.Duration) error {
 	return err
 }
 
-// deliver brings a message to the running turn, or else starts one with it.
-func (r *run) deliver(m *said, patience time.Duration) error {
+// deliver counts a message that Codex took as delivered, also when it does not
+// say so in time. If it refuses the message later, undo is called.
+func (r *run) deliver(m *said, patience time.Duration, undo func()) error {
+	done := make(chan error, 1)
+	go func() { done <- r.bring(m, patience) }()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(2 * patience): // to take it, and to answer
+	}
+	go func() { r.unlessTaken(m, <-done, undo) }()
+	return nil
+}
+
+func (r *run) unlessTaken(m *said, err error, undo func()) {
+	if errors.As(err, new(refusal)) {
+		undo()
+		r.c.Put(conversation.Item{ID: conversation.NewID(), Kind: "notice", Text: conversation.Paragraphs(err.Error(), "This was not sent:", m.text)})
+	}
+}
+
+// bring takes a message to the running turn, or else starts one with it. It
+// waits for the answer until Codex has gone. A message without one stays unread,
+// and is sent after a restart.
+func (r *run) bring(m *said, patience time.Duration) error {
 	r.delivering.Lock()
 	defer r.delivering.Unlock()
 	r.mu.Lock()
@@ -106,6 +130,9 @@ func (r *run) deliver(m *said, patience time.Duration) error {
 	if err == errTurnOver {
 		err = r.begin(m, patience)
 	}
+	if err == errNoAnswer {
+		return nil
+	}
 	if err != nil {
 		r.mu.Lock()
 		r.read(m.id)
@@ -114,11 +141,13 @@ func (r *run) deliver(m *said, patience time.Duration) error {
 	return err
 }
 
+const noLimit = math.MaxInt64
+
 var errTurnOver = errors.New("the turn is over")
 
 func (r *run) steer(m *said, turn string, patience time.Duration) error {
 	over := false
-	err := r.call(patience, "turn/steer", map[string]any{
+	err := r.call(patience, noLimit, "turn/steer", map[string]any{
 		"threadId": r.thread, "expectedTurnId": turn, "clientUserMessageId": m.id, "input": r.input(m.text),
 	}, func(json.RawMessage) {
 		m.turn, m.steered = turn, true
@@ -134,18 +163,16 @@ func (r *run) steer(m *said, turn string, patience time.Duration) error {
 func (r *run) begin(m *said, patience time.Duration) error {
 	message := map[string]any{"threadId": r.thread, "clientUserMessageId": m.id, "input": r.input(m.text)}
 	r.mu.Lock()
-	chosen := r.chosen
+	chosen, plans := r.chosen, r.plans
 	r.chosen = chosenSettings{}
 	r.override(message, chosen)
 	r.mu.Unlock()
-	err := r.call(patience, "turn/start", message, func(result json.RawMessage) {
+	err := r.call(patience, noLimit, "turn/start", message, func(result json.RawMessage) {
 		var p params
 		json.Unmarshal(result, &p)
 		m.turn, m.steered = p.Turn.ID, false
 		r.turn = p.Turn.ID
-		if chosen.mode != "" {
-			r.planning = chosen.mode == plansOnly
-		}
+		r.planning = plans
 	})
 	if err != nil {
 		r.mu.Lock()
@@ -194,12 +221,7 @@ func (r *run) sendLost(turn string) {
 	}
 	go func() {
 		for _, m := range lost {
-			// Unless Codex refused it, it stays unread and is sent after a restart.
-			err := r.deliver(m, 5*time.Second)
-			if errors.As(err, new(refusal)) {
-				r.c.Remove(m.id)
-				r.c.Put(conversation.Item{ID: conversation.NewID(), Kind: "notice", Text: conversation.Paragraphs(err.Error(), "This was not sent:", m.text)})
-			}
+			r.unlessTaken(m, r.bring(m, 5*time.Second), func() { r.c.Remove(m.id) })
 		}
 	}()
 }

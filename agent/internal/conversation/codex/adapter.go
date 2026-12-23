@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"sync"
 	"time"
 
@@ -25,6 +26,10 @@ type adapter struct {
 
 	run   *run   // nil unless the last start succeeded
 	empty string // id of a thread without a message, which Codex cannot resume
+
+	// Of the last run, as a start is only told that the mode is plan.
+	unplanned string
+	modes     map[string]permissions
 }
 
 // New returns an adapter that runs command, the name or path of Codex.
@@ -33,8 +38,13 @@ func New(c *conversation.Conversation, command string) conversation.Adapter {
 }
 
 func (a *adapter) Start(s conversation.Start) error {
-	if a.run != nil && a.run.hasMessage() {
-		a.empty = ""
+	if r := a.run; r != nil {
+		r.mu.Lock()
+		if r.recorded {
+			a.empty = ""
+		}
+		a.unplanned, a.modes = r.unplanned, r.modes
+		r.mu.Unlock()
 	}
 	a.run = nil
 	// Also when it fails: these are what the next start is given.
@@ -49,8 +59,9 @@ func (a *adapter) Start(s conversation.Start) error {
 	}
 	r := &run{
 		c: a.c, process: process, gone: make(chan struct{}), sent: map[string]func(message){}, asked: conversation.NewAsked[*request](a.c),
-		items: newItems(a.c.Put), files: map[[2]string][]change{}, settings: settings{modes: map[string]permissions{}}, skills: map[string]string{},
+		items: newItems(a.c.Put), files: map[[2]string][]change{}, settings: settings{modes: map[string]permissions{}, unplanned: a.unplanned}, skills: map[string]string{},
 	}
+	maps.Copy(r.modes, a.modes)
 	go r.listen()
 	if err := r.open(s, resumed, a.loading); err != nil {
 		r.close(a.patience)
@@ -134,12 +145,6 @@ type run struct {
 	reason   string // why it ended by itself
 	settings
 	items
-}
-
-func (r *run) hasMessage() bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.recorded
 }
 
 func (r *run) close(patience time.Duration) {
@@ -267,10 +272,6 @@ func (r *run) reports(method string, p params) {
 	if p.Item.Type == "userMessage" {
 		r.recorded = true
 		r.read(p.Item.ClientID)
-		if q, waiting := r.asked.Get(p.Item.ClientID); waiting {
-			// Also if Codex confirmed the answer too late.
-			r.asked.Settle(q.item, q.outcome, q.answers...)
-		}
 	}
 }
 

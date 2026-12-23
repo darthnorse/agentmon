@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"agentmon/agent/internal/conversation"
@@ -12,7 +13,9 @@ import (
 type turn struct {
 	ID     string `json:"id"`
 	Status string `json:"status"`
-	Error  struct {
+	// None for a turn that Codex did not live to end, which is interrupted too.
+	Completed int64 `json:"completedAt"`
+	Error     struct {
 		Message string `json:"message"`
 	} `json:"error"`
 }
@@ -70,10 +73,9 @@ type question struct {
 }
 
 type action struct {
-	Type    string `json:"type"`
-	Command string `json:"command"`
-	Name    string `json:"name"`
-	Query   string `json:"query"`
+	Type  string `json:"type"`
+	Name  string `json:"name"`
+	Query string `json:"query"`
 }
 
 type change struct {
@@ -220,8 +222,6 @@ func describe(i item) (verb, title string) {
 	return "", ""
 }
 
-// describeCommand uses what Codex understood of the command, without the shell
-// around it. A request shows the command itself.
 func describeCommand(i item) (verb, title string) {
 	if len(i.Actions) == 1 {
 		switch a := i.Actions[0]; {
@@ -231,11 +231,35 @@ func describeCommand(i item) (verb, title string) {
 			return "search", a.Query
 		}
 	}
-	var parts []string
-	for _, a := range i.Actions {
-		parts = append(parts, a.Command)
+	return "run", unwrapped(i.Command)
+}
+
+// Codex runs a command with a shell, as one argument that it has put in quotes.
+// A shell in another folder could be any program.
+var (
+	quoted  = "'[^']*'|\"(?:[^\"\\\\$`]|\\\\[\"\\\\$`])*\"|[\\w@%+=:,./-]+"
+	inShell = regexp.MustCompile(`^(?:/usr)?/bin/(?:ba|z)?sh -l?c ((?:` + quoted + `)+)$`)
+	part    = regexp.MustCompile(quoted)
+	escaped = regexp.MustCompile("\\\\([\"\\\\$`])")
+)
+
+// unwrapped is a command without the shell around it, or as it is unless that
+// is certainly the same.
+func unwrapped(command string) string {
+	match := inShell.FindStringSubmatch(command)
+	if match == nil {
+		return command
 	}
-	return "run", cmp.Or(strings.Join(parts, "; "), i.Command)
+	inner := part.ReplaceAllStringFunc(match[1], func(p string) string {
+		switch p[0] {
+		case '\'':
+			return p[1 : len(p)-1]
+		case '"':
+			return escaped.ReplaceAllString(p[1:len(p)-1], "$1")
+		}
+		return p
+	})
+	return cmp.Or(inner, command)
 }
 
 func textOf(parts []content) string {

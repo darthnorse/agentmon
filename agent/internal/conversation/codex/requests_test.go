@@ -3,8 +3,6 @@ package codex
 import (
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -79,6 +77,20 @@ func TestTheChoicesForACommand(t *testing.T) {
 	}
 }
 
+func TestTheWiderButtonIsForACommandOnly(t *testing.T) {
+	for in, want := range map[string]int{
+		`{"command":"ls"}`: 3,
+		`{"networkApprovalContext":{"host":"example.com"}}`:            2,
+		`{"kind":"writeStdin","command":"python3","stdin":"exit()"}`:   2,
+		`{"kind":"writeStdin","stdin":"exit()",` + allThree + `}`:      2,
+		`{"command":["ls"],"availableDecisions":["acceptForSession"]}`: 1,
+	} {
+		if got := conversationtest.Labels(commandCard(fields(t, in), "/work").Choices); len(got) != want {
+			t.Errorf("%s offers %q", in, got)
+		}
+	}
+}
+
 func fields(t *testing.T, text string) (in map[string]json.RawMessage) {
 	t.Helper()
 	if err := json.Unmarshal([]byte(text), &in); err != nil {
@@ -101,6 +113,8 @@ func TestWhatARequestForACommandShows(t *testing.T) {
 			`tool|Codex wants to use the network|{"networkApprovalContext":{"host":"example.com","protocol":"https"}}|To look`},
 		{`{` + ids + `,"kind":"writeStdin","command":"python3","cwd":"/work","stdin":"exit()"}`,
 			`tool|Codex wants your approval|{"command":"python3","cwd":"/work","kind":"writeStdin","stdin":"exit()"}|`},
+		{`{` + ids + `,"command":"/bin/zsh -lc 'touch a.txt'","cwd":"/work"}`, "command|Codex wants to run a command|touch a.txt|"},
+		{`{` + ids + `,"command":"/tmp/zsh -lc 'touch a.txt'","cwd":"/work"}`, "command|Codex wants to run a command|/tmp/zsh -lc 'touch a.txt'|"},
 		{`{` + ids + `,"command":["ls"]}`, `tool|Codex wants your approval|{"command":["ls"]}|`},
 		{`{` + ids + `,"kind":"command"}`, ""},
 		{`{}`, ""},
@@ -314,43 +328,47 @@ func TestAQuestionThatIsAnsweredAfterTheTurn(t *testing.T) {
 	if got := a.Told("turn/start", 1)[0]; !strings.Contains(got, `Why?\nBecause`) {
 		t.Errorf("Codex got %s", got)
 	}
-	// The script does not say that it has the answer, so the question waits.
-	a.UntilRefused(errNoAnswer.Error())
-	if waiting, _ := a.Request(); waiting != id {
-		t.Errorf("%s waits", waiting)
-	}
+	a.UntilOutcome(id, "answered")
 	a.CheckTurns(0)
 }
 
-func TestAnAnswerThatCodexConfirmsTooLate(t *testing.T) {
-	plan := `{"type":"plan","id":"m1","text":"Do it"}`
-	for _, c := range []struct {
-		item, outcome string
-		answer        func(app, string)
-	}{
-		{why, "answered", func(a app, id string) { a.Answer(id, "", []string{"Because"}) }},
-		{plan, "yes", func(a app, id string) { a.Answer(id, "yes") }},
-	} {
-		a := open(t, conversationtest.Script(t, begins+says(turnBegins, itemIs("completed", c.item), turnEnds("completed"))+`read message
-while [ ! -e go ]; do sleep 0.01; done
-echo '{"id":5,"result":{"turn":{"id":"u2"}}}'
-`+says(strings.ReplaceAll(turnBegins, "u1", "u2"),
-			strings.ReplaceAll(itemIs("started", `{"type":"userMessage","id":"i1","clientId":"request/m1","content":[]}`), `"u1"`, `"u2"`))+
-			"exec cat >log"), conversation.Start{})
-		id, _ := a.Request()
-		a.Until("the end of the turn", func() bool {
-			a.adapter.run.mu.Lock()
-			defer a.adapter.run.mu.Unlock()
-			return a.adapter.run.turn == ""
-		})
-		a.adapter.patience = 50 * time.Millisecond
-		c.answer(a, id)
-		a.UntilRefused(errNoAnswer.Error())
-		a.Request()
-		os.WriteFile(filepath.Join(a.Folder, "go"), nil, 0o600)
-		a.UntilOutcome(id, c.outcome)
-		if got := a.Items[0].Request.Answers; c.outcome == "answered" && !reflect.DeepEqual(got, [][]string{{"Because"}}) {
-			t.Errorf("answers %q", got)
+func TestAnAnswerThatCodexConfirmsLate(t *testing.T) {
+	const plan = `{"type":"plan","id":"m1","text":"Do it"}`
+	for _, item := range []string{why, plan} {
+		for _, refused := range []bool{false, true} {
+			confirms := `"result":{"turn":{"id":"u2"}}`
+			if refused {
+				confirms = `"error":{"code":-32600,"message":"not now"}`
+			}
+			a := answersLate(t, says(turnBegins, itemIs("completed", item), turnEnds("completed")), confirms)
+			id, _ := a.Request()
+			a.Until("the end of the turn", func() bool {
+				a.adapter.run.mu.Lock()
+				defer a.adapter.run.mu.Unlock()
+				return a.adapter.run.turn == ""
+			})
+			answer := func() { a.Answer(id, "yes") }
+			outcome := "yes"
+			if item == why {
+				answer = func() { a.Answer(id, "", []string{"Because"}) }
+				outcome = "answered"
+			}
+			answer()
+			answer()
+			a.UntilOutcome(id, outcome)
+			a.UntilRefused(conversation.ErrNotWaiting.Error())
+			a.letGo()
+			if refused {
+				if waiting, got := a.Request(); waiting != id || got.Answers != nil || a.Now().Mode != "plan" {
+					t.Errorf("%s waits with %+v in mode %s", waiting, got, a.Now().Mode)
+				}
+			} else {
+				a.UntilStatus("idle", "working", "waiting", "idle", "working")
+				a.UntilOutcome(id, outcome)
+			}
+			if got := a.Told("clientUserMessageId", 1); len(got) != 1 {
+				t.Errorf("Codex got %q", got)
+			}
 		}
 	}
 }
@@ -414,7 +432,7 @@ func TestWhatCannotBeRead(t *testing.T) {
 
 func TestAPlan(t *testing.T) {
 	const plan = "# Three columns\n\n1. Change the grid in `layout.go`.\n2. Update the brief.\n3. Run the tests."
-	for _, before := range []string{"on-request/read-only", "never/danger-full-access"} {
+	for _, before := range []string{"on-request/workspace-write", "never/danger-full-access"} {
 		a := standinWithLog(t, conversation.Start{Mode: before})
 		a.Tell(conversation.FromApp{T: "mode", Value: "plan"})
 		a.Say("plan")

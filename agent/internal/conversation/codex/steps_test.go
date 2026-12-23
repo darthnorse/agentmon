@@ -9,7 +9,7 @@ import (
 
 func TestItemsBecomeSteps(t *testing.T) {
 	for _, c := range []struct{ item, verb, title, state, output string }{
-		{`{"type":"commandExecution","command":"/bin/bash -lc 'a && b'","commandActions":[{"type":"read","command":"a","name":"x"},{"type":"unknown","command":"b"}],"status":"completed","aggregatedOutput":"done\n"}`, "run", "a; b", "done", "done\n"},
+		{`{"type":"commandExecution","command":"/bin/bash -lc 'a && b'","commandActions":[{"type":"read","command":"a","name":"x"},{"type":"unknown","command":"b"}],"status":"completed","aggregatedOutput":"done\n"}`, "run", "a && b", "done", "done\n"},
 		{`{"type":"commandExecution","command":"ls","commandActions":[],"status":"declined"}`, "run", "ls", "failed", ""},
 		{`{"type":"commandExecution","command":"ls docs","commandActions":[{"type":"listFiles","command":"ls docs","path":"docs"}],"status":"completed"}`, "run", "ls docs", "done", ""},
 		{`{"type":"fileChange","changes":[{"path":"/work/a.go"},{"path":"/work/b.go"}],"status":"failed"}`, "edit", "a.go, b.go", "failed", ""},
@@ -34,6 +34,32 @@ func TestItemsBecomeSteps(t *testing.T) {
 		}
 		if step := got[1].Step; step.Verb != c.verb || step.Title != c.title || step.State != c.state || step.Output != c.output {
 			t.Errorf("%s: %+v", c.item, step)
+		}
+	}
+}
+
+func TestTheShellAroundACommand(t *testing.T) {
+	for command, want := range map[string]string{
+		`/bin/zsh -lc 'touch a.txt'`:                      `touch a.txt`,
+		`/usr/bin/bash -c pwd`:                            `pwd`,
+		`/bin/bash -lc "printf '%s' 'a' > \"b\" \$c \\d"`: `printf '%s' 'a' > "b" $c \d`,
+		`/bin/sh -c "echo '"'$HOME'"'"`:                   `echo '$HOME'`,
+		"/bin/zsh -lc 'a\nb'":                             "a\nb",
+		// Not sure, so whole.
+		`/tmp/zsh -lc ls`:           `/tmp/zsh -lc ls`,
+		`zsh -lc ls`:                `zsh -lc ls`,
+		`/bin/zsh -lc ls -a`:        `/bin/zsh -lc ls -a`,
+		`/bin/zsh -lc 'ls' ; rm a`:  `/bin/zsh -lc 'ls' ; rm a`,
+		`/bin/zsh -lc "ls $(rm a)"`: `/bin/zsh -lc "ls $(rm a)"`,
+		`/bin/zsh -lc ls;rm`:        `/bin/zsh -lc ls;rm`,
+		`/bin/zsh -lc 'ls`:          `/bin/zsh -lc 'ls`,
+		`/bin/zsh -lc ''`:           `/bin/zsh -lc ''`,
+		`A=1 /bin/zsh -lc ls`:       `A=1 /bin/zsh -lc ls`,
+		`/bin/zsh -ic ls`:           `/bin/zsh -ic ls`,
+		`ls`:                        `ls`,
+	} {
+		if got := unwrapped(command); got != want {
+			t.Errorf("%s is shown as %s, want %s", command, got, want)
 		}
 	}
 }
