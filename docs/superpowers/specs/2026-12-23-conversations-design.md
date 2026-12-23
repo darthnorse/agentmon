@@ -318,3 +318,14 @@ Seen in the test. Everything about Claude here is undocumented unless marked.
 - `thread/start`, `thread/resume` (returns earlier turns), `turn/start`, `turn/steer` for a message while working, `turn/interrupt`.
 - Approvals are requests from Codex: `item/commandExecution/requestApproval` and `item/fileChange/requestApproval`, answered with `accept`, `acceptForSession` or `decline`. The same command was once asked twice in a row on Linux, so each request is answered by its own id.
 - **Questions usually arrive as an ordinary agent message** with a `questions` list and `delivery: "async"`. Codex then sleeps inside the turn until it gets a normal message through `turn/steer`. So status must be "waiting for an answer", although Codex itself says it is working. `item/tool/requestUserInput` also exists in the format but was never seen.
+
+### Confirmed since, 2026-12-23
+
+On the Linux host, as root, with Claude Code 2.1.355 and a throwaway agent under systemd:
+
+- **A conversation survives an agent update.** The agent's file was replaced and its service restarted while Claude was writing. Program and Claude kept their process ids, all 80 lines arrived, and the new agent listed the session.
+- **Always allow works.** The entry from `permission_suggestions`, sent back unchanged as `updatedPermissions` in the allow answer, saved `Bash(npm view *)` in the folder's `.claude/settings.local.json`. The same command was not asked about again. For a file write, Claude suggests a change of mode instead of a rule.
+- **Claude's hooks carry `permission_mode`**, with every event used here except `SessionStart` and `SessionEnd`. Codex answers `thread/resume` with the approval policy and sandbox last used, so its hooks are not needed for this.
+- **As root, Claude needs `IS_SANDBOX=1`** to permit skipping all checks. In that mode it still asks before dangerous commands, with its warning in `decision_reason`. Codex refuses such commands itself and does not ask.
+
+More details of both programs' messages are in the host plan, `docs/superpowers/plans/2026-12-23-conversations-host.md`, under "What we know now".
