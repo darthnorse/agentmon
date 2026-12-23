@@ -66,6 +66,35 @@ import XCTest
         expect([0x1b, 0x5b, 0x41], "Up") { app.typeKey(XCUIKeyboardKey.upArrow, modifierFlags: []) }
     }
 
+    func testTheMessageBoxClearsTheKeyRowWithAHardwareKeyboard() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
+        start()
+        for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
+            XCUIDevice.shared.orientation = orientation
+            app.message.tap()
+            XCTAssertTrue(waitUntil { app.escapeKey.isHittable })
+            var edges = edgesWithAHardwareKeyboard()
+            for _ in 1...2 where edges == nil { edges = edgesWithAHardwareKeyboard() }
+            let (message, row) = try XCTUnwrap(edges)
+            XCTAssertLessThanOrEqual(message, row, "\(orientation.rawValue)")
+            app.hideKeyboard()
+        }
+    }
+
+    /// The bottom of the message box and the top of the key row. A hardware key puts
+    /// the on-screen keyboard away and leaves the row, but the simulator brings the
+    /// keyboard back a second later: nil when that was too soon to measure.
+    private func edgesWithAHardwareKeyboard() -> (message: CGFloat, row: CGFloat)? {
+        let withKeyboard = app.escapeKey.frame.minY
+        app.typeKey("a", modifierFlags: [])
+        guard waitUntil(timeout: 2, { app.escapeKey.frame.minY > withKeyboard }) else { return nil }
+        // The box is still sliding down.
+        RunLoop.current.run(until: .now + 0.3)
+        let message = app.message.frame.maxY
+        let row = app.escapeKey.frame.minY
+        return row > withKeyboard ? (message, row) : nil
+    }
+
     func testALongMessageLeavesTheTerminalItsSize() {
         start()
         app.message.tap()

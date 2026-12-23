@@ -57,8 +57,6 @@ struct KeyboardLifted<Content: View>: View {
                 self, selector: #selector(changed), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
             center.addObserver(
                 self, selector: #selector(shown), name: UIResponder.keyboardDidShowNotification, object: nil)
-            center.addObserver(
-                self, selector: #selector(hidden), name: UIResponder.keyboardWillHideNotification, object: nil)
         }
 
         @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
@@ -73,11 +71,6 @@ struct KeyboardLifted<Content: View>: View {
         @objc private func shown(_ note: Notification) {
             guard let row = KeyboardBar.onScreen, let window = row.window else { return }
             keyboard = keyboard?.union(window.screen.coordinateSpace.convert(row.bounds, from: row))
-            update(note)
-        }
-
-        @objc private func hidden(_ note: Notification) {
-            keyboard = nil
             update(note)
         }
 
