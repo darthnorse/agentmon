@@ -285,6 +285,7 @@ public enum ConversationEvent { case connecting, open, message(IncomingMessage),
 - [ ] **Step 6: UI tests**, with `ui-test.sh` giving each device four stand-in conversations and `STANDIN_LOG`.
   - iPad and unfolded Duo: type a different text in each of four windows and send; each log has only its own.
   - With `-hardwareKeyboard`: one tap in another window, then typing, reaches that window. Return with a card showing sends the text and approves nothing. Option+2 stays in the box.
+  - With `-hardwareKeyboard`, typing still reaches the selected window, without a tap, after the app was in the background, and after a sheet, menu or alert closed. The same for a terminal.
   - Drafts in two windows survive focus, maximize, grid and folding.
   - Allow, refuse and answer from the grid, focus, the home preview and the phone.
   - Two devices show the same request: answering on one removes it from the other.
@@ -368,7 +369,7 @@ public enum ConversationEvent { case connecting, open, message(IncomingMessage),
 - [ ] **Step 5: Ask the owner** to approve the push and updating hub, then agents, if they have not yet.
 - [ ] **Step 6: The owner's checks**, on their iPad, iPhone and Mac with real Claude and Codex, following the design's §10:
   1. Four conversations, at least three on one Linux host, side by side on iPad and Mac.
-  2. One click in another window, then typing, with a hardware keyboard.
+  2. One click in another window, then typing, with a hardware keyboard. Typing also still works after using another app, locking the iPad, and detaching and reattaching the keyboard. The web app loses the keyboard there until it is force-closed.
   3. Allow, refuse and answer from grid, focus, home preview and phone, with both programs.
   4. A waiting session shows on every device within a few seconds, with today's alerts.
   5. An agent update during a reply does not interrupt it.
