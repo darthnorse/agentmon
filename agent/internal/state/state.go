@@ -35,8 +35,18 @@ type Reported struct {
 	Since          time.Time // when the state began
 }
 
+// program is whether Claude or Codex runs in a terminal.
+type program int
+
+const (
+	unseen  program = iota // as the login shell comes first after Keep
+	running                // seen, or heard by a hook
+	gone                   // until the next hook event, as another could follow
+)
+
 type paneState struct {
-	Reported        bool         // by a conversation: hook events do not count
+	Reported        bool // by a conversation: hook events do not count
+	Program         program
 	State           shared.State // "" until the first hook event after Keep
 	LastEvent       string
 	ClaudeSessionID string
@@ -122,9 +132,10 @@ func (m *Machine) Apply(ev Event) (shared.State, bool) {
 	}
 	ps.State = next
 	ps.LastEvent = ev.Name
-	if ev.ClaudeSessionID != ps.ClaudeSessionID {
+	if ev.ClaudeSessionID != ps.ClaudeSessionID || ps.Program == gone {
 		ps.Mode, ps.Model = "", ""
 	}
+	ps.Program = running
 	ps.ClaudeSessionID = ev.ClaudeSessionID
 	ps.Mode, ps.Model = cmp.Or(ev.Mode, ps.Mode), cmp.Or(ev.Model, ps.Model)
 	ps.Epoch = ev.Epoch
@@ -161,26 +172,26 @@ func (m *Machine) Forget(target, pane string) {
 
 // Keep is for a pane whose conversation goes on in a terminal. What it was is
 // Known until hooks say otherwise, as Claude tells its mode only with the first
-// message. The pane has no state until then, and without hooks it never gets one,
-// even when another program runs there.
+// message. The pane has no state until then, and without hooks it never gets one.
 func (m *Machine) Keep(target, pane, id, mode, model string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	k := key{target, pane}
 	delete(m.panes, k)
 	if id != "" {
-		m.panes[k] = paneState{ClaudeSessionID: id, Mode: mode, Model: model}
+		m.panes[k] = paneState{ClaudeSessionID: id, Mode: mode, Model: model, UpdatedAt: m.now()}
 	}
 }
 
 // Known is what hooks, or Keep, said last about the conversation in a terminal.
 // The mode can be out of date, as a change is only told with the next event. All
-// are empty for a pane that is a conversation here.
+// are empty for a pane that is a conversation here, and once the program has left:
+// Codex does not tell that it ends, nor before its first message that it runs.
 func (m *Machine) Known(target, pane string) (id, mode, model string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	ps := m.panes[key{target, pane}]
-	if ps.Reported {
+	if ps.Reported || ps.Program == gone {
 		return "", "", ""
 	}
 	return ps.ClaudeSessionID, ps.Mode, ps.Model
@@ -214,23 +225,26 @@ func (m *Machine) Rollup(target string, panes []string) shared.State {
 // Reconcile removes state for panes absent from a successful tmux discovery.
 // Only entries last updated at or before observedBefore are eligible, so a hook
 // that arrives while discovery is running is not deleted by the older snapshot.
-// Other targets are untouched.
-func (m *Machine) Reconcile(target string, livePanes []string, observedBefore time.Time) {
-	live := make(map[string]struct{}, len(livePanes))
-	for _, pane := range livePanes {
-		live[pane] = struct{}{}
-	}
+// Other targets are untouched. live has all panes, and whether Claude or Codex
+// runs in each. When it no longer does, nothing is Known, but the state stays:
+// what an npm install runs is called node.
+func (m *Machine) Reconcile(target string, live map[string]bool, observedBefore time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for k, ps := range m.panes {
-		if k.target != target {
+		if k.target != target || ps.UpdatedAt.After(observedBefore) {
 			continue
 		}
-		if _, ok := live[k.pane]; ok {
-			continue
-		}
-		if !ps.UpdatedAt.After(observedBefore) {
+		runs, found := live[k.pane]
+		switch {
+		case !found:
 			delete(m.panes, k)
+		case runs && ps.Program == unseen:
+			ps.Program = running
+			m.panes[k] = ps
+		case !runs && ps.Program == running:
+			ps.Program = gone
+			m.panes[k] = ps
 		}
 	}
 }

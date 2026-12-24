@@ -124,8 +124,8 @@ const (
 // POST /api/v1/servers/{id}/sessions/view (hub). View is how to go on with the
 // session's conversation, ViewConversation or ViewTerminal; a conversation that
 // is asked for ViewConversation starts again. Without Stop it is refused while
-// the agent works, waits for an answer or has background tasks. The agent returns
-// CreateSessionResponse.
+// the agent works, waits for an answer, has background tasks or has not read a
+// message. The agent returns CreateSessionResponse.
 type ViewRequest struct {
 	Name string `json:"name"`
 	View string `json:"view"`

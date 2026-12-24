@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -33,9 +34,10 @@ type viewHost struct {
 	home, folder  string
 	target        config.Target
 	machine       *state.Machine
+	watcher       *conversation.Watcher
 	conversations Conversations
 	respawns      atomic.Int32
-	view          http.Handler
+	view, list    http.Handler
 }
 
 func newViewHost(t *testing.T) *viewHost {
@@ -64,6 +66,7 @@ func newViewHost(t *testing.T) *viewHost {
 			Found:   func() []string { return []string{"claude", "codex"} },
 		},
 	}
+	h.watcher = conversation.NewWatcher(h.machine)
 	h.serve()
 	t.Cleanup(func() {
 		h.tmux("kill-server")
@@ -99,7 +102,22 @@ exec ` + conversationtest.Codex + ` "$@"
 
 // serve takes up what a test has changed in the conversations.
 func (h *viewHost) serve() {
-	h.view = ViewHandler(config.Config{Targets: []config.Target{h.target}}, h.run, h.machine, h.conversations)
+	cfg := config.Config{Targets: []config.Target{h.target}}
+	h.view = ViewHandler(cfg, h.run, h.machine, h.watcher, h.conversations)
+	h.list = SessionsHandler(cfg, func(ctx context.Context, opts tmux.DiscoverOpts) (tmux.Discovery, error) {
+		return tmux.DiscoverDetailed(ctx, h.run, opts)
+	}, h.machine, nil, h.watcher, h.conversations)
+}
+
+func (h *viewHost) listed() shared.Session {
+	h.t.Helper()
+	rr := httptest.NewRecorder()
+	h.list.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/sessions", nil))
+	var body shared.SessionList
+	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil || len(body.Sessions) != 1 {
+		h.t.Fatalf("listed %d %s", rr.Code, rr.Body)
+	}
+	return body.Sessions[0]
 }
 
 func (h *viewHost) run(ctx context.Context, args ...string) ([]byte, error) {
@@ -151,7 +169,7 @@ func (h *viewHost) mark() tmux.Mark {
 	return found.Conversations[h.pane("pane_id")]
 }
 
-// converse makes s a conversation, and reports it as the watcher would.
+// converse makes s a conversation that is watched.
 func (h *viewHost) converse(agent string, s conversation.Start) *conversationtest.App {
 	h.t.Helper()
 	s.Folder = h.folder
@@ -161,8 +179,9 @@ func (h *viewHost) converse(agent string, s conversation.Start) *conversationtes
 		h.t.Fatal(err)
 	}
 	h.tmux("resize-window", "-t", "=s:", "-x", "300", "-y", "50")
-	h.machine.Report("default", h.pane("pane_id"), state.Reported{State: shared.StateIdle})
-	return h.connect()
+	a := h.connect()
+	conversationtest.Eventually(h.t, "the state", func() bool { return h.listed().State == shared.StateIdle })
+	return a
 }
 
 func (h *viewHost) connect() *conversationtest.App {
@@ -182,6 +201,17 @@ func talked(a *conversationtest.App) *conversationtest.App {
 // pretend makes s a conversation whose program answers a quit with this.
 func (h *viewHost) pretend(quit func(*websocket.Conn)) {
 	h.t.Helper()
+	h.converseWith(func(conn *websocket.Conn) {
+		if _, _, err := conn.ReadMessage(); err == nil {
+			quit(conn)
+		}
+		conn.ReadMessage()
+	})
+}
+
+// converseWith makes s a conversation whose program is this, for each connection.
+func (h *viewHost) converseWith(serve func(*websocket.Conn)) {
+	h.t.Helper()
 	socket := listenUnix(h.t)
 	program := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := new(websocket.Upgrader).Upgrade(w, r, nil)
@@ -189,10 +219,7 @@ func (h *viewHost) pretend(quit func(*websocket.Conn)) {
 			return
 		}
 		defer conn.Close()
-		if _, _, err := conn.ReadMessage(); err == nil {
-			quit(conn)
-		}
-		conn.ReadMessage()
+		serve(conn)
 	})}
 	go program.Serve(socket)
 	h.t.Cleanup(func() { program.Close() })
@@ -452,6 +479,83 @@ func TestAnotherClaudeInTheTerminalIsLeftAlone(t *testing.T) {
 	}
 	if runs := h.pane("pane_current_command"); runs != "claude" {
 		t.Errorf("the pane runs %s", runs)
+	}
+}
+
+func TestAnotherCodexInTheTerminalIsLeftAlone(t *testing.T) {
+	t.Parallel()
+	h := newViewHost(t)
+	h.tmux("new-session", "-d", "-s", "s", "-x", "300", "-c", h.folder)
+	runs := func(command string) {
+		t.Helper()
+		conversationtest.Eventually(t, command, func() bool { return h.pane("pane_current_command") == command })
+	}
+	h.tmux("send-keys", "-t", "=s:", "codex resume first", "Enter")
+	runs("codex")
+	h.machine.Apply(state.Event{Target: "default", Pane: h.pane("pane_id"), Name: "Stop", ClaudeSessionID: "first"})
+	if !h.listed().CanConverse {
+		t.Error("the first cannot converse")
+	}
+	h.tmux("send-keys", "-t", "=s:", "C-d")
+	runs("bash")
+	h.listed()
+	h.tmux("send-keys", "-t", "=s:", "codex resume second", "Enter")
+	runs("codex")
+	if got := h.listed(); got.CanConverse || got.State != shared.StateDone {
+		t.Errorf("listed %+v", got)
+	}
+	for _, body := range []string{toConversation, stopForAConversation} {
+		h.refused(body, http.StatusConflict, unknownConversation)
+	}
+	runs("codex")
+}
+
+func TestNothingIsReportedAfterTheSwitch(t *testing.T) {
+	t.Parallel()
+	for body, kept := range map[string]string{toTerminal: "1", toConversation: ""} {
+		t.Run(body, func(t *testing.T) {
+			t.Parallel()
+			h := newViewHost(t)
+			switched, left := make(chan struct{}), make(chan struct{})
+			h.converseWith(func(conn *websocket.Conn) {
+				say := func(status string) {
+					conn.WriteJSON(map[string]string{"t": "state", "id": "1", "status": status})
+				}
+				say(conversation.StatusIdle)
+				read := make(chan error, 1)
+				go func() {
+					_, _, err := conn.ReadMessage()
+					read <- err
+				}()
+				select {
+				case err := <-read:
+					if err == nil {
+						hasQuit(conn, h.folder)
+						return
+					}
+				case <-switched:
+					say(conversation.StatusEnded)
+					<-read
+				}
+				close(left)
+			})
+			conversationtest.Eventually(t, "the state", func() bool { return h.listed().State == shared.StateIdle })
+			h.switched(body)
+			before := h.machine.Snapshot("")
+			close(switched)
+			select {
+			case <-left:
+			case <-time.After(5 * time.Second):
+				t.Error("the old conversation is still watched")
+			}
+			if now := h.machine.Snapshot(""); len(before) != 0 || len(now) != 0 {
+				t.Errorf("the state was %+v, is %+v", before, now)
+			}
+			h.listed()
+			if id, _, _ := h.machine.Known("default", h.pane("pane_id")); id != kept {
+				t.Errorf("known: %q, want %q", id, kept)
+			}
+		})
 	}
 }
 

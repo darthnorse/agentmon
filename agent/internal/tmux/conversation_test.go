@@ -193,26 +193,41 @@ func TestRespawnKeepsThePane(t *testing.T) {
 	}
 }
 
-func TestRespawnInAFolderThatLooksLikeAFormat(t *testing.T) {
+func TestFoldersThatTmuxWouldChange(t *testing.T) {
 	home := ownTmux(t)
 	ctx := context.Background()
-	if err := CreateSession(ctx, ExecRunner, conversationSocket, "s", home, "sleep 600"); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"C#Projects", "a##b", "#{pane_id}", "#[bold]", "##[bold]"} {
-		folder := filepath.Join(home, name)
+	mark := Mark{Agent: "claude", Socket: "/s/1.sock"}
+	for _, name := range []string{"C#Projects", "a##b", "#{pane_id}", "#[bold]", "##[bold]", "semi;", "dbl;;", `back\;`, "#;"} {
+		folder, session := filepath.Join(home, name), fmt.Sprintf("s%x", name)
 		if err := os.Mkdir(folder, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := Respawn(ctx, ExecRunner, conversationSocket, "%0", folder, "pwd >"+Quote(folder+".txt")+"; sleep 601", nil); err != nil {
-			t.Fatal(err)
-		}
-		var got []byte
-		for deadline := time.Now().Add(5 * time.Second); len(got) == 0 && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
-			got, _ = os.ReadFile(folder + ".txt")
-		}
-		if filepath.Base(strings.TrimSpace(string(got))) != name {
-			t.Errorf("started in %q, want %q", got, folder)
+		for how, start := range map[string]func(string) error{
+			"CreateSession": func(command string) error {
+				return CreateSession(ctx, ExecRunner, conversationSocket, session, folder, command)
+			},
+			"CreateConversation": func(command string) error {
+				return CreateConversation(ctx, ExecRunner, conversationSocket, session+"-talk", folder, command, mark)
+			},
+			"Respawn": func(command string) error {
+				if err := CreateSession(ctx, ExecRunner, conversationSocket, session+"-again", home, "sleep 600"); err != nil {
+					return err
+				}
+				return Respawn(ctx, ExecRunner, conversationSocket, "="+session+"-again:", folder, command, nil)
+			},
+		} {
+			file := folder + "." + how
+			if err := start("pwd >" + Quote(file) + "; sleep 601"); err != nil {
+				t.Errorf("%s in %s: %v", how, name, err)
+				continue
+			}
+			var got []byte
+			for deadline := time.Now().Add(5 * time.Second); len(got) == 0 && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+				got, _ = os.ReadFile(file)
+			}
+			if filepath.Base(strings.TrimSpace(string(got))) != name {
+				t.Errorf("%s started in %q, want %q", how, got, folder)
+			}
 		}
 	}
 }

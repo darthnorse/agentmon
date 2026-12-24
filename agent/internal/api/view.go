@@ -31,9 +31,10 @@ var quitTimeout = 15 * time.Second
 var errNoAnswer = errors.New("The conversation does not answer.")
 
 // ViewHandler serves POST /sessions/view?target=<label>, which goes on with the
-// session's conversation in the other view, in the same pane. The machine
-// is the one that hooks and conversations report to.
-func ViewHandler(cfg config.Config, run tmux.Runner, m *state.Machine, conversations Conversations) http.HandlerFunc {
+// session's conversation in the other view, in the same pane. The machine is
+// the one that hooks and conversations report to, and the watcher the one of the
+// SessionsHandler.
+func ViewHandler(cfg config.Config, run tmux.Runner, m *state.Machine, watcher *conversation.Watcher, conversations Conversations) http.HandlerFunc {
 	var switching sync.Map // sessions, by target and name
 	return func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, maxCreateBody)
@@ -68,7 +69,7 @@ func ViewHandler(cfg config.Config, run tmux.Runner, m *state.Machine, conversat
 		// quit already, and nothing else would take its place.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), viewTimeout)
 		defer cancel()
-		err := conversations.view(ctx, run, m, discoverOpts(cfg, t), req)
+		err := conversations.view(ctx, run, m, watcher, discoverOpts(cfg, t), req)
 		var refusal conversation.Refusal
 		switch {
 		case errors.As(err, &refusal):
@@ -92,7 +93,7 @@ func ViewHandler(cfg config.Config, run tmux.Runner, m *state.Machine, conversat
 }
 
 // view returns a conversation.Refusal if the session has to stay as it is.
-func (c Conversations) view(ctx context.Context, run tmux.Runner, m *state.Machine, opts tmux.DiscoverOpts, req shared.ViewRequest) error {
+func (c Conversations) view(ctx context.Context, run tmux.Runner, m *state.Machine, watcher *conversation.Watcher, opts tmux.DiscoverOpts, req shared.ViewRequest) error {
 	found, err := tmux.DiscoverDetailed(ctx, run, opts)
 	if err != nil {
 		return err
@@ -120,12 +121,13 @@ func (c Conversations) view(ctx context.Context, run tmux.Runner, m *state.Machi
 			if err := c.converse(ctx, run, opts.SocketName, pane, mark.Agent, start, nil); err != nil {
 				return err
 			}
-			m.Forget(opts.TargetLabel, pane)
+			watcher.Drop(opts.TargetLabel, pane)
 			return nil
 		}
 		if err := tmux.Respawn(ctx, run, opts.SocketName, pane, start.Folder, terminalCommand(mark.Agent, start, c.Root), nil); err != nil {
 			return err
 		}
+		watcher.Drop(opts.TargetLabel, pane) // or its last report could replace what is kept
 		m.Keep(opts.TargetLabel, pane, start.ID, start.Mode, start.Model)
 		return nil
 	}

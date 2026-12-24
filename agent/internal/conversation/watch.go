@@ -75,6 +75,16 @@ func (w *Watcher) connect(target string, marks map[string]tmux.Mark) {
 	}
 }
 
+// Drop is for a pane that was given something else to run. Nothing that its
+// conversation said is reported after this.
+func (w *Watcher) Drop(target, pane string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if p := (paneKey{target, pane}); w.watched[p] != nil {
+		w.drop(p)
+	}
+}
+
 func (w *Watcher) drop(p paneKey) {
 	w.watched[p].drop()
 	delete(w.watched, p)

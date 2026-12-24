@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
-	"regexp"
 	"strconv"
 	"strings"
 )
@@ -26,22 +25,9 @@ const (
 func CreateConversation(ctx context.Context, run Runner, socket, name, cwd, command string, m Mark) error {
 	// Without "=" and ":" this could be another session whose name starts alike.
 	pane := "=" + name + ":"
-	return newSession(ctx, run, with(socketArgs(socket), "new-session", "-d", "-s", name, "-c", cwd, "--", command,
+	return newSession(ctx, run, with(socketArgs(socket), "new-session", "-d", "-s", name, "-c", literal(cwd), "--", command,
 		";", "set-option", "-p", "-t", pane, agentOption, m.Agent,
 		";", "set-option", "-p", "-t", pane, socketOption, m.Socket), command)
-}
-
-// tmux expands formats in a folder: ## is one #, except before [, where it leaves
-// every # as it is.
-var hashes = regexp.MustCompile(`#+\[?`)
-
-func literal(folder string) string {
-	return hashes.ReplaceAllStringFunc(folder, func(found string) string {
-		if strings.HasSuffix(found, "[") {
-			return found
-		}
-		return found + found
-	})
 }
 
 // Respawn ends what runs in a pane and starts a command there. A pane without a

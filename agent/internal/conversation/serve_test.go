@@ -448,9 +448,8 @@ func TestAConnectionThatStopsReadingIsClosed(t *testing.T) {
 
 func TestQuitIsRefusedWhileBusy(t *testing.T) {
 	for name, busy := range map[string]func(*Conversation){
-		"working":          func(c *Conversation) { c.SetStatus(StatusWorking) },
-		"waiting":          func(c *Conversation) { c.SetStatus(StatusWaiting) },
-		"message not read": func(c *Conversation) { c.Put(Item{ID: "m", Kind: "user", Text: "hello", Unread: true}) },
+		"working": func(c *Conversation) { c.SetStatus(StatusWorking) },
+		"waiting": func(c *Conversation) { c.SetStatus(StatusWaiting) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := New("claude", time.Now)
@@ -551,6 +550,28 @@ func TestQuitHasNoIDWithoutAMessage(t *testing.T) {
 				got, err := Quit(t.Context(), path, true)
 				if want := (Start{ID: tc.want, Folder: "/work", Model: "opus", Mode: "plan"}); err != nil || got != want {
 					t.Errorf("got %+v, %v, want %+v", got, err, want)
+				}
+			}
+		})
+	}
+}
+
+func TestQuitDoesNotLoseAnUnreadMessage(t *testing.T) {
+	for _, status := range []string{StatusIdle, StatusEnded} {
+		t.Run(status, func(t *testing.T) {
+			c := New("claude", time.Now)
+			c.Put(Item{ID: "m", Kind: "user", Text: "hello", Unread: true})
+			c.SetStatus(status)
+			a, path := serve(t, c)
+			_, err := Quit(t.Context(), path, false)
+			var refusal Refusal
+			if !errors.As(err, &refusal) || refusal.Error() != "A message has not been read yet." {
+				t.Errorf("got %v", err)
+			}
+			wantCalls(t, a)
+			for _, stop := range []bool{true, false} { // the second repeats the first
+				if _, err := Quit(t.Context(), path, stop); err != nil {
+					t.Errorf("stop %v gives %v", stop, err)
 				}
 			}
 		})

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -30,7 +31,7 @@ var ErrSessionExists = errors.New("session already exists")
 // cwd (ValidateCwd); CreateSession is the exec boundary, not the policy boundary.
 // A tmux "duplicate session" failure is mapped to ErrSessionExists.
 func CreateSession(ctx context.Context, run Runner, socket, name, cwd, command string) error {
-	args := with(socketArgs(socket), "new-session", "-d", "-s", name, "-c", cwd)
+	args := with(socketArgs(socket), "new-session", "-d", "-s", name, "-c", literal(cwd))
 	if command != "" {
 		// "--" ends option parsing: without it tmux consumes a leading-dash
 		// command as new-session flags ("-x …" fails "width invalid"; "-e…"
@@ -38,6 +39,24 @@ func CreateSession(ctx context.Context, run Runner, socket, name, cwd, command s
 		args = append(args, "--", command)
 	}
 	return newSession(ctx, run, args, command)
+}
+
+// tmux expands formats in a folder: ## is one #, except before [, where it leaves
+// every # as it is.
+var hashes = regexp.MustCompile(`#+\[?`)
+
+// literal is a folder for the -c of a tmux command. A last ; would end the command.
+func literal(folder string) string {
+	folder = hashes.ReplaceAllStringFunc(folder, func(found string) string {
+		if strings.HasSuffix(found, "[") {
+			return found
+		}
+		return found + found
+	})
+	if before, ended := strings.CutSuffix(folder, ";"); ended {
+		return before + `\;`
+	}
+	return folder
 }
 
 func newSession(ctx context.Context, run Runner, args []string, command string) error {

@@ -76,7 +76,7 @@ func SessionsHandler(cfg config.Config, discover Discoverer, m *state.Machine, s
 			sessions = []shared.Session{}
 		}
 		if m != nil && !discovery.Partial {
-			m.Reconcile(t.Label, discoveredPaneIDs(sessions), discoveryStartedAt)
+			m.Reconcile(t.Label, livePanes(sessions), discoveryStartedAt)
 		}
 		if watcher != nil {
 			if discovery.Partial {
@@ -94,10 +94,15 @@ func SessionsHandler(cfg config.Config, discover Discoverer, m *state.Machine, s
 	}
 }
 
-func discoveredPaneIDs(sessions []shared.Session) []string {
-	var panes []string
+// livePanes has all panes, and whether Claude or Codex runs in each.
+func livePanes(sessions []shared.Session) map[string]bool {
+	panes := map[string]bool{}
 	for _, session := range sessions {
-		panes = append(panes, sessionPaneIDs(session)...)
+		for _, window := range session.Windows {
+			for _, pane := range window.Panes {
+				panes[pane.ID] = pane.Conversation != "" || uncheckedModes[pane.Command] != ""
+			}
+		}
 	}
 	return panes
 }

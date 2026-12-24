@@ -79,9 +79,10 @@ const readLimit = 1 << 20
 
 // Shown to the user as they are.
 var (
-	ErrBusy  = Refusal("The agent is working or waiting for an answer.")
-	errEnded = errors.New("The agent is not running.")
-	errTasks = errors.New("Background tasks are still running.")
+	ErrBusy   = Refusal("The agent is working or waiting for an answer.")
+	errEnded  = errors.New("The agent is not running.")
+	errTasks  = errors.New("Background tasks are still running.")
+	errUnread = errors.New("A message has not been read yet.")
 )
 
 type server struct {
@@ -353,6 +354,9 @@ func (s *server) quit(conn *websocket.Conn, l *listener, stop bool) error {
 		return nil
 	}
 	if !s.over {
+		if !stop && len(s.c.unread()) > 0 {
+			return errUnread // it would be lost, where a restart sends it
+		}
 		if err := s.close(stop); err != nil {
 			return err
 		}

@@ -1,6 +1,7 @@
 package state
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -125,7 +126,7 @@ func TestReconcileRemovesOnlyAbsentOlderPanesForTarget(t *testing.T) {
 	m.Apply(Event{Target: "dev", Pane: "%raced", Name: "SessionStart", At: base.Add(2 * time.Second)})
 	m.Apply(Event{Target: "other", Pane: "%other", Name: "Stop", At: base})
 
-	m.Reconcile("dev", []string{"%live"}, base.Add(time.Second))
+	m.Reconcile("dev", map[string]bool{"%live": true}, base.Add(time.Second))
 
 	if _, ok := m.Pane("dev", "%live"); !ok {
 		t.Fatal("live pane was pruned")
@@ -328,6 +329,55 @@ func TestKeptIsKnownUntilHooksSayOtherwise(t *testing.T) {
 				if got := m.Snapshot("dev"); len(got) != 1 || got[0].State != shared.StateIdle || got[0].TransitionSeq != 1 || got[0].DoneSeq != 0 {
 					t.Errorf("snapshot after the event = %+v", got)
 				}
+			}
+		})
+	}
+}
+
+func TestNothingIsKnownOnceTheProgramHasLeft(t *testing.T) {
+	start := fixedNow()()
+	at := func(second int) time.Time { return start.Add(time.Duration(second) * time.Second) }
+	shell, runs := map[string]bool{"%0": false}, map[string]bool{"%0": true}
+	hook := func(second int, id, mode string) func(*Machine) {
+		return func(m *Machine) {
+			m.Apply(Event{Target: "dev", Pane: "%0", Name: "Stop", ClaudeSessionID: id, Mode: mode, At: at(second)})
+		}
+	}
+	keep := func(m *Machine) { m.Keep("dev", "%0", "one", "plan", "opus") } // at 0
+	listing := func(second int, live map[string]bool) func(*Machine) {
+		return func(m *Machine) {
+			before := m.Snapshot("")
+			m.Reconcile("dev", live, at(second))
+			if after := m.Snapshot(""); !slices.Equal(after, before) {
+				t.Errorf("the state was %+v, is %+v", before, after)
+			}
+		}
+	}
+	for name, c := range map[string]struct {
+		steps    []func(*Machine)
+		id, mode string
+	}{
+		"it still runs":                   {[]func(*Machine){hook(1, "one", "plan"), listing(2, runs)}, "one", "plan"},
+		"it has left":                     {[]func(*Machine){hook(1, "one", "plan"), listing(2, shell)}, "", ""},
+		"another one follows":             {[]func(*Machine){hook(1, "one", "plan"), listing(2, shell), listing(3, runs)}, "", ""},
+		"another one speaks":              {[]func(*Machine){hook(1, "one", "plan"), listing(2, shell), hook(3, "two", "")}, "two", ""},
+		"it speaks again":                 {[]func(*Machine){hook(1, "one", "plan"), listing(2, shell), hook(3, "one", ""), listing(4, runs)}, "one", ""},
+		"a listing from before the event": {[]func(*Machine){hook(2, "one", "plan"), listing(1, shell)}, "one", "plan"},
+		"another target": {[]func(*Machine){hook(1, "one", "plan"), func(m *Machine) {
+			m.Reconcile("prod", shell, at(2))
+		}}, "one", "plan"},
+		"kept, the login shell":       {[]func(*Machine){keep, listing(1, shell), listing(2, runs)}, "one", "plan"},
+		"kept, seen, then left":       {[]func(*Machine){keep, listing(1, runs), listing(2, shell), listing(3, runs)}, "", ""},
+		"kept during a listing":       {[]func(*Machine){keep, listing(-1, runs), listing(1, shell)}, "one", "plan"},
+		"kept after another had left": {[]func(*Machine){hook(-2, "two", ""), listing(-1, shell), keep}, "one", "plan"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := New(fixedNow())
+			for _, step := range c.steps {
+				step(m)
+			}
+			if id, mode, _ := m.Known("dev", "%0"); id != c.id || mode != c.mode {
+				t.Errorf("known: %q, %q, want %q, %q", id, mode, c.id, c.mode)
 			}
 		})
 	}
