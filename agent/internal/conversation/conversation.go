@@ -320,7 +320,6 @@ func (c *Conversation) open(l *listener, id string) {
 
 const notHere = "This is not in the conversation."
 
-// reply sends a message to one listener only.
 func (c *Conversation) reply(l *listener, message any) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

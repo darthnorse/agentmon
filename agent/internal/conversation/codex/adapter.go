@@ -113,7 +113,6 @@ func (a *adapter) Close() {
 	}
 }
 
-// run is one process, from its start to its end.
 type run struct {
 	c       *conversation.Conversation
 	process *conversation.Process

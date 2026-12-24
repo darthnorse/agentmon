@@ -78,7 +78,6 @@ func (c *thread) untilMethod(method string) (kinds []string, params message) {
 	}
 }
 
-// begin starts a turn and returns its id.
 func (c *thread) begin(clientID, text string) string {
 	c.t.Helper()
 	c.write(fmt.Sprintf(`{"id":3,"method":"turn/start","params":{"threadId":%q,"clientUserMessageId":%q,"input":[{"type":"text","text":%q}]}}`, c.id, clientID, text))

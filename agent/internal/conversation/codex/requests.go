@@ -25,10 +25,8 @@ const (
 // noMethod is the JSON-RPC error for a request that the receiver does not know.
 var noMethod = map[string]any{"code": -32601, "message": "AgentMon does not answer this."}
 
-// noAnswers is the answer to questions that the user did not answer.
 var noAnswers = map[string]any{"answers": map[string]any{}}
 
-// request is something that waits for the user.
 type request struct {
 	id        json.RawMessage // nil if Codex has ended its turn or goes on, and only a message answers it
 	method    string

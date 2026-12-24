@@ -15,7 +15,6 @@ import (
 	"agentmon/agent/internal/conversation/conversationtest"
 )
 
-// store puts a history where Claude keeps it.
 func store(t *testing.T, home, id, lines string) {
 	t.Helper()
 	folder := filepath.Join(home, "projects", "-work")
