@@ -54,14 +54,6 @@ type fakeAgent struct {
 	stateErr    map[string]error
 	sessionsErr map[string]error
 	stateCalls  atomic.Int64 // total State() invocations; atomic to avoid data races under -race
-	health      map[string]shared.AgentHealth
-	healthErr   error
-	healthCalls atomic.Int64
-}
-
-func (f *fakeAgent) Health(_ context.Context, srv db.Server) (shared.AgentHealth, error) {
-	f.healthCalls.Add(1)
-	return f.health[srv.ID], f.healthErr
 }
 
 func (f *fakeAgent) State(_ context.Context, srv db.Server, _ string) (shared.AgentState, error) {
@@ -791,76 +783,35 @@ func TestPollerNoTouchWhileBackedOff(t *testing.T) {
 
 // ─── Programs for conversations ─────────────────────────────────────────────
 
-func programsFixture() (p *Poller, agent *fakeAgent, pass func(time.Duration)) {
+func TestPollerKeepsTheProgramsOfTheLastState(t *testing.T) {
 	lister := &fakeLister{
 		servers: []registry.ServerSummary{{ID: "s"}},
 		get:     map[string]db.Server{"s": {ID: "s"}},
 	}
-	agent = &fakeAgent{
-		stateErr: map[string]error{},
-		health:   map[string]shared.AgentHealth{"s": {Conversations: &[]string{"claude"}}},
-	}
+	agent := &fakeAgent{state: map[string]shared.AgentState{}, stateErr: map[string]error{}}
 	clk := time.Unix(100, 0)
-	p = NewPoller(lister, agent, &fakeStore{}, NewProjection(), time.Second, func() time.Time { return clk }, nil)
-	return p, agent, func(d time.Duration) { clk = clk.Add(d) }
-}
-
-func wantPrograms(t *testing.T, p *Poller, when string, want *[]string) {
-	t.Helper()
-	if got := p.Conversations("s"); !reflect.DeepEqual(got, want) {
-		t.Errorf("%s: programs %v, want %v", when, got, want)
+	p := NewPoller(lister, agent, &fakeStore{}, NewProjection(), time.Second, func() time.Time { return clk }, nil)
+	if got := p.Conversations("s"); got != nil {
+		t.Errorf("before the first visit: programs %v", *got)
 	}
-}
-
-func TestPollerAsksForProgramsOnceAMinute(t *testing.T) {
-	p, agent, pass := programsFixture()
-	wantPrograms(t, p, "before the first visit", nil)
-	p.Tick(context.Background())
-	wantPrograms(t, p, "after the first visit", &[]string{"claude"})
-
-	agent.health["s"] = shared.AgentHealth{Conversations: &[]string{"claude", "codex"}}
-	for range 59 {
-		pass(time.Second)
+	for _, now := range []struct {
+		when string
+		err  error
+		says *[]string
+		want *[]string
+	}{
+		{"just started", nil, &[]string{}, &[]string{}},
+		{"a poll later", nil, &[]string{"claude"}, &[]string{"claude"}},
+		{"unreachable", errors.New("connection refused"), nil, nil},
+		{"back again", nil, &[]string{"claude"}, &[]string{"claude"}},
+		{"replaced by one without a state", registry.ErrStateUnsupported, nil, nil},
+		{"one that is too old", nil, nil, nil},
+	} {
+		agent.stateErr["s"], agent.state["s"] = now.err, shared.AgentState{Conversations: now.says}
+		clk = clk.Add(time.Second)
 		p.Tick(context.Background())
+		if got := p.Conversations("s"); !reflect.DeepEqual(got, now.want) {
+			t.Errorf("%s: programs %v, want %v", now.when, got, now.want)
+		}
 	}
-	if n := agent.healthCalls.Load(); n != 1 {
-		t.Errorf("asked %d times in the first minute", n)
-	}
-	pass(time.Second)
-	p.Tick(context.Background())
-	wantPrograms(t, p, "after a minute", &[]string{"claude", "codex"})
-	if n := agent.healthCalls.Load(); n != 2 {
-		t.Errorf("asked %d times after a minute", n)
-	}
-}
-
-func TestPollerRemembersThatAnAgentIsOld(t *testing.T) {
-	p, agent, pass := programsFixture()
-	agent.health["s"] = shared.AgentHealth{OK: true}
-	p.Tick(context.Background())
-	pass(time.Second)
-	p.Tick(context.Background())
-	wantPrograms(t, p, "old agent", nil)
-	if n := agent.healthCalls.Load(); n != 1 {
-		t.Errorf("asked %d times", n)
-	}
-}
-
-func TestPollerDropsProgramsOfAServerItCannotReach(t *testing.T) {
-	p, agent, pass := programsFixture()
-	p.Tick(context.Background())
-	agent.stateErr["s"] = errors.New("connection refused")
-	pass(time.Second)
-	p.Tick(context.Background())
-	wantPrograms(t, p, "unreachable", nil)
-
-	delete(agent.stateErr, "s")
-	pass(time.Second)
-	p.Tick(context.Background())
-	wantPrograms(t, p, "back again", &[]string{"claude"})
-
-	agent.healthErr = errors.New("timeout")
-	pass(time.Minute)
-	p.Tick(context.Background())
-	wantPrograms(t, p, "no health", nil)
 }

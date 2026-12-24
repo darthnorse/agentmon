@@ -18,4 +18,6 @@ type PaneState struct {
 // AgentState is the agent's GET /state response: the per-pane snapshot the hub polls.
 type AgentState struct {
 	Panes []PaneState `json:"panes"`
+	// Conversations is as in AgentHealth.
+	Conversations *[]string `json:"conversations,omitempty"`
 }

@@ -224,7 +224,7 @@ Item kinds are few: the owner's message, agent text, activity, request, notice. 
 - Creating: `CreateSessionRequest` gets an optional `agent` (`claude` or `codex`), exclusive with `command`.
 - Switching: `POST …/sessions/view` with the session's name and the wanted view. The agent restarts the session's pane with the other program and the same conversation id. It answers 409 while the agent is working or waiting, unless the request says to stop it first. With no conversation id, a conversation becomes a fresh terminal, and a terminal cannot become a conversation. For a terminal, the id and the mode come from the hooks; confirm in phase 1 that they carry the mode, and otherwise ask first.
 - `shared.Pane` gets an optional `conversation` (`claude` or `codex`). `shared.Session` gets an optional `canConverse`, meaning a terminal that can be opened as a conversation.
-- The agent's health answer lists which programs the host has, and that it supports conversations. The hub passes this on per server.
+- The agent's health and state answers list which programs the host has, and that it supports conversations. The hub passes this on per server.
 - A conversation keeps running its old version after the agent is updated, so the agent and app must accept older conversations: fields are only ever added, unknown ones are ignored, and the state says which version it is.
 - All fields are additive. Old agents, hubs and apps keep working; an old app shows a conversation as the terminal in §6.5.
 

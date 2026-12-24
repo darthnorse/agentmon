@@ -118,7 +118,7 @@ func main() {
 	mux.Handle("POST /sessions/kill", api.RequireBearer(cfg.HubToken, api.KillSessionHandler(cfg, killSession, captureUsage)))
 	mux.Handle("POST /sessions/view", api.RequireBearer(cfg.HubToken, api.ViewHandler(cfg, tmux.ExecRunner, machine, watcher, conversations)))
 	mux.Handle("POST /worktrees/teardown", api.RequireBearer(cfg.HubToken, api.WorktreeTeardownHandler(cfg, teardownWorktree)))
-	mux.Handle("GET /state", api.RequireBearer(cfg.HubToken, api.StateHandler(cfg, machine)))
+	mux.Handle("GET /state", api.RequireBearer(cfg.HubToken, api.StateHandler(cfg, machine, conversations.Found)))
 	mux.Handle("GET /orchestrator/reports", api.RequireBearer(cfg.HubToken, report.DrainHandler(cfg, reportStore)))
 
 	verifier := directive.NewVerifier(cfg.ServerID, []byte(cfg.DirectiveKey), nil)
