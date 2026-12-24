@@ -233,13 +233,14 @@ import Observation
         guard let unconfirmed else { return }
         if index(of: unconfirmed.id) != nil {
             confirm(unconfirmed.id)
-        } else if hasEarlier, !isSending {
+        } else if hasEarlier, !isSending, lookedFor != unconfirmed.id {
             lookedFor = unconfirmed.id
             connection.send(OutgoingMessage(.open, id: unconfirmed.id))
         }
     }
 
     private func confirm(_ id: String) {
+        if id == lookedFor { lookedFor = nil }
         guard let message = unconfirmed, message.id == id else { return }
         unconfirmed = nil
         isSending = false

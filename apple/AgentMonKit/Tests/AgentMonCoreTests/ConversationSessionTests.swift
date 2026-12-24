@@ -202,6 +202,32 @@ import TestSupport
         #expect(it.log == ["confirmed hi"])
     }
 
+    @Test func aMessageIsLookedForOnceAtATime() {
+        let it = Fixture()
+        let id = it.send("hi")
+        it.emit(.dropped)
+        it.connect([text("y")], earlier: true)
+        it.receive(.state(state(), items: [text("z")], earlier: true))
+        #expect(it.connection.sent.count { $0 == OutgoingMessage(.open, id: id) } == 1)
+        it.send("hi")
+        for _ in it.connection.sent.filter({ $0.t == .open }) {
+            it.receive(.refused(id: id, reason: "This is not in the conversation."))
+        }
+        #expect(it.session.refusal == nil)
+        #expect(it.session.isSending)
+    }
+
+    @Test func aMessageThatWasFoundCanStillBeRefused() {
+        let it = Fixture()
+        let id = it.send("hi")
+        it.emit(.dropped)
+        it.connect([text("z")], earlier: true)
+        it.receive(.full(message(id, "hi")))
+        it.receive(.refused(id: id, reason: "Claude is not running."))
+        #expect(it.session.refusal == "Claude is not running.")
+        #expect(it.log == ["confirmed hi", "taken back hi"])
+    }
+
     @Test func onlyTheSameTextKeepsItsId() {
         let it = Fixture()
         let first = it.send("hi")
