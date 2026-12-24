@@ -111,7 +111,8 @@ func TestLoginShellRunsAQuotedPath(t *testing.T) {
 			}
 			cmd := exec.Command(shell, "-c", LoginShell(Quote(program, "it's", "", "a  b")))
 			cmd.Env = []string{"HOME=" + t.TempDir(), "SHELL=" + shell, "PATH=/usr/bin:/bin"}
-			if out, err := cmd.Output(); err != nil || string(out) != "it's||a  b|" {
+			// A system-wide profile may print a greeting before the command.
+			if out, err := cmd.Output(); err != nil || !strings.HasSuffix("\n"+string(out), "\nit's||a  b|") {
 				t.Errorf("got %q, %v", out, err)
 			}
 		})

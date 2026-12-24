@@ -416,15 +416,19 @@ func TestAProgramThatDoesNotReadIsEnded(t *testing.T) {
 }
 
 // answersLate is a program that answers the first message once there is a file
-// named go.
+// named go. Unless that answer is an error, it then begins a turn with it.
 func answersLate(t *testing.T, before, answer string) app {
 	t.Helper()
+	took := ""
+	if !strings.HasPrefix(answer, `"error"`) {
+		took = `id=$(echo "$message" | sed 's/.*"clientUserMessageId":"\([^"]*\)".*/\1/')
+` + strings.ReplaceAll("echo '"+turnBegins, "u1", "u2") + `'
+echo '{"method":"item/started","params":{"threadId":"t1","turnId":"u2","item":{"type":"userMessage","clientId":"'$id'","content":[{"type":"text","text":"hello"}]}}}'
+`
+	}
 	a := open(t, conversationtest.Script(t, begins+before+`read message; echo "$message" >log
 `+conversationtest.WaitFor("go")+`echo '{"id":5,`+answer+`}'
-id=$(echo "$message" | sed 's/.*"clientUserMessageId":"\([^"]*\)".*/\1/')
-`+strings.ReplaceAll("echo '"+turnBegins, "u1", "u2")+`'
-echo '{"method":"item/started","params":{"threadId":"t1","turnId":"u2","item":{"type":"userMessage","clientId":"'$id'","content":[{"type":"text","text":"hello"}]}}}'
-exec cat >>log`), conversation.Start{Mode: "plan"})
+`+took+`exec cat >>log`), conversation.Start{Mode: "plan"})
 	a.adapter.patience = 50 * time.Millisecond
 	return a
 }

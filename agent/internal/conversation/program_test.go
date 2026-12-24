@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"testing/synctest"
@@ -54,7 +55,8 @@ func TestPaneCommand(t *testing.T) {
 	} {
 		cmd := exec.Command("bash", "-c", got)
 		cmd.Env = []string{"HOME=" + t.TempDir(), "SHELL=/bin/bash", "PATH=/usr/bin:/bin"}
-		if out, err := cmd.Output(); err != nil || string(out) != "conversation "+want+"\n" {
+		// A system-wide profile may print a greeting before the command.
+		if out, err := cmd.Output(); err != nil || !strings.HasSuffix("\n"+string(out), "\nconversation "+want+"\n") {
 			t.Errorf("%s runs %q, %v; want %q", got, out, err, want)
 		}
 	}
