@@ -36,11 +36,8 @@ const (
 const conversationsUnsupported = "Update the agent on this server to use conversations."
 
 const (
-	relayWriteWait   = 10 * time.Second
-	relayDialTimeout = 10 * time.Second
-	// relayBrowserReadLimit caps untrusted browser→hub frames (keystrokes/control);
-	// 1 MiB is generous and matches the agent's own inbound read limit.
-	relayBrowserReadLimit  = 1 << 20
+	relayWriteWait         = 10 * time.Second
+	relayDialTimeout       = 10 * time.Second
 	defaultRelayPongWait   = 60 * time.Second
 	defaultRelayPingPeriod = 20 * time.Second // must stay < defaultRelayPongWait
 )
@@ -310,7 +307,7 @@ func agentWSURL(rawURL string, address PaneAddress, paneID, target string, resto
 // agentFrames so G3's select wakes up and returns if it was blocked there.  The
 // main path then drains the remaining two done sends before returning.
 func relayPanes(browser, agent *websocket.Conn, pongWait, pingPeriod time.Duration, si *relayStateInfo) {
-	browser.SetReadLimit(relayBrowserReadLimit)
+	browser.SetReadLimit(shared.MaxAppMessage)
 	agent.SetReadLimit(shared.MaxAgentMessage)
 	armLiveness(browser, pongWait)
 	armLiveness(agent, pongWait)

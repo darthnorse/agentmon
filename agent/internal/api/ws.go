@@ -220,7 +220,7 @@ func writePump(ctx context.Context, cancel context.CancelFunc, conn *websocket.C
 }
 
 func readPump(cancel context.CancelFunc, conn *websocket.Conn, cc PaneConn, mode string, resized func()) {
-	conn.SetReadLimit(1 << 20)
+	conn.SetReadLimit(shared.MaxAppMessage)
 	for {
 		mt, data, err := conn.ReadMessage()
 		if err != nil {

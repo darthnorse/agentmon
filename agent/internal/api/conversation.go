@@ -13,8 +13,6 @@ import (
 	"agentmon/shared"
 )
 
-const appReadLimit = 1 << 20
-
 // ConversationHandler serves WS /panes/{paneId}/conversation, which relays the
 // conversation in a pane without reading it. verifier must be the one that the
 // terminals use, or a directive could be used once at each address.
@@ -64,7 +62,7 @@ func ConversationHandler(cfg config.Config, verifier *directive.Verifier, discov
 
 // relayConversation returns once either side has closed, with both closed.
 func relayConversation(app, program *websocket.Conn) {
-	app.SetReadLimit(appReadLimit)
+	app.SetReadLimit(shared.MaxAppMessage)
 	program.SetReadLimit(shared.MaxAgentMessage)
 	ended := make(chan struct{}, 2)
 	pass := func(from, to *websocket.Conn) {

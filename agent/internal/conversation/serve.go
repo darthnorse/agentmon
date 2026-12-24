@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"agentmon/shared"
 )
 
 // Adapter speaks to one program. It calls the Conversation as things happen,
@@ -74,8 +76,6 @@ type Answer struct {
 
 // maxSocketPath is what macOS allows; Linux allows a few bytes more.
 const maxSocketPath = 103
-
-const readLimit = 1 << 20
 
 // Shown to the user as they are.
 var (
@@ -155,7 +155,7 @@ func (s *server) connect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.Close()
-	conn.SetReadLimit(readLimit)
+	conn.SetReadLimit(shared.MaxAppMessage)
 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()

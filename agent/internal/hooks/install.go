@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"agentmon/agent/internal/config"
+	"agentmon/agent/internal/tmux"
 )
 
 // Marker tags AgentMon-installed hook commands so install is idempotent and
@@ -58,12 +59,6 @@ func eventsFor(provider Provider) ([]string, error) {
 	}
 }
 
-// shellSingleQuote wraps s in single quotes for safe shell interpolation.
-// Embedded single quotes use the standard shell close/escape/reopen form.
-func shellSingleQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
 // Command builds the shell command the coding agent runs for each hook event. It pipes the
 // event JSON (stdin) to the agent and carries pane/socket correlation in headers.
 // curl failures are swallowed (|| true) so a hook never fails the coding agent's turn.
@@ -77,10 +72,10 @@ func Command(cfg config.Config) (string, error) {
 	var authHeader string
 	if cfg.HookTokenFile != "" {
 		// Token read at hook-fire time; single-quote the path inside $( ).
-		authHeader = `-H "Authorization: Bearer $(cat ` + shellSingleQuote(cfg.HookTokenFile) + `)"`
+		authHeader = `-H "Authorization: Bearer $(cat ` + tmux.Quote(cfg.HookTokenFile) + `)"`
 	} else {
 		// Adjacent single-quoted words concatenate in sh: 'Authorization: Bearer ''tok'
-		authHeader = `-H 'Authorization: Bearer '` + shellSingleQuote(cfg.HookToken)
+		authHeader = `-H 'Authorization: Bearer '` + tmux.Quote(cfg.HookToken)
 	}
 	return `curl -sS -m 2 ` + authHeader + ` ` +
 		`-H "X-AgentMon-Pane: $TMUX_PANE" -H "X-AgentMon-Tmux: $TMUX" ` +

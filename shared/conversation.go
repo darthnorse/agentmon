@@ -10,4 +10,6 @@ const (
 	// conversation has the latest items with their outputs and diffs, and that of a
 	// terminal the whole scrollback.
 	MaxAgentMessage = 32 << 20
+	// MaxAppMessage bounds one message from an app, at every hop on its way.
+	MaxAppMessage = 1 << 20
 )
