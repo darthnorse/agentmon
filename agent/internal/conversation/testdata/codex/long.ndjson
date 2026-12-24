@@ -159,6 +159,7 @@
 {"out":{"method":"item/agentMessage/delta","params":{"threadId":"$thread","turnId":"$turn","itemId":"msg_$play_1","delta":"Line 79 of a long reply.\n"}}}
 {"wait":50}
 {"out":{"method":"item/agentMessage/delta","params":{"threadId":"$thread","turnId":"$turn","itemId":"msg_$play_1","delta":"Line 80 of a long reply.\n"}}}
+{"run":"while [ -e hold-$thread ]; do sleep 0.05; done"}
 {"wait":50}
 {"out":{"method":"item/agentMessage/delta","params":{"threadId":"$thread","turnId":"$turn","itemId":"msg_$play_1","delta":"Line 81 of a long reply.\n"}}}
 {"wait":50}

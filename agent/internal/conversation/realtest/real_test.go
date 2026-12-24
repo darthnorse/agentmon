@@ -36,6 +36,7 @@ func TestMain(m *testing.M) {
 		installed[name] = path
 	}
 	fmt.Println("This check uses your own plan for both, with short messages to small models.")
+	fmt.Printf("If you stop it early, its programs go on. Then end each tmux server in /tmp/agentmon-*/tmux-%d/ with: tmux -S <socket> kill-server\n", os.Getuid())
 	conversationtest.Patience = 45 * time.Second
 	conversationtest.Main(m)
 }
@@ -83,10 +84,12 @@ func begin(t *testing.T, program string, skipChecks bool, files ...string) *talk
 	// The owner's own hooks and plugins would take part in the check, and in a
 	// terminal it would update the installed program.
 	write(t, filepath.Join(programs, "claude"), "#!/bin/sh\nDISABLE_AUTOUPDATER=1 exec "+tmux.Quote(installed["claude"])+` --setting-sources project,local "$@"`+"\n", 0o755)
-	// Otherwise its terminal opens with an update that the first key accepts, and
-	// asks about the folder, which it would write to the owner's settings.
+	// Otherwise its terminal opens with an update that the first key accepts, asks
+	// about the folder, which it would write to the owner's settings, and adds what is
+	// typed to the owner's input history. Claude's setting for that history also turns
+	// off the transcript, without which nothing can be resumed.
 	write(t, filepath.Join(programs, "codex"), "#!/bin/sh\nexec "+tmux.Quote(installed["codex"], "-c", "check_for_update_on_startup=false",
-		"-c", "model_reasoning_effort=low", "-c", fmt.Sprintf(`projects={%q={trust_level="trusted"}}`, k.folder))+` "$@"`+"\n", 0o755)
+		"-c", "history.persistence=none", "-c", "model_reasoning_effort=low", "-c", fmt.Sprintf(`projects={%q={trust_level="trusted"}}`, k.folder))+` "$@"`+"\n", 0o755)
 	// A shell without the owner's profile, which could put the installed ones first.
 	shell := filepath.Join(folder, "bash")
 	write(t, shell, "#!/bin/sh\nexport PATH="+programs+`:/usr/bin:/bin:/usr/sbin:/sbin
@@ -96,7 +99,12 @@ exec /bin/bash --noprofile --norc "$@"`+"\n", 0o755)
 		"HOME=" + home(), "USER=" + os.Getenv("USER"), "LOGNAME=" + os.Getenv("LOGNAME"), "TMPDIR=" + os.Getenv("TMPDIR"), "SHELL=" + shell, "TERM=xterm-256color",
 	}}
 	var id string
-	t.Cleanup(func() { forget(t, program, id, k.folder) })
+	t.Cleanup(func() {
+		if k.App != nil && len(k.Shown()) > 0 && len(history(program, id)) == 0 {
+			t.Errorf("found no history of %s to remove", id)
+		}
+		forget(t, program, id, k.folder)
+	})
 	k.host.Start(t)
 	conversationtest.Eventually(t, "the program", func() bool {
 		var health shared.AgentHealth
@@ -108,7 +116,8 @@ exec /bin/bash --noprofile --norc "$@"`+"\n", 0o755)
 	t.Cleanup(func() {
 		if t.Failed() {
 			t.Logf("%s\n%s", k.Now().Status, strings.Join(k.Shown(), "\n"))
-			t.Logf("the screen:\n%s", regexp.MustCompile(`\n\s*\n`).ReplaceAllString(k.host.Tmux("capture-pane", "-p", "-t", "=s:"), "\n"))
+			// What a program shows above this can name the account.
+			t.Logf("the screen:\n%s", regexp.MustCompile(`(?s)(Trust this folder|Remember the word walrus).*`).FindString(k.host.Tmux("capture-pane", "-p", "-t", "=s:")))
 		}
 	})
 	k.connect(t)
@@ -474,6 +483,9 @@ func killed(t *testing.T, program string) {
 	k.ended(1)
 	before := k.Shown()
 	pid := k.process(map[string]string{"claude": "--input-format stream-json", "codex": "app-server"}[program])
+	if pid == 0 { // which would end this check itself
+		t.Fatalf("the program is not among %v", k.host.Processes("s"))
+	}
 	syscall.Kill(pid, syscall.SIGKILL)
 	k.Until("the end", func() bool { return k.State.Status == conversation.StatusEnded })
 	k.Tell(conversation.FromApp{T: "restart"})
@@ -567,7 +579,11 @@ func terminalAndBack(t *testing.T, program string) {
 	mode := ""
 	if program == "codex" {
 		conversationtest.Eventually(t, "the end of the turn", func() bool {
-			data, _ := os.ReadFile(history(program, id)[0])
+			files := history(program, id)
+			if len(files) != 1 {
+				t.Fatalf("its history is %v", files)
+			}
+			data, _ := os.ReadFile(files[0])
 			return strings.Count(string(data), `"type":"task_complete"`) == 2
 		})
 	}

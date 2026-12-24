@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -114,26 +113,26 @@ func (h *hub) connect(s shared.Session) *conversationtest.App {
 	})
 }
 
-// untilListed waits until the hub gives all sessions this state, which may take
-// two polls.
-func (h *hub) untilListed(want shared.State, sessions int) {
+// untilListed waits until the hub gives the sessions these states, by name, which
+// may take two polls.
+func (h *hub) untilListed(want map[string]shared.State) {
 	h.t.Helper()
 	const slack = time.Second // for a busy machine
-	var states []shared.State
+	var states map[string]shared.State
 	for deadline := time.Now().Add(2*hubPolls + slack); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 		var listed []shared.Session
 		if err := h.ask("GET", "/api/v1/servers/test/sessions", "", &listed); err != nil {
 			continue
 		}
-		states = nil
+		states = map[string]shared.State{}
 		for _, s := range listed {
-			states = append(states, s.State)
+			states[s.Name] = s.State
 		}
-		if slices.Equal(states, slices.Repeat([]shared.State{want}, sessions)) {
+		if maps.Equal(states, want) {
 			return
 		}
 	}
-	h.t.Errorf("after two polls the hub lists %v, want %s", states, want)
+	h.t.Errorf("after two polls the hub lists %v, want %v", states, want)
 }
 
 func longReply() string {
@@ -171,6 +170,7 @@ func TestSeveralAtOnce(t *testing.T) {
 		session               shared.Session
 		app                   *conversationtest.App
 		id                    string
+		received              string // before the cut
 	}{
 		{name: "first", program: "claude", folder: "shared"},
 		{name: "second", program: "codex", folder: "shared"},
@@ -196,25 +196,40 @@ func TestSeveralAtOnce(t *testing.T) {
 		t.Errorf("only these run: %v", running)
 	}
 
+	states := map[string]shared.State{}
 	for _, c := range conversations {
+		if err := os.WriteFile(filepath.Join(home, c.folder, "hold-"+c.id), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		states[c.name] = shared.StateWorking
 		c.app.Say("long " + c.name)
 	}
 	for _, c := range conversations {
 		c.app.Until("half of the reply", func() bool { return len(c.app.Items) == 2 && strings.Count(c.app.Items[1].Text, "\n") >= 40 })
 		c.app.Cut()
+		c.app.Lock()
+		c.received = c.app.Received.String()
+		c.app.Unlock()
 		if c.app.Now().Status != conversation.StatusWorking {
 			t.Errorf("%s is %s when it is cut off", c.name, c.app.Now().Status)
 		}
 	}
+	hub.untilListed(states)
 	agent.Restart()
-	hub.untilListed(shared.StateWorking, len(conversations))
-	for _, c := range conversations {
+	// The hub keeps what its last poll said, and takes over all states of a poll at
+	// once. So only a poll after the restart can say that the first is done, and the
+	// others are what the restarted agent says.
+	for i, c := range conversations {
 		c.app = hub.connect(c.session)
-	}
-	for _, c := range conversations {
+		if err := os.Remove(filepath.Join(home, c.folder, "hold-"+c.id)); err != nil {
+			t.Fatal(err)
+		}
 		c.app.Until("the end of "+c.name, func() bool { return c.app.State.Status == conversation.StatusDone })
+		states[c.name] = shared.StateDone
+		if i == 0 || i == len(conversations)-1 {
+			hub.untilListed(states)
+		}
 	}
-	hub.untilListed(shared.StateDone, len(conversations))
 
 	for _, c := range conversations {
 		c.app.Check("user long "+c.name, "text "+longReply())
@@ -223,11 +238,16 @@ func TestSeveralAtOnce(t *testing.T) {
 			t.Errorf("%s is %s in %s, was %s", c.name, now.ID, now.Folder, c.id)
 		}
 		c.app.Lock()
-		received := c.app.Received.String()
+		received := c.received + c.app.Received.String()
 		c.app.Unlock()
 		for _, other := range conversations {
-			if other != c && (strings.Contains(received, other.id) || strings.Contains(received, "long "+other.name)) {
-				t.Errorf("%s was told about %s", c.name, other.name)
+			if other == c {
+				continue
+			}
+			for _, its := range []string{other.id, "long " + other.name, other.app.Items[0].ID, other.app.Items[1].ID} {
+				if strings.Contains(received, its) {
+					t.Errorf("%s was told about %s: %s", c.name, other.name, its)
+				}
 			}
 		}
 	}

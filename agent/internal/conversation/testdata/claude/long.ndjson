@@ -160,6 +160,7 @@
 {"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 79 of a long reply.\n"}},"parent_tool_use_id":null}}
 {"wait":50}
 {"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 80 of a long reply.\n"}},"parent_tool_use_id":null}}
+{"run":"while [ -e hold-$session ]; do sleep 0.05; done"}
 {"wait":50}
 {"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Line 81 of a long reply.\n"}},"parent_tool_use_id":null}}
 {"wait":50}

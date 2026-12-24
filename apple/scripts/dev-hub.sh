@@ -47,11 +47,12 @@ EOF
 "$root/hubd" --config "$root/hub.yaml" >"$root/hub.log" 2>&1 & pids+=($!)
 
 await() {
+  local answer
   for _ in $(seq 100); do
-    if curl -fsS "$1" >/dev/null 2>&1; then return; fi
+    if answer=$(curl -fsS "$1" 2>/dev/null) && [[ $answer == *"${2:-}"* ]]; then return; fi
     sleep 0.1
   done
-  echo "$1 did not start" >&2
+  echo "$1 did not answer${2:+ with $2}" >&2
   cat "$root"/*.log >&2
   exit 1
 }
@@ -80,7 +81,7 @@ scrollback_lines = 5000
 EOF
 
 if [ -n "${AGENTMON_CONVERSATIONS:-}" ]; then
-  unset CLAUDE_CONFIG_DIR CODEX_HOME
+  unset CLAUDE_CONFIG_DIR CODEX_HOME ZDOTDIR
   mkdir -p "$root/programs" "$HOME/.claude" "$HOME/.codex"
   go build -o "$root/programs/claude" ./agent/cmd/agentmon-standin
   # tmux names a process after what a symlink leads to.
@@ -99,10 +100,7 @@ await http://127.0.0.1:8377/healthz
 "$root/hubd" server approve --config "$root/hub.yaml" devhost >/dev/null
 
 if [ -n "${AGENTMON_CONVERSATIONS:-}" ]; then
-  for _ in $(seq 100); do
-    if curl -fsS http://127.0.0.1:8377/healthz | grep -q '"claude","codex"'; then break; fi
-    sleep 0.1
-  done
+  await http://127.0.0.1:8377/healthz '"claude","codex"'
   ask() {
     curl -fsS -b "$root/cookies" -c "$root/cookies" -H 'Content-Type: application/json' -H "X-CSRF-Token: ${csrf:-}" -d "$2" "$hub/api/v1/$1"
   }
