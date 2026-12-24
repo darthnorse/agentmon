@@ -2,6 +2,7 @@ package codex
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 
@@ -19,11 +20,11 @@ var usualModes = []conversation.Mode{
 	{ID: plansOnly, Name: "Plans only"},
 }
 
-// offered lists the modes to choose from. Those in use are always among them,
-// under their id if only the host's own settings give them.
-func offered(inUse ...string) []conversation.Mode {
+// offered lists the modes to choose from. Those used so far are always among
+// them, under their id if only the host's own settings give them.
+func offered(used ...string) []conversation.Mode {
 	modes := slices.Clone(usualModes)
-	for _, id := range inUse {
+	for _, id := range used {
 		if id != "" && !offers(modes, id) {
 			modes = append(modes, conversation.Mode{ID: id, Name: id})
 		}
@@ -188,7 +189,8 @@ func (r *run) showMode() {
 		mode = plansOnly
 	}
 	if mode != "" {
-		r.c.Update(func(state *conversation.State) { state.Mode, state.Modes = mode, offered(r.unplanned) })
+		modes := offered(append(slices.Sorted(maps.Keys(r.modes)), r.unplanned)...)
+		r.c.Update(func(state *conversation.State) { state.Mode, state.Modes = mode, modes })
 	}
 }
 

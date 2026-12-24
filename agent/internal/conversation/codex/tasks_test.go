@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -115,4 +116,26 @@ func TestAStoppedTaskThatEndsBeforeTheAnswer(t *testing.T) {
 	a.UntilTask("serve c1", "running")
 	a.Tell(conversation.FromApp{T: "stopTask", ID: "c1"})
 	a.UntilTask("serve c1", "running", "stopped")
+}
+
+func TestOutputsAreKeptForTheListedTasksOnly(t *testing.T) {
+	var lines []string
+	for i := range 60 {
+		lines = append(lines, itemIs("started", serving(fmt.Sprint("c", i), `"1"`)))
+	}
+	lines = append(lines, itemIs("started", serving("runs", `"2"`)), turnEnds("completed"))
+	for i := range 60 {
+		lines = append(lines, itemIs("completed", strings.Replace(serving(fmt.Sprint("c", i), `"1"`), `"inProgress"`, `"completed","aggregatedOutput":"text"`, 1)))
+	}
+	lines = append(lines,
+		`{"method":"item/commandExecution/outputDelta","params":{"threadId":"t1","itemId":"runs","delta":"text"}}`,
+		itemIs("completed", `{"type":"agentMessage","id":"m1","text":"the end"}`))
+	a := asking(t, lines...)
+	a.Until("the end", func() bool { n := len(a.Items); return n > 0 && a.Items[n-1].Text == "the end" })
+	r := a.adapter.run
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.outputs) != 51 || r.outputs["runs"] != "text" || r.outputs["c59"] != "text" {
+		t.Errorf("%d outputs: %v", len(r.outputs), r.outputs)
+	}
 }

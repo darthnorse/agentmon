@@ -97,6 +97,13 @@ func (r *run) taskEnded(i item) {
 		}
 	}
 	r.c.PutTask(t)
+	for id := range r.outputs {
+		_, runs := r.commands[id]
+		if _, listed := r.c.Task(id); !listed && !runs {
+			delete(r.outputs, id)
+			delete(r.stopping, id)
+		}
+	}
 }
 
 func (r *run) stopTask(id string, patience time.Duration) error {

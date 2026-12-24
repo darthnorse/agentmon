@@ -193,7 +193,7 @@ func (r *run) reports(method string, p params) {
 		r.files[[2]string{p.Thread, p.ItemID}] = p.Changes
 	case method == "item/completed":
 		delete(r.files, [2]string{p.Thread, p.Item.ID})
-	case method == "warning" && p.Thread == "":
+	case (method == "warning" || method == "guardianWarning") && (p.Thread == "" || p.Thread == r.thread):
 		r.notice(conversation.NewID(), p.Message, "")
 	}
 	if p.Thread != r.thread {
@@ -230,8 +230,6 @@ func (r *run) reports(method string, p params) {
 		r.outputs[p.ItemID] = conversation.OutputEnd(r.outputs[p.ItemID] + p.Delta)
 	case "thread/settings/updated":
 		r.settled(p.Settings)
-	case "warning", "guardianWarning":
-		r.notice(conversation.NewID(), p.Message, "")
 	}
 	if p.Item.Type == "userMessage" {
 		r.recorded = true

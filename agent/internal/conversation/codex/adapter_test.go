@@ -391,6 +391,13 @@ func TestWarnings(t *testing.T) {
 	}
 }
 
+func TestAWarningBeforeTheThreadIsShownOnce(t *testing.T) {
+	early := strings.Replace(begins, "read thread;", `read thread; echo '{"method":"warning","params":{"threadId":null,"message":"The settings are old"}}';`, 1)
+	a := open(t, conversationtest.Script(t, early+says(turnBegins)+"exec cat >log"), conversation.Start{})
+	a.UntilStatus("idle", "working")
+	a.Check("notice The settings are old")
+}
+
 func TestNothingAboutTheAccountIsPassedOn(t *testing.T) {
 	a := open(t, conversationtest.Codex, conversation.Start{})
 	a.Say("limit")
@@ -590,6 +597,20 @@ func TestAChangeAppliesFromTheNextTurn(t *testing.T) {
 	}
 	a.Tell(conversation.FromApp{T: "mode", Value: "untrusted/read-only"})
 	a.UntilRefused(conversation.ErrNoChoice.Error())
+}
+
+func TestTheHostsOwnModeCanBeChosenAgain(t *testing.T) {
+	own := strings.Replace(begins, `"approvalPolicy":"on-request","sandbox":{"type":"workspaceWrite"}`, `"approvalPolicy":"untrusted","sandbox":{"type":"readOnly","networkAccess":true}`, 1)
+	a := open(t, conversationtest.Script(t, own+"exec cat >log"), conversation.Start{})
+	for _, mode := range []string{SkipsChecks, "untrusted/read-only"} {
+		a.Tell(conversation.FromApp{T: "mode", Value: mode})
+		a.Until(mode, func() bool { return a.State.Mode == mode })
+	}
+	a.adapter.patience = 100 * time.Millisecond
+	a.Say("hello")
+	if got, want := a.overrides(1)[0], `{"approvalPolicy":"untrusted","sandboxPolicy":{"type":"readOnly","networkAccess":true}}`; got != want {
+		t.Errorf("started with %s, want %s", got, want)
+	}
 }
 
 func TestPlanningKeepsThePermissionsChosenLast(t *testing.T) {
