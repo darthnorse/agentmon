@@ -53,6 +53,25 @@ import TestSupport
         #expect(view.textContainer?.size.width == 300)
     }
 
+    /// Else a line that starts in Hebrew has its parts from right to left.
+    @Test func aCommandReadsFromLeftToRight() throws {
+        view.show(look.command("ש rm ש ls"))
+        _ = view.size(within: 300)
+        let layout = try #require(view.textLayoutManager), start = layout.documentRange.location
+        func left(_ word: String) throws -> CGFloat {
+            let at = (view.string as NSString).range(of: word)
+            let from = try #require(layout.location(start, offsetBy: at.location))
+            let range = try #require(NSTextRange(location: from, end: layout.location(from, offsetBy: at.length)))
+            var left = CGFloat.nan
+            layout.enumerateTextSegments(in: range, type: .standard) { _, frame, _, _ in
+                left = frame.minX
+                return false
+            }
+            return left
+        }
+        #expect(try left("rm") < left("ls"))
+    }
+
     @Test func itCannotBeChanged() {
         #expect(!view.isEditable && view.isSelectable)
     }

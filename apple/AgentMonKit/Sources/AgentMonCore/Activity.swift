@@ -35,7 +35,8 @@ private func refusedSteps(_ items: [Item]) -> Set<Int> {
     for (index, item) in items.enumerated() {
         guard let request = item.request, request.isApproval, !request.isAllowed else { continue }
         for before in (0..<index).reversed() {
-            guard let step = items[before].step, step.state != .done, !refused.contains(before), request.isAbout(step)
+            guard let step = items[before].step, !refused.contains(before), request.isAbout(step),
+                step.state == .running || step.state == .failed && request.outcome != nil
             else { continue }
             refused.insert(before)
             break
@@ -78,7 +79,7 @@ extension Item.Request {
         guard let outcome else { return nil }
         switch (ask, outcome) {
         case (.question, "answered"):
-            return "You answered: " + answers.map { $0.joined(separator: ", ") }.joined(separator: "; ")
+            return "You answered: " + answers.map { $0.joined(separator: ", ") }.joined(separator: "; ").unhidden(inProse: true)
         case (.plan, "edits"), (.plan, "ask"), (.plan, "yes"): return "You approved the plan"
         case (.plan, "keep"): return "You asked for more planning"
         case (.question, "cancelled"), (.plan, "cancelled"): return "Stopped"
@@ -86,7 +87,7 @@ extension Item.Request {
         case (_, "allow"): return "You allowed " + subject
         case (_, "always"):
             let reach = choices.first { $0.id == outcome }.map {
-                "\n" + [$0.label, $0.detail].filter { !$0.isEmpty }.joined(separator: ": ")
+                "\n" + [$0.label.unhidden(inProse: true), $0.detail.unhidden()].filter { !$0.isEmpty }.joined(separator: ": ")
             }
             return "You allowed " + subject + (reach ?? "")
         case (_, "cancelled"): return "Withdrawn before you allowed " + subject
@@ -97,9 +98,9 @@ extension Item.Request {
     /// What an approval is about.
     private var subject: String {
         switch ask {
-        case .command where command != nil: command!
-        case .edit where !changes.isEmpty: "changes to " + changes.map(\.path).joined(separator: ", ")
-        default: "this: " + [title, command].compactMap(\.self).joined(separator: "\n")
+        case .command where command != nil: command!.unhidden()
+        case .edit where !changes.isEmpty: "changes to " + changes.map { $0.path.unhidden() }.joined(separator: ", ")
+        default: "this: " + [title.unhidden(inProse: true), command?.unhidden()].compactMap(\.self).joined(separator: "\n")
         }
     }
 }
@@ -188,6 +189,6 @@ private func helpers(_ steps: [Item.Step]) -> String {
 
 /// On one line, with room for what follows.
 private func short(_ title: String) -> String {
-    let words = title.prefix(200).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    let words = title.prefix(200).split(whereSeparator: \.isWhitespace).joined(separator: " ").unhidden()
     return words.count > 60 ? words.prefix(60) + "…" : words
 }

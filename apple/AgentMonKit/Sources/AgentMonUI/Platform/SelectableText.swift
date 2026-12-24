@@ -1,3 +1,4 @@
+import AgentMonCore
 import SwiftUI
 
 #if os(macOS)
@@ -257,7 +258,7 @@ struct TextLook: Hashable {
 
     /// All of it, as it is what the owner allows.
     func command(_ text: String) -> NSAttributedString {
-        NSAttributedString(string: text, attributes: codeAttributes(Palette.code))
+        NSAttributedString(string: text.unhidden(), attributes: codeAttributes(Palette.code))
     }
 
     /// Its columns are tab stops. A cell does not wrap.
@@ -296,7 +297,7 @@ struct TextLook: Hashable {
     /// means status.
     func diff(_ text: String) -> NSAttributedString {
         let result = NSMutableAttributedString()
-        for line in shortened(text).split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+        for line in shortened(text.unhidden()).split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
             let isChanged = line.first == "+" || line.first == "-"
             result.append(
                 NSAttributedString(
@@ -309,6 +310,7 @@ struct TextLook: Hashable {
     private func codeAttributes(_ color: Color) -> [NSAttributedString.Key: Any] {
         let style = NSMutableParagraphStyle()
         style.lineSpacing = (size * 0.2).rounded()
+        style.baseWritingDirection = .leftToRight
         return [.font: codeFont(size - 2), .foregroundColor: PlatformColor(color), .paragraphStyle: style]
     }
 

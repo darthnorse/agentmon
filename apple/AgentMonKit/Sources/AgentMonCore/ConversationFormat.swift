@@ -66,6 +66,8 @@ public struct Item: Decodable, Hashable, Sendable, Identifiable {
 
     public struct Choice: Decodable, Hashable, Sendable, Identifiable {
         public let id, label, detail: String
+        /// Allows this once, and nothing else.
+        public var isAllow: Bool { id == "allow" }
     }
 
     public struct Question: Decodable, Hashable, Sendable {

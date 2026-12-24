@@ -13,25 +13,34 @@ struct RequestCard: View {
     /// The requests that waited when the buttons began to work. Once one of them is
     /// answered, the card of another can move under the finger that pressed.
     @State private var armed: [Item.ID]?
+    /// The command or the changes are taller than their box.
+    @State private var isCut = false
 
     private var waiting: [Item.ID] { session.waiting.map(\.id) }
     private var takesAnswer: Bool { session.phase == .live && !session.answering.contains(id) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let warning = request.warning { WarningText(program: program, text: warning, look: look) }
-            Text(request.title)
+            Text(request.title.unhidden(inProse: true))
                 .font(.system(size: look.size, weight: .semibold))
                 .foregroundStyle(Palette.text)
                 .accessibilityAddTraits(.isHeader)
-            if let text = request.text {
+            if let text = request.text?.unhidden(inProse: true) {
                 if request.ask == .plan {
                     BlocksView(text: text, look: look).equatable()
                 } else {
                     QuietText(text: text, look: look)
                 }
             }
-            if request.command != nil || !request.changes.isEmpty { subject }
+            if request.command != nil || !request.changes.isEmpty {
+                subject
+                if isCut { QuietText(text: "Scroll to see all of it", look: look) }
+            }
+            if let warning = request.warning {
+                WarningText(program: program, text: warning.unhidden(inProse: true), look: look)
+                    .accessibilityElement(children: .contain)
+                    .accessibilitySortPriority(1)
+            }
             Group {
                 ForEach(Array(request.questions.enumerated()), id: \.offset) { question($1, at: $0) }
                 if !request.choices.isEmpty { choices }
@@ -56,6 +65,7 @@ struct RequestCard: View {
         .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Palette.blocked, lineWidth: 1.5) }
         .accessibilityElement(children: .contain)
         .task(id: waiting) {
+            let waiting = waiting
             armed = nil
             try? await Task.sleep(for: armedAfter)
             if !Task.isCancelled { armed = waiting }
@@ -70,13 +80,14 @@ struct RequestCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 if let command = request.command { SelectableText(text: look.command(command)) }
                 ForEach(request.changes, id: \.self) { change in
-                    SelectableText(text: TextLook(size: look.size - 1).plain(change.path, Palette.secondaryText))
+                    SelectableText(text: TextLook(size: look.size - 1).plain(change.path.unhidden(), Palette.secondaryText))
                     if !change.diff.isEmpty {
                         CodeBox(text: look.diff(change.diff.withoutLastNewline), copied: change.diff)
                     }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: Bool.self) { $0.size.height > Self.mostHeight } action: { isCut = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
         .frame(maxHeight: Self.mostHeight)
@@ -84,17 +95,19 @@ struct RequestCard: View {
     }
 
     private var choices: some View {
-        let buttons = ForEach(Array(request.choices.enumerated()), id: \.offset) { index, choice in
+        let buttons = ForEach(Array(request.choices.enumerated()), id: \.offset) { _, choice in
             Button { session.answer(id, choice: choice.id, answers: nil) } label: {
-                CardLabel(title: choice.label, detail: choice.detail, alignment: .center)
+                CardLabel(title: choice.label.unhidden(inProse: true), detail: choice.detail.unhidden(), alignment: .center)
             }
-            .buttonStyle(CardButtonStyle(isLight: index == 0 && request.warning == nil))
+            .buttonStyle(CardButtonStyle(isLight: isLight(choice)))
         }
         return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { buttons }.fixedSize(horizontal: false, vertical: true)
+            EqualColumns(spacing: 8) { buttons }
             VStack(spacing: 8) { buttons }
         }
     }
+
+    func isLight(_ choice: Item.Choice) -> Bool { choice.isAllow && request.warning == nil }
 
     // MARK: Questions
 
@@ -126,24 +139,27 @@ struct RequestCard: View {
 
     private func question(_ question: Item.Question, at index: Int) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            SelectableText(text: look.plain(question.text))
+            SelectableText(text: look.plain(question.text.unhidden(inProse: true)))
             ForEach(Array(question.options.enumerated()), id: \.offset) { _, option in
+                let label = option.label.unhidden(inProse: true), detail = option.detail.unhidden(inProse: true)
                 if canPick {
-                    self.option(option, isPicked: picked[index].contains(option.label), at: index)
+                    choice(label, detail, isPicked: picked[index].contains(option.label)) { pick(option.label, at: index) }
                 } else {
-                    QuietText(text: [option.label, option.detail].filter { !$0.isEmpty }.joined(separator: ": "), look: look)
+                    QuietText(text: [label, detail].filter { !$0.isEmpty }.joined(separator: ": "), look: look)
                 }
             }
         }
     }
 
-    private func option(_ option: Item.Option, isPicked: Bool, at index: Int) -> some View {
-        Button { pick(option.label, at: index) } label: {
+    private func choice(
+        _ label: String, _ detail: String, isPicked: Bool, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
             HStack(spacing: 10) {
                 if hasSend {
                     Image(systemName: isPicked ? "checkmark.circle.fill" : "circle").accessibilityHidden(true)
                 }
-                CardLabel(title: option.label, detail: option.detail)
+                CardLabel(title: label, detail: detail)
             }
         }
         .buttonStyle(CardButtonStyle(isLeading: true))
@@ -163,6 +179,29 @@ private struct WarningText: View {
                 .font(.system(size: look.size, weight: .semibold))
                 .foregroundStyle(Palette.blocked)
             SelectableText(text: look.plain(text))
+        }
+    }
+}
+
+/// As wide as the widest needs for all of them, which an `HStack` does not ask for.
+private struct EqualColumns: Layout {
+    let spacing: CGFloat
+
+    private func width(_ total: CGFloat, _ count: Int) -> CGFloat { (total + spacing) / CGFloat(count) - spacing }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let widest = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        let total = proposal.width ?? (widest + spacing) * CGFloat(subviews.count) - spacing
+        let column = ProposedViewSize(width: width(total, subviews.count), height: nil)
+        return CGSize(width: total, height: subviews.map { $0.sizeThatFits(column).height }.max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let width = width(bounds.width, subviews.count)
+        for (index, subview) in subviews.enumerated() {
+            subview.place(
+                at: CGPoint(x: bounds.minX + CGFloat(index) * (width + spacing), y: bounds.minY),
+                proposal: ProposedViewSize(width: width, height: bounds.height))
         }
     }
 }

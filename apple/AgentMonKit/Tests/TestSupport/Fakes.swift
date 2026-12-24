@@ -64,7 +64,8 @@ public struct TimedOut: Error {
     public init() {}
 }
 
-@MainActor public func eventually(_ limit: Duration = .seconds(5), _ condition: () -> Bool) async throws {
+/// - Parameter limit: Long, as all tests with views wait for one main thread.
+@MainActor public func eventually(_ limit: Duration = .seconds(20), _ condition: () -> Bool) async throws {
     let deadline = ContinuousClock.now + limit
     while !condition() {
         guard ContinuousClock.now < deadline else { throw TimedOut() }

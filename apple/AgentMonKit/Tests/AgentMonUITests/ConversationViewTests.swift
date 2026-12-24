@@ -500,6 +500,21 @@ private struct AboveABox: View {
             elements.first { $0.accessibilityRole?() == .button && $0.accessibilityLabel?() == label }
         }
 
+        /// All that is read out, in its order.
+        var spoken: [String] {
+            // Typed, this fails for the elements that SwiftUI makes.
+            let inOrder = Selector(("accessibilityChildrenInNavigationOrder"))
+            func all(_ element: AnyObject) -> [AnyObject] {
+                guard element.responds(to: inOrder) else { return [element] }
+                let children = element.perform(inOrder)?.takeUnretainedValue() as? [AnyObject]
+                return [element] + (children ?? []).flatMap(all)
+            }
+            return all(window.contentView!).flatMap { element in
+                let value: (() -> Any?)? = element.accessibilityValue
+                return [element.accessibilityLabel?(), value?() as? String].compactMap(\.self).filter { !$0.isEmpty }
+            }
+        }
+
         func says(_ text: String) -> Bool {
             elements.contains {
                 let value: (() -> Any?)? = $0.accessibilityValue

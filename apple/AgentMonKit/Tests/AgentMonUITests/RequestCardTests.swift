@@ -100,6 +100,101 @@ import TestSupport
         #expect(screen.contentHeight < 300, "\(screen.contentHeight)")
     }
 
+    @Test func aCommandThatIsCutSaysSo() async throws {
+        var cut: Set<Bool> = []
+        for lines in 11...15 {
+            try await show([command("r", (1...lines).map { "echo \($0)" }.joined(separator: "\n"))])
+            let text = try #require(screen.allTexts.first { $0.text.hasPrefix("echo 1\n") })
+            let isCut = text.bottom - text.top > 240
+            #expect((screen.place("Scroll to see all of it") != nil) == isCut, "\(lines) lines, \(text.bottom - text.top)")
+            cut.insert(isCut)
+        }
+        #expect(cut == [true, false])
+    }
+
+    @Test func aWarningStandsBelowTheCommand() async throws {
+        try await show([dangerous])
+        #expect(try #require(screen.place("Dangerous rm")) > #require(screen.place("rm -rf *")))
+    }
+
+    private var dangerous: Item {
+        item(
+            "r",
+            .init(
+                ask: .command, title: "Claude wants to run a command", command: "rm -rf *", text: "Empty the folder",
+                warning: "Dangerous rm operation", choices: [.init(id: "allow", label: "Allow", detail: "")]))
+    }
+
+    @Test func onlyThePlainAllowIsLight() throws {
+        func light(_ ids: String..., warning: String? = nil) -> [String] {
+            let request = Item.Request(
+                ask: .command, title: "", warning: warning, choices: ids.map { .init(id: $0, label: "", detail: "") })
+            let card = RequestCard(session: session, id: "r", request: request, look: TextLook(size: 15))
+            return request.choices.filter(card.isLight).map(\.id)
+        }
+        #expect(light("allow", "always", "deny") == ["allow"])
+        #expect(light("always", "allow") == ["allow"])
+        #expect(light("always", "deny") == [])
+        #expect(light("allow", "deny", warning: "Dangerous") == [])
+    }
+
+    private let mark = "\u{202E}"
+
+    /// With a mark that turns the direction in everything the agent wrote.
+    private var marked: [Item] {
+        let choice = Item.Choice(id: "allow", label: "Allow\(mark)", detail: "all\(mark)")
+        let options = [Item.Option(label: "Red\(mark)", detail: "bright\(mark)")]
+        let change = Item.Change(path: "a\(mark).go", diff: "@@ -1 +1 @@\n-a\(mark)\n+b\n")
+        func questions(_ count: Int) -> [Item.Question] {
+            [.init(title: "", text: "Colour\(mark)", options: options, several: false)]
+                + (1..<count).map { _ in .init(title: "", text: "Why\(mark)", options: [], several: false) }
+        }
+        return [
+            item(
+                "1",
+                .init(
+                    ask: .command, title: "Run\(mark)", command: "ls\(mark)", changes: [change], text: "Why\(mark)",
+                    warning: "Danger\(mark)", choices: [choice])),
+            item("2", .init(ask: .plan, title: "Plan", text: "Do\(mark)\n\n```\nls\(mark)\n```", choices: [choice])),
+            item("3", .init(ask: .question, title: "Ask", questions: questions(1))),
+            item("4", .init(ask: .question, title: "Ask", questions: questions(2))),
+        ]
+    }
+
+    @Test func nothingOnACardIsShownInAnotherOrder() async throws {
+        try await show(marked)
+        #expect(screen.allTexts.contains { $0.text == #"ls\u{202E}"# })
+        #expect(screen.allTexts.filter { $0.text.contains(mark) }.map(\.text) == [])
+        #if os(macOS)
+            #expect(screen.button(#"Allow\u{202E}, all\u{202E}"#) != nil)
+            #expect(screen.spoken.filter { $0.contains(mark) } == [])
+        #endif
+    }
+
+    @Test func norInTheListAfterwards() async throws {
+        screen.show(MessageList(session: session, fontSize: 15).environment(InputRouter()))
+        let step = Item(
+            id: "s", kind: .step,
+            step: .init(verb: .run, title: "ls\(mark)", state: .done, changes: [.init(path: "a\(mark)", diff: "+b\(mark)")]))
+        session.opened = ["s"]
+        try connect(
+            marked.map { waiting in
+                var request = waiting.request!
+                request.outcome = request.ask == .question ? "answered" : "deny"
+                request.answers = [["Red\(mark)"]]
+                return item(waiting.id, request)
+            } + [step])
+        try await screen.rests()
+        #expect(screen.allTexts.contains { $0.text.contains(#"\u{202E}"#) })
+        #expect(screen.allTexts.filter { $0.text.contains(mark) }.map(\.text) == [])
+    }
+
+    @Test func theAnswerHasTheOptionAsItCame() throws {
+        let card = try card(question("Colour?", "Red\(mark)"))
+        card.pick("Red\(mark)", at: 0)
+        #expect(answers == [[["Red\(mark)"]]])
+    }
+
     @Test func theListShowsTheCardAndThenTheAnswer() async throws {
         let plan = Item.Request(ask: .plan, title: "Claude has a plan", text: "Three columns", outcome: "yes")
         let asked = Item.Request(ask: .question, title: "", questions: [question("Colour?", "Red")], outcome: "refused")
@@ -174,18 +269,40 @@ import TestSupport
             try await eventually { !self.works("Allow r") }
         }
 
-        @Test func aWarningComesFirst() async throws {
-            let request = Item.Request(
-                ask: .command, title: "Claude wants to run a command", command: "rm -rf *", warning: "Dangerous rm operation",
-                choices: [.init(id: "allow", label: "Allow", detail: "")])
-            try await show([item("r", request)])
-            #expect(screen.says("Claude warns: this may be dangerous"))
-            #expect(try #require(screen.place("Dangerous rm")) < #require(screen.place("rm -rf *")))
+        @Test func aWarningIsReadFirst() async throws {
+            try await show([dangerous])
+            let spoken = screen.spoken
+            let first = try #require(spoken.firstIndex { $0.contains("Claude warns: this may be dangerous") })
+            let second = try #require(spoken.firstIndex { $0.contains("Dangerous rm") })
+            #expect(first < second)
+            for text in ["Claude wants to run a command", "Empty the folder", "rm -rf *", "Allow"] {
+                #expect(try #require(spoken.firstIndex(of: text)) > second, "\(text)")
+            }
+        }
+
+        /// Two lines are no higher than a button with one on a Mac, and three buttons
+        /// that share the width equally would need three here.
+        @Test func choicesStandSideBySideOnlyIfNoneWraps() async throws {
+            let labels = ["Allow", "Always", "Don't allow it now or later, or ever at all in this project"]
+            let request = Item.Request(ask: .command, title: "", choices: labels.map { .init(id: $0, label: $0, detail: "") })
+            var isBeside: Set<Bool> = []
+            for width in [400.0, 500, 550, 1100] {
+                arming.width = width
+                try await show([item("r", request)])
+                let frames = labels.compactMap { screen.button($0)?.accessibilityFrame?() }
+                try #require(frames.count == 3)
+                #expect(frames.allSatisfy { $0.height == 44 && abs($0.width - frames[0].width) < 1.5 }, "\(width): \(frames)")
+                isBeside.insert(frames[0].minY == frames[2].minY)
+            }
+            #expect(isBeside == [true, false])
         }
     #endif
 }
 
-@MainActor @Observable private final class Arming { var delay = Duration.zero }
+@MainActor @Observable private final class Arming {
+    var delay = Duration.zero
+    var width: CGFloat?
+}
 
 private struct Cards: View {
     let session: ConversationSession
@@ -199,6 +316,7 @@ private struct Cards: View {
                         session: session, id: item.id, request: item.request!, look: TextLook(size: 15), armedAfter: arming.delay)
                 }
             }
+            .frame(width: arming.width)
         }
     }
 }

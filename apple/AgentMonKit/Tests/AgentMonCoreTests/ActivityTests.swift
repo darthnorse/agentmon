@@ -76,6 +76,9 @@ private func request(
         #expect(shape(a, running, request("ask", .command, nil, command: "make")) == ["a: a", "ask"])
         #expect(shape(a, running, request("ask", .command, nil, command: "ls")) == ["a: a running", "ask"])
         #expect(shape(a, running, request("ask", .command, "allow", command: "make")) == ["a: a running ask"])
+        let failed = step(.run, "make", .failed, id: "failed")
+        #expect(shape(failed, request("ask", .command, nil, command: "make")) == ["failed: failed", "ask"])
+        #expect(shape(failed, running, request("ask", .command, nil, command: "make")) == ["failed: failed", "ask"])
     }
 
     @Test func onlyTheStepThatWasRefusedIsLeftOut() {

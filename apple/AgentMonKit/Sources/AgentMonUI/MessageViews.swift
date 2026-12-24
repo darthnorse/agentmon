@@ -92,8 +92,10 @@ private struct AnsweredRequest: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if request.ask == .plan, let plan = request.text { BlocksView(text: plan, look: look).equatable() }
-            ForEach(Array(request.questions.enumerated()), id: \.offset) { SelectableText(text: look.plain($1.text)) }
+            if request.ask == .plan, let plan = request.text { BlocksView(text: plan.unhidden(inProse: true), look: look).equatable() }
+            ForEach(Array(request.questions.enumerated()), id: \.offset) {
+                SelectableText(text: look.plain($1.text.unhidden(inProse: true)))
+            }
             if let answer = request.answer { Answer(text: answer, look: look) }
         }
     }
@@ -370,16 +372,16 @@ struct StepView: View {
         VStack(alignment: .leading, spacing: 6) {
             switch step.verb {
             case .run:
-                SelectableText(text: small.code(step.title))
+                SelectableText(text: small.code(step.title.unhidden()))
                 if step.state == .failed { line("Failed") }
             case .search, .web:
                 line(summary([step]))
-                SelectableText(text: small.code(step.title))
+                SelectableText(text: small.code(step.title.unhidden()))
             case .read, .edit, .helper, .other:
                 line(summary([step]))
             }
             ForEach(step.changes, id: \.self) { change in
-                SelectableText(text: small.plain(change.path, Palette.secondaryText))
+                SelectableText(text: small.plain(change.path.unhidden(), Palette.secondaryText))
                 CodeBox(text: small.diff(change.diff.withoutLastNewline), copied: step.cut ? nil : change.diff)
             }
             if let output = step.output, !output.isEmpty {

@@ -25,7 +25,7 @@ import Observation
     /// answered just now.
     public var allowable: Item? {
         guard let item = waiting.first, let request = item.request, request.isApproval, request.warning == nil,
-            request.choices.contains(where: { $0.id == "allow" }), !answering.contains(item.id)
+            request.choices.contains(where: \.isAllow), !answering.contains(item.id)
         else { return nil }
         return item
     }
