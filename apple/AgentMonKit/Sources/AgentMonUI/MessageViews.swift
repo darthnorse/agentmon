@@ -92,7 +92,7 @@ private struct AnsweredRequest: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if request.ask == .plan, let plan = request.text { BlocksView(text: plan.unhidden(inProse: true), look: look).equatable() }
+            if request.ask == .plan, let plan = request.text { BlocksView(text: plan, look: look).equatable() }
             ForEach(Array(request.questions.enumerated()), id: \.offset) {
                 SelectableText(text: look.plain($1.text.unhidden(inProse: true)))
             }
@@ -195,7 +195,7 @@ struct BlocksView: View, Equatable {
                 switch block {
                 case .text(let text): SelectableText(text: look.text(text), fills: true)
                 case .code(let language, let code):
-                    CodeBox(text: look.code(code), copied: code)
+                    CodeBox(text: look.code(code.unhidden(inProse: true)), copied: code)
                         .accessibilityElement(children: .contain)
                         .accessibilityLabel(["Code", language].compactMap(\.self).joined(separator: ", "))
                 case .table(let rows): TableView(rows: rows, look: look).equatable()
@@ -206,18 +206,23 @@ struct BlocksView: View, Equatable {
     }
 }
 
-/// Scrolls sideways, as wrapped code is hard to read.
 struct CodeBox: View {
     let text: NSAttributedString
     /// All of it. Nil if that is not known yet.
     let copied: String?
+    /// Else it scrolls sideways, as wrapped code is hard to read.
+    var wraps = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            ScrollView(.horizontal) {
-                SelectableText(text: text).padding(.vertical, 11)
+            if wraps {
+                SelectableText(text: text, fills: true).padding(.vertical, 11)
+            } else {
+                ScrollView(.horizontal) {
+                    SelectableText(text: text).padding(.vertical, 11)
+                }
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             }
-            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             if let copied { CopyButton(text: copied) }
         }
         .padding(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: copied == nil ? 14 : 2))
@@ -381,7 +386,7 @@ struct StepView: View {
                 line(summary([step]))
             }
             ForEach(step.changes, id: \.self) { change in
-                SelectableText(text: small.plain(change.path.unhidden(), Palette.secondaryText))
+                SelectableText(text: small.path(change.path))
                 CodeBox(text: small.diff(change.diff.withoutLastNewline), copied: step.cut ? nil : change.diff)
             }
             if let output = step.output, !output.isEmpty {

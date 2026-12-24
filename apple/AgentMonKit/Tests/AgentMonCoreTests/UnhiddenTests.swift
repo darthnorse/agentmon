@@ -11,7 +11,7 @@ import Testing
 
     @Test(arguments: [
         "\0", "\u{1B}", "\r", "\u{7F}", "\u{85}", "\u{A0}", "\u{AD}", "\u{61C}", "\u{2003}", "\u{200B}", "\u{200C}",
-        "\u{200D}", "\u{200E}", "\u{2028}", "\u{2060}", "\u{3164}", "\u{FE0F}", "\u{FEFF}", "\u{E0041}",
+        "\u{200D}", "\u{200E}", "\u{2028}", "\u{2060}", "\u{2800}", "\u{3164}", "\u{FE0F}", "\u{FEFF}", "\u{E0041}",
     ] as [Unicode.Scalar])
     func whatCannotBeSeenIsSpelledOut(scalar: Unicode.Scalar) {
         #expect("a\(scalar)b".unhidden() == "a\\u{" + String(scalar.value, radix: 16, uppercase: true) + "}b")
@@ -32,7 +32,7 @@ import Testing
     }
 
     @Test func proseShowsTheRestToo() {
-        #expect("a\u{200D}b \u{202E}👩‍💻\u{2069} \u{200B}ש\u{200F}".unhidden(inProse: true) == #"a\u{200D}b \u{202E}👩‍💻\u{2069} \u{200B}ש\u{200F}"#)
+        #expect("a\u{200D}b \u{202E}👩‍💻\u{2069} \u{200B}ש\u{200F}\u{2800}".unhidden(inProse: true) == #"a\u{200D}b \u{202E}👩‍💻\u{2069} \u{200B}ש\u{200F}\u{2800}"#)
     }
 
     @Test func soDoTheLinesAboutSteps() {

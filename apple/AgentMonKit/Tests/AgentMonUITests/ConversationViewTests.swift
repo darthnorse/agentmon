@@ -533,7 +533,7 @@ private struct AboveABox: View {
         var allTexts: [Shown] {
             all(SelectableTextView.self, in: scrollView).map {
                 let frame = $0.convert($0.bounds, to: scrollView)
-                return Shown(text: $0.string, top: frame.minY, bottom: frame.maxY)
+                return Shown(text: $0.string, top: frame.minY, bottom: frame.maxY, right: frame.maxX)
             }
         }
 
@@ -576,8 +576,9 @@ private struct AboveABox: View {
 
         var allTexts: [Shown] {
             all(SelectableTextView.self, in: scrollView).map {
-                let top = $0.convert($0.bounds, to: window).minY - scrollView.convert(scrollView.bounds, to: window).minY
-                return Shown(text: $0.text, top: top, bottom: top + $0.bounds.height)
+                let frame = $0.convert($0.bounds, to: window)
+                let top = frame.minY - scrollView.convert(scrollView.bounds, to: window).minY
+                return Shown(text: $0.text, top: top, bottom: top + frame.height, right: frame.maxX)
             }
         }
 
@@ -599,6 +600,7 @@ struct Shown {
     let text: String
     /// From the top of the list's window.
     let top, bottom: CGFloat
+    let right: CGFloat
 }
 
 extension ListScreen {

@@ -53,6 +53,17 @@ import Testing
         #expect(lines("One\ntwo").map(\.gap) == [.none, .none])
     }
 
+    @Test func whatCannotBeSeenIsSpelledOutHoweverItIsWritten() {
+        for mark in ["\u{202E}", "&#8238;", "&#x202E;"] {
+            #expect(shown("Do \(mark)x **y\(mark)**") == [#"Do \u{202E}x <b y\u{202E}>"#])
+            #expect(shown("| a\(mark) |\n|---|\n| b\(mark) |") == ["| a\\u{202E} |\n| b\\u{202E} |"])
+            #expect(shown("# a\(mark)\n- [b\(mark)](https://a.example)") == ["a\\u{202E}\n•\t<→https://a.example b\\u{202E}>"])
+        }
+        #expect(shown("y&rlm; `z\u{202E}`") == [#"y\u{200F} <c z\u{202E}>"#])
+        #expect(shown("👩&zwj;💻 می&zwnj;خواهم 10&nbsp;%") == ["👩\u{200D}💻 می\u{200C}خواهم 10\u{A0}%"])
+        #expect(shown("```\nls \u{202E}\n```") == ["[]\nls \u{202E}"], "copied as it came")
+    }
+
     @Test func headings() {
         #expect(shown("# Plan\nText\n\n### Step *one*") == ["Plan\nText\nStep <i one>"])
         #expect(lines("# Plan\nText\n\n### Step").map(\.heading) == [1, 0, 3])

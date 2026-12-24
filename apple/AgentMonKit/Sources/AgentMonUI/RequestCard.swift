@@ -25,11 +25,11 @@ struct RequestCard: View {
                 .font(.system(size: look.size, weight: .semibold))
                 .foregroundStyle(Palette.text)
                 .accessibilityAddTraits(.isHeader)
-            if let text = request.text?.unhidden(inProse: true) {
+            if let text = request.text {
                 if request.ask == .plan {
                     BlocksView(text: text, look: look).equatable()
                 } else {
-                    QuietText(text: text, look: look)
+                    QuietText(text: text.unhidden(inProse: true), look: look)
                 }
             }
             if request.command != nil || !request.changes.isEmpty {
@@ -80,9 +80,9 @@ struct RequestCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 if let command = request.command { SelectableText(text: look.command(command)) }
                 ForEach(request.changes, id: \.self) { change in
-                    SelectableText(text: TextLook(size: look.size - 1).plain(change.path.unhidden(), Palette.secondaryText))
+                    SelectableText(text: TextLook(size: look.size - 1).path(change.path))
                     if !change.diff.isEmpty {
-                        CodeBox(text: look.diff(change.diff.withoutLastNewline), copied: change.diff)
+                        CodeBox(text: look.diff(change.diff.withoutLastNewline, inFull: true), copied: change.diff, wraps: true)
                     }
                 }
             }

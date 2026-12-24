@@ -4,7 +4,7 @@ extension String {
     ///
     /// - Parameter inProse: Keeps what emoji and some languages are written with.
     public func unhidden(inProse: Bool = false) -> String {
-        if utf8.allSatisfy({ 0x20..<0x7F ~= $0 || $0 == 0x0A || $0 == 0x09 }) { return self }
+        guard unicodeScalars.contains(where: { $0.isHidden(inProse: inProse) }) else { return self }
         var result = UnicodeScalarView()
         for character in self {
             let scalars = character.unicodeScalars
@@ -27,10 +27,11 @@ extension String {
 
 extension Unicode.Scalar {
     fileprivate func isHidden(inProse: Bool) -> Bool {
-        switch properties.generalCategory {
-        case .control: self != "\n" && self != "\t"
-        case .format, .lineSeparator, .paragraphSeparator: true
-        case .spaceSeparator: !inProse && self != " "
+        if isASCII { return value < 0x20 && self != "\n" && self != "\t" || value == 0x7F }
+        if self == "\u{2800}" { return true }
+        return switch properties.generalCategory {
+        case .control, .format, .lineSeparator, .paragraphSeparator: true
+        case .spaceSeparator: !inProse
         default: properties.isDefaultIgnorableCodePoint
         }
     }

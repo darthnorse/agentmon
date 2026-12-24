@@ -1,3 +1,4 @@
+import AgentMonCore
 import Foundation
 import Markdown
 import cmark_gfm
@@ -150,7 +151,7 @@ private struct Writer {
             line.indent += 1
             for child in quote.children { add(child) }
             line = outside
-        case let code as CodeBlock:
+        case let code as Markdown.CodeBlock:
             endText()
             blocks.append(
                 .code(language: code.language?.split(separator: " ").first.map(String.init), code.code.withoutLastNewline))
@@ -250,7 +251,8 @@ private struct Writer {
 
     private mutating func flush() {
         guard !words.isEmpty else { return }
-        text.append(AttributedString(words, attributes: look.attributes))
+        // Not before the text is parsed, as that turns `&#8238;` into such a character.
+        text.append(AttributedString(words.unhidden(inProse: true), attributes: look.attributes))
         words = ""
     }
 }

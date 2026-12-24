@@ -112,6 +112,20 @@ import TestSupport
         #expect(cut == [true, false])
     }
 
+    @Test func aLongLineOfADiffWrapsAndCounts() async throws {
+        func edit(_ words: Int) -> Item {
+            let diff = "@@ -1 +1 @@\n+" + String(repeating: "word ", count: words) + "end"
+            return item("r", .init(ask: .edit, title: "Claude wants to change a file", changes: [.init(path: "a.go", diff: diff)]))
+        }
+        try await show([edit(3)])
+        #expect(screen.place("Scroll to see all of it") == nil)
+        try await show([edit(2000)])
+        let diff = try #require(screen.allTexts.first { $0.text.hasPrefix("@@") })
+        #expect(diff.text.hasSuffix("word end"))
+        #expect(diff.right <= 500 && diff.bottom - diff.top > 1000)
+        #expect(screen.place("Scroll to see all of it") != nil)
+    }
+
     @Test func aWarningStandsBelowTheCommand() async throws {
         try await show([dangerous])
         #expect(try #require(screen.place("Dangerous rm")) > #require(screen.place("rm -rf *")))
@@ -155,7 +169,7 @@ import TestSupport
                 .init(
                     ask: .command, title: "Run\(mark)", command: "ls\(mark)", changes: [change], text: "Why\(mark)",
                     warning: "Danger\(mark)", choices: [choice])),
-            item("2", .init(ask: .plan, title: "Plan", text: "Do\(mark)\n\n```\nls\(mark)\n```", choices: [choice])),
+            item("2", .init(ask: .plan, title: "Plan", text: "Do\(mark) &#8238;\n\n```\nls\(mark)\n```\n\n| a |\n|---|\n| &#8238; |", choices: [choice])),
             item("3", .init(ask: .question, title: "Ask", questions: questions(1))),
             item("4", .init(ask: .question, title: "Ask", questions: questions(2))),
         ]
