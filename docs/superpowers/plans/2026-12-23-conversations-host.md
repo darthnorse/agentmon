@@ -341,6 +341,8 @@ func Dial(ctx context.Context, path string) (*websocket.Conn, error)
 | `addDirectories` | Allow this folder for this conversation; `in this project` if saved | the folder |
 | none, or any other | no such button | |
 
+A later `addDirectories` suggestion with destination `session` is sent together with the first one, as Claude otherwise asks again for a path outside the project. A rule then gets destination `session` too, so its label says `for this conversation`, and the detail also names the folder.
+
 - [ ] **Step 1: Tests**, checking the exact JSON the stand-in receives.
   - `command`: status `waiting`; request with title `Claude wants to run a command`, the command, and choices Allow, the wider one, Don't allow. `allow` sends `behavior: "allow"` and the input unchanged; `always` adds `updatedPermissions` with the first suggestion unchanged; `deny` sends `behavior: "deny"`. Each ends with that outcome and status `working`.
   - Every row of the table.
