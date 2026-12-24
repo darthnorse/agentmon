@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 @testable import SwiftTerm
 import Testing
@@ -207,3 +208,4 @@ import TestSupport
         #expect(terminalScale(content: CGSize(width: 200, height: 800), viewWidth: 0) == 1)
     }
 }
+#endif

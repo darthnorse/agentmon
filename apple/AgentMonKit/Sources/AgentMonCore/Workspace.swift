@@ -262,13 +262,21 @@ extension ConversationSession: PaneSession {
         if typedFiles[ref]?.isEmpty == true { typedFiles[ref] = nil }
     }
 
+    /// Whether `sendDraft` would send anything.
+    public func canSend(_ ref: PaneRef) -> Bool {
+        guard drafts[ref]?.message != nil else { return false }
+        return switch session(for: ref) {
+        case .terminal(let session): session.takesText
+        case .conversation(let session): session.takesText
+        }
+    }
+
     /// Sends the message being written, which stays if it can't be sent now. To a
     /// conversation it stays until the host has it.
     public func sendDraft(_ ref: PaneRef) {
-        guard let sent = drafts[ref], let message = sent.message else { return }
+        guard canSend(ref), let sent = drafts[ref], let message = sent.message else { return }
         switch session(for: ref) {
         case .terminal(let session):
-            guard session.takesText else { return }
             session.sendText(message, submit: true)
             drafts[ref] = nil
         case .conversation(let session):

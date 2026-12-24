@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import SwiftTerm
 import Testing
@@ -103,3 +104,4 @@ import TestSupport
         try await eventually { self.host.code.count == 2 }
     }
 }
+#endif

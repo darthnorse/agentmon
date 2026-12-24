@@ -17,7 +17,7 @@ struct SessionTile: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            SessionWindow(workspace: workspace, ref: ref, settings: app.settings, isActive: isActive) {
+            SessionWindow(app: app, workspace: workspace, ref: ref, isActive: isActive) {
                 workspace.close(ref)
             }
         }

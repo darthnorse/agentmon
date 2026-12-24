@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import SwiftUI
 import Testing
@@ -216,3 +217,4 @@ private struct GrowingText: View {
         #expect(widths(cut: true) == [472, 472])
     }
 }
+#endif

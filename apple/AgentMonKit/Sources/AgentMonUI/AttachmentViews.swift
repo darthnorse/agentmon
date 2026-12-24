@@ -14,8 +14,32 @@ extension Attachment.State {
     var isFailed: Bool { if case .failed = self { true } else { false } }
 }
 
+/// The files that go with the message being written.
+struct AttachmentList: View {
+    let app: AppModel
+    let workspace: Workspace
+    let ref: PaneRef
+
+    var body: some View {
+        let files = workspace.drafts[ref]?.attachments ?? []
+        if !files.isEmpty {
+            let rows = VStack(spacing: 6) {
+                ForEach(files) { file in
+                    AttachmentRow(file: file, host: app.host(of: ref)) { workspace.remove(file, from: ref) }
+                }
+            }
+            Group {
+                if files.count > 2 { ScrollView { rows }.frame(height: 150) } else { rows }
+            }
+            .padding(.leading, 8)
+            .padding(.top, 6)
+            .padding(.bottom, 2)
+        }
+    }
+}
+
 /// A file that goes with the message being written.
-struct AttachmentRow: View {
+private struct AttachmentRow: View {
     let file: Attachment
     let host: String
     let onRemove: () -> Void

@@ -3,9 +3,9 @@ import SwiftUI
 
 /// What one session shows, in a tile or on a whole screen.
 struct SessionWindow: View {
+    let app: AppModel
     let workspace: Workspace
     let ref: PaneRef
-    let settings: AgentMonCore.Settings
     let isActive: Bool
     var isPreview = false
     var onClose: (() -> Void)?
@@ -14,10 +14,15 @@ struct SessionWindow: View {
         switch workspace.session(for: ref) {
         case .terminal(let session):
             TerminalPane(
-                workspace: workspace, session: session, settings: settings, isActive: isActive, isPreview: isPreview,
+                workspace: workspace, session: session, settings: app.settings, isActive: isActive, isPreview: isPreview,
                 onClose: onClose)
         case .conversation(let session):
-            ConversationList(session: session, fontSize: settings.conversationFontSize)
+            VStack(spacing: 0) {
+                ConversationList(session: session, fontSize: app.settings.conversationFontSize)
+                // The text view is in one place only.
+                if !isPreview { Composer(app: app, workspace: workspace, ref: ref) }
+            }
+            .onFileDrop { workspace.attach($0, to: ref, typed: false) }
         }
     }
 }

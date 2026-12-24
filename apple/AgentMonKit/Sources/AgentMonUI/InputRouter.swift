@@ -76,8 +76,13 @@ func webLink(_ link: String) -> URL? {
     }
 
     var session: OpenSession? {
-        // Or what is typed next would go on to the terminal that was active before.
-        didSet { if session?.conversation != nil { TerminalHost.releaseKeyboard(of: self) } }
+        // Or what is typed next would go on to the window that was active before.
+        didSet {
+            if session?.conversation != nil { TerminalHost.releaseKeyboard(of: self) }
+            if let old = oldValue?.conversation, old !== session?.conversation {
+                ComposerHost.host(for: old).releaseKeyboard()
+            }
+        }
     }
     var terminal: TerminalSession? { session?.terminal }
     var pendingPaste: PendingPaste?

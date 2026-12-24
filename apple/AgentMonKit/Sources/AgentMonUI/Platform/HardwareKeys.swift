@@ -33,6 +33,7 @@ func digit(macKeyCode: Int) -> Int? {
                         else { return event }
                         switch event.window?.firstResponder {
                         case is SessionTerminalView: router.perform(command)
+                        case let box as MessageTextView where command == .esc: box.onEscape?()
                         // The menus would take it first.
                         case let field as NSTextView where command.belongsToTextFields: field.keyDown(with: event)
                         default: return event

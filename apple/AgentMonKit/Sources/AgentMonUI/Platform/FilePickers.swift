@@ -1,7 +1,21 @@
-#if os(iOS)
-    import AgentMonCore
+import AgentMonCore
+import SwiftUI
+
+#if os(macOS)
+    /// The + button.
+    struct AttachButton: View {
+        let onPick: ([IncomingFile]) -> Void
+        @State private var isPickingFiles = false
+
+        var body: some View {
+            Button { isPickingFiles = true } label: { PlusSign() }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Add a file")
+                .picksFiles(isPresented: $isPickingFiles, onPick)
+        }
+    }
+#else
     import PhotosUI
-    import SwiftUI
     import UniformTypeIdentifiers
 
     /// The + button: photos, the camera and files.
@@ -20,11 +34,7 @@
                 }
                 Button("Files", systemImage: "folder") { isPickingFiles = true }
             } label: {
-                Image(systemName: "plus")
-                    .textSize(20)
-                    .foregroundStyle(Palette.text)
-                    .frame(width: 44, height: 44)
-                    .contentShape(.rect)
+                PlusSign()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Add a file")
@@ -34,9 +44,7 @@
                 onPick(photos.map(IncomingFile.init(photo:)))
                 photos = []
             }
-            .fileImporter(isPresented: $isPickingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) {
-                if let urls = try? $0.get() { onPick(urls.map(IncomingFile.init(url:))) }
-            }
+            .picksFiles(isPresented: $isPickingFiles, onPick)
             .fullScreenCover(isPresented: $isTakingPicture) {
                 Camera { picture in
                     isTakingPicture = false
@@ -96,3 +104,21 @@
         }
     }
 #endif
+
+private struct PlusSign: View {
+    var body: some View {
+        Image(systemName: "plus")
+            .textSize(20)
+            .foregroundStyle(Palette.text)
+            .frame(width: 44, height: 44)
+            .contentShape(.rect)
+    }
+}
+
+extension View {
+    fileprivate func picksFiles(isPresented: Binding<Bool>, _ onPick: @escaping ([IncomingFile]) -> Void) -> some View {
+        fileImporter(isPresented: isPresented, allowedContentTypes: [.item], allowsMultipleSelection: true) {
+            if let urls = try? $0.get() { onPick(urls.map(IncomingFile.init(url:))) }
+        }
+    }
+}

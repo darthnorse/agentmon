@@ -21,7 +21,7 @@ struct SessionScreen: View {
 
             KeyboardLifted { lift in
                 VStack(spacing: 0) {
-                    SessionWindow(workspace: workspace, ref: ref, settings: app.settings, isActive: true) {
+                    SessionWindow(app: app, workspace: workspace, ref: ref, isActive: true) {
                         workspace.close(ref)
                     }
                     .id(ref)

@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import Testing
 
@@ -24,3 +25,4 @@ import Testing
         #expect(Clipboard.files(on: board).isEmpty)
     }
 }
+#endif

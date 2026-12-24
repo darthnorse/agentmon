@@ -16,6 +16,9 @@ import Observation
     /// Why the host refused something, until the next action.
     public private(set) var refusal: String?
     public private(set) var isSending = false
+    public var isWorking: Bool { state?.status == .working }
+    /// Whether `send` would send anything.
+    public var takesText: Bool { phase == .live && !isSending }
     /// The requests without an outcome, oldest first.
     public var waiting: [Item] { items.filter(\.isWaiting) }
 
@@ -27,6 +30,9 @@ import Observation
         let id, text: String
         let confirmed, takenBack: () -> Void
     }
+
+    /// The view of its message box, which lives as long as the session.
+    @ObservationIgnored public var composer: AnyObject?
 
     @ObservationIgnored private let connection: any ConversationConnecting
     @ObservationIgnored private let patience: Duration
@@ -66,7 +72,7 @@ import Observation
     ///   - confirmed: The host has the message. Not called if that is never known.
     ///   - takenBack: The host refused the message after all, once confirmed.
     public func send(_ text: String, confirmed: @escaping () -> Void, takenBack: @escaping () -> Void = {}) {
-        guard phase == .live, !isSending else { return }
+        guard takesText else { return }
         let id = if let unconfirmed, unconfirmed.text == text { unconfirmed.id } else { UUID().uuidString.lowercased() }
         unconfirmed = Message(id: id, text: text, confirmed: confirmed, takenBack: takenBack)
         isSending = true

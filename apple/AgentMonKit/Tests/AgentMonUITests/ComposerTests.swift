@@ -1,0 +1,606 @@
+import Foundation
+import SwiftUI
+import Testing
+import TestSupport
+
+@testable import AgentMonCore
+@testable import AgentMonUI
+
+#if os(macOS)
+    import AppKit
+#else
+    import UIKit
+#endif
+
+@MainActor @Suite final class ComposerTests {
+    private let app = AppModel(settings: Settings(UserDefaults(suiteName: UUID().uuidString)!))
+    private let workspace: Workspace
+    private let connections = Connections()
+    private let screen = Screen()
+    private let one = PaneRef(serverID: "s1", target: "default", paneID: "%1")
+    private let two = PaneRef(serverID: "s1", target: "default", paneID: "%2")
+
+    private final class Connections { var made: [PaneRef: RecordingConversation] = [:] }
+
+    init() throws {
+        app.settings.openPanes = [one, two]
+        app.settings.conversationPanes = [one, two]
+        let client = HubClient(
+            address: try HubAddress(userInput: "http://localhost:1", allowLocalHTTP: true), tokens: MemoryTokenStore())
+        workspace = Workspace(
+            client: client, fleet: Fleet(client: client), states: SessionStates(), settings: app.settings
+        ) { ref in
+            TerminalSession(ref: ref, connection: RecordingConnection(), snapshot: { Data() }, refresh: {}, onState: { _ in })
+        } makeConversation: { [connections] ref in
+            let connection = RecordingConversation()
+            connections.made[ref] = connection
+            return ConversationSession(ref: ref, connection: connection, refresh: {})
+        } onSeen: { _ in }
+        workspace.presentation = .wide
+        for ref in [one, two] { try report("idle", ref) }
+    }
+
+    private func report(_ status: String, _ ref: PaneRef) throws {
+        let state = #"""
+            {"t":"state","version":1,"agent":"claude","id":"a","folder":"/","model":"m","mode":"plan","status":"\#(status)",
+            "since":0,"turns":0,"changes":0,"endedBecause":"","models":[],
+            "modes":[{"id":"plan","name":"Plans only","unsafe":false}],"commands":[],"tasks":[]}
+            """#
+        connections.made[ref]?.onEvent?(.message(try #require(IncomingMessage(state))))
+    }
+
+    private func sent(_ ref: PaneRef) -> [String?] {
+        connections.made[ref]!.sent.map { $0.t == .send ? $0.text : $0.t.rawValue }
+    }
+
+    /// The host has the last message sent.
+    private func confirm(_ ref: PaneRef) throws {
+        let sent = try #require(connections.made[ref]?.sent.last)
+        connections.made[ref]?.onEvent?(.message(.item(Item(id: try #require(sent.id), kind: .user, text: sent.text ?? ""))))
+    }
+
+    private func refuse(_ ref: PaneRef) throws {
+        let id = try #require(connections.made[ref]?.sent.last?.id)
+        connections.made[ref]?.onEvent?(.message(.refused(id: id, reason: "No.")))
+    }
+
+    private func host(_ ref: PaneRef) -> ComposerHost { ComposerHost.host(for: workspace.conversation(for: ref)!) }
+    private func box(_ ref: PaneRef) -> MessageTextView { host(ref).textView }
+    private func draft(_ ref: PaneRef) -> String { workspace.drafts[ref]?.text ?? "" }
+
+    private func composer(_ ref: PaneRef) -> Composer { Composer(app: app, workspace: workspace, ref: ref) }
+
+    /// Both windows, one above the other.
+    private func showGrid() {
+        screen.show(VStack { composer(one).id(one); composer(two).id(two) }.environment(InputRouter()))
+    }
+
+    // MARK: Keys
+
+    @Test func returnSends() {
+        showGrid()
+        box(one).type("look")
+        box(one).press("\r")
+        #expect(sent(one) == ["look"])
+        #expect(sent(two) == [])
+        #expect(box(one).text == "look", "until the host has it")
+    }
+
+    @Test func returnAddsALineWithShiftOrOnTheScreen() {
+        showGrid()
+        box(one).type("a")
+        #if os(macOS)
+            box(one).press("\r", [.shift])
+            #expect(draft(one) == "a\n")
+        #else
+            #expect(box(one).pass("\r", .shift), "left to the text view")
+        #endif
+        box(one).type("\n")
+        #expect(draft(one).last == "\n")
+        #expect(sent(one) == [])
+    }
+
+    @Test func returnWhileAWordIsComposedOnlyFinishesIt() {
+        showGrid()
+        box(one).compose("かな")
+        #expect(box(one).isComposing)
+        box(one).press("\r")
+        #expect(sent(one) == [])
+        #expect(draft(one) == "かな")
+        box(one).finishComposing()
+        box(one).press("\r")
+        #expect(sent(one) == ["かな"])
+    }
+
+    @Test func optionAndADigitTypeWhatTheKeyboardSays() {
+        showGrid()
+        workspace.activate(two)
+        #if os(macOS)
+            box(two).press("@", [.option], keyCode: 19)
+            #expect(draft(two) == "@")
+        #else
+            #expect(box(two).pass("2", .alternate, .keyboard2), "left to the text view")
+        #endif
+        #expect(workspace.active == two)
+    }
+
+    @Test func escapeStopsOnlyAnAgentThatWorks() throws {
+        showGrid()
+        box(one).type("half")
+        box(one).press("\u{1b}")
+        try report("waiting", one)
+        box(one).press("\u{1b}")
+        #expect(sent(one) == [])
+        try report("working", one)
+        box(one).press("\u{1b}")
+        #expect(sent(one) == ["stop"])
+        #expect(sent(two) == [])
+        #expect(draft(one) == "half")
+    }
+
+    // MARK: The button
+
+    @Test func theButtonStopsWhileAnAgentWorksAndNothingIsWritten() throws {
+        showGrid()
+        let session = try #require(workspace.conversation(for: one))
+        #expect(!composer(one).stops(session))
+        #expect(!composer(one).canPress(session), "nothing to send")
+        try report("working", one)
+        #expect(composer(one).stops(session))
+        box(one).type("and then")
+        #expect(!composer(one).stops(session))
+        composer(one).press(session)
+        #expect(sent(one) == ["and then"])
+        #expect(!composer(one).canPress(session), "still sending")
+        try confirm(one)
+        #expect(composer(one).stops(session))
+        composer(one).press(session)
+        #expect(sent(one) == ["and then", "stop"])
+        connections.made[one]?.onEvent?(.dropped)
+        #expect(!composer(one).canPress(session), "not connected")
+        #expect(sent(two) == [])
+    }
+
+    @Test func theButtonSendsAWordStillBeingComposed() throws {
+        showGrid()
+        let session = try #require(workspace.conversation(for: one))
+        box(one).compose("かな")
+        composer(one).press(session)
+        #expect(sent(one) == ["かな"])
+        try confirm(one)
+        host(one).sync()
+        #expect(box(one).text == "")
+        #expect(draft(one) == "")
+    }
+
+    @Test func aNoteSaysWhyNothingWasSent() throws {
+        showGrid()
+        let session = try #require(workspace.conversation(for: one))
+        box(one).type("look")
+        #expect(composer(one).note(session) == nil)
+        workspace.sendDraft(one)
+        try refuse(one)
+        #expect(composer(one).note(session) == "No.")
+        connections.made[one]?.onEvent?(.dropped)
+        #expect(composer(one).note(session) == "Not connected")
+        #expect(composer(two).note(try #require(workspace.conversation(for: two))) == nil)
+    }
+
+    // MARK: Whose text it is
+
+    @Test func eachBoxHasItsOwnDraft() {
+        showGrid()
+        box(one).type("for one")
+        box(two).type("for two")
+        #expect(draft(one) == "for one")
+        #expect(draft(two) == "for two")
+        workspace.activate(two)
+        box(one).type("!")
+        #expect(draft(one) == "for one!")
+        box(one).press("\r")
+        #expect(sent(one) == ["for one!"])
+        #expect(sent(two) == [])
+    }
+
+    @Test func aFileOfAnotherWindowChangesNothingHere() async throws {
+        let gate = AsyncStream<Void>.makeStream()
+        let file = IncomingFile(data: Data("x".utf8), name: "a.txt")
+        workspace.drafts[one] = Draft(text: "look")
+        workspace.drafts[two] = Draft(text: "here")
+        workspace.drafts[one]?.attachments = [
+            Attachment(file) { _, _ in
+                for await _ in gate.stream { break }
+                return "/up/a.txt"
+            }
+        ]
+        #expect(!workspace.canSend(one), "still uploading")
+        #expect(workspace.canSend(two))
+        workspace.sendDraft(two)
+        #expect(!workspace.canSend(two))
+        gate.continuation.yield()
+        try await eventually { workspace.canSend(one) }
+        #expect(!workspace.canSend(two), "still sending")
+        #expect(draft(two) == "here")
+        #expect(sent(one) == [])
+    }
+
+    @Test func sendingWaitsWhileNotConnectedAndTypingDoesNot() throws {
+        showGrid()
+        box(one).type("look")
+        workspace.sendDraft(one)
+        #expect(!workspace.canSend(one), "sending")
+        box(one).type(" more")
+        #expect(draft(one) == "look more")
+        box(one).press("\r")
+        #expect(sent(one) == ["look"])
+        connections.made[one]?.onEvent?(.dropped)
+        #expect(!workspace.canSend(one), "not connected")
+        try report("idle", one)
+        #expect(workspace.canSend(one))
+    }
+
+    #if os(macOS)
+        @Test func aBoxThatTakesTheKeyboardSelectsItsWindow() {
+            showGrid()
+            #expect(workspace.active == one)
+            box(two).focus()
+            #expect(workspace.active == two)
+        }
+    #endif
+
+    // MARK: A draft that changes elsewhere
+
+    @Test func whatWasSentLeavesWhileMoreIsTyped() throws {
+        showGrid()
+        box(one).type("look")
+        workspace.sendDraft(one)
+        box(one).type(" and then")
+        box(one).selection = NSRange(location: 8, length: 0)
+        try confirm(one)
+        host(one).sync()
+        #expect(box(one).text == " and then")
+        #expect(box(one).selection == NSRange(location: 4, length: 0))
+        #expect(box(two).text == "")
+        box(one).type("X")
+        #expect(draft(one) == " andX then")
+    }
+
+    /// The view is only told once SwiftUI has drawn again.
+    @Test func aKeyBeforeTheBoxIsDrawnAgainDoesNotBringItBack() throws {
+        showGrid()
+        box(one).type("look")
+        workspace.sendDraft(one)
+        try confirm(one)
+        box(one).type("n")
+        #expect(draft(one) == "n")
+        #expect(box(one).text == "n")
+        #expect(box(one).selection == NSRange(location: 1, length: 0))
+    }
+
+    @Test func aWordBeingComposedIsLeftAlone() throws {
+        showGrid()
+        box(one).type("look")
+        workspace.sendDraft(one)
+        box(one).type(" ")
+        box(one).compose("か")
+        try confirm(one)
+        host(one).sync()
+        #expect(box(one).isComposing)
+        #expect(box(one).text == "look か")
+        #expect(draft(one) == " か")
+        box(one).compose("かな")
+        #expect(box(one).text == "look かな")
+        #expect(draft(one) == " かな")
+        box(one).finishComposing()
+        #expect(box(one).text == " かな")
+        #expect(draft(one) == " かな")
+        #expect(box(one).selection == NSRange(location: 3, length: 0))
+    }
+
+    @Test func aRefusedMessageComesBackInFront() throws {
+        showGrid()
+        box(one).type("look")
+        workspace.sendDraft(one)
+        try confirm(one)
+        host(one).sync()
+        #expect(box(one).text == "")
+        box(one).type("next")
+        box(one).selection = NSRange(location: 2, length: 1)
+        try refuse(one)
+        host(one).sync()
+        #expect(box(one).text == "look\nnext")
+        #expect(box(one).selection == NSRange(location: 7, length: 1))
+        #expect(workspace.conversation(for: one)?.refusal == "No.")
+        #expect(draft(two) == "")
+    }
+
+    /// Its steps name places in the text as it was.
+    @Test func theCursorIsBehindAMessageThatComesBackToAnEmptyBox() throws {
+        showGrid()
+        box(one).type("look")
+        workspace.sendDraft(one)
+        try confirm(one)
+        host(one).sync()
+        try refuse(one)
+        host(one).sync()
+        #expect(box(one).text == "look")
+        #expect(box(one).selection == NSRange(location: 4, length: 0))
+    }
+
+    @Test func undoDoesNotReachBackPastSuchAChange() throws {
+        showGrid()
+        box(one).type("look")
+        workspace.sendDraft(one)
+        box(one).type(" more")
+        try confirm(one)
+        host(one).sync()
+        box(one).takeBack()
+        #expect(draft(one) == " more")
+        #expect(box(one).text == " more")
+    }
+
+    @Test func undoReachesOnlyItsOwnBox() {
+        showGrid()
+        box(one).type("for one")
+        box(two).type("for two")
+        box(one).takeBack()
+        #expect(draft(one) == "")
+        #expect(box(two).text == "for two")
+        box(one).takeBack()
+        #expect(draft(two) == "for two")
+    }
+
+    // MARK: Moving between layouts
+
+    @Test func theBoxMovesWithItsWindow() async throws {
+        let layout = Layout()
+        screen.show(Moving(layout: layout, app: app, workspace: workspace, refs: [one, two]))
+        let view = box(one)
+        view.type("some words")
+        view.selection = NSRange(location: 4, length: 0)
+        view.focus()
+        let hadKeyboard = view.isFocused
+        #if os(macOS)
+            #expect(hadKeyboard)
+        #endif
+        for isFocus in [true, false] {
+            layout.isFocus = isFocus
+            try await eventually { screen.contains(box(two)) != isFocus }
+            try await eventually { view.isFocused == hadKeyboard }
+            #expect(box(one) === view)
+            #expect(screen.contains(view))
+            #expect(view.text == "some words")
+            #expect(view.selection == NSRange(location: 4, length: 0))
+        }
+        view.takeBack()
+        #expect(view.text == "")
+        #expect(draft(one) == "")
+    }
+
+    #if os(macOS)
+        @Test func theKeyboardLeavesABoxOnceAnotherWindowIsSelected() {
+            showGrid()
+            let router = InputRouter()
+            router.session = workspace.session(for: one)
+            box(one).focus()
+            router.session = workspace.session(for: one)
+            #expect(box(one).isFocused)
+            router.session = workspace.session(for: two)
+            #expect(!box(one).isFocused)
+            box(two).focus()
+            router.session = workspace.session(for: two)
+            #expect(box(two).isFocused)
+        }
+
+        // MARK: Pasting and dropping
+
+        @Test func aPastedFileIsAttachedHereAndTextIsTyped() {
+            showGrid()
+            let board = NSPasteboard(name: .init(UUID().uuidString))
+            defer { board.releaseGlobally() }
+            board.clearContents()
+            board.setString("https://a.example “b”", forType: .string)
+            #expect(box(one).readSelection(from: board))
+            #expect(draft(one) == "https://a.example “b”")
+            board.clearContents()
+            board.writeObjects([URL(filePath: "/tmp/a.txt") as NSURL])
+            #expect(box(one).readSelection(from: board))
+            #expect(draft(one) == "https://a.example “b”")
+            #expect(workspace.drafts[one]?.attachments.map(\.name) == ["a.txt"])
+            #expect(workspace.drafts[two] == nil)
+        }
+    #endif
+
+    // MARK: Look
+
+    @Test func itHasNoKeyRow() {
+        showGrid()
+        #if os(iOS)
+            #expect(box(one).inputAccessoryView == nil)
+            let view = MessageTextView()
+            view.keyRow = KeyboardBar(router: InputRouter(), field: view)
+            #expect(view.inputAccessoryView is KeyboardBar, "a terminal's")
+        #endif
+    }
+
+    @Test func itGrowsFromOneLineToSix() throws {
+        showGrid()
+        func height() -> CGFloat { box(one).size(ProposedViewSize(width: 300, height: nil))!.height }
+        #expect(height() == 44)
+        var heights = [height()]
+        for _ in 2...7 {
+            box(one).type("\n")
+            heights.append(height())
+        }
+        #expect(heights[1] > 55 && heights[1] < 70)
+        #expect(zip(heights, heights.dropFirst()).prefix(5).allSatisfy { $0 < $1 })
+        #expect(heights[6] == heights[5])
+        box(two).type(String(repeating: "word ", count: 20))
+        let wide = box(two).size(ProposedViewSize(width: 700, height: nil))!.height
+        let narrow = box(two).size(ProposedViewSize(width: 250, height: nil))!.height
+        #expect(narrow > wide)
+    }
+
+    @Test func theLabelSaysWhatItIsFor() throws {
+        showGrid()
+        #expect(box(one).label == "Message session")
+        try report("waiting", one)
+        showGrid()
+        #expect(box(one).label == "Or tell session what to do")
+        #expect(box(two).label == "Message session")
+    }
+}
+
+@Suite struct TextChangeTests {
+    @Test(arguments: [
+        ("look and more", " and more"), ("", "look"), ("next", "look\nnext"), ("a b", "a b"), ("👍🏽 ok", " ok"),
+        ("👩‍👩‍👧", "👩‍👩‍👦"), ("ha ha ", "ha "), ("aaa", "a"), ("e\u{301}", "e"),
+    ])
+    func itLeadsFromOneToTheOther(old: String, new: String) {
+        #expect(Array(TextChange(from: old, to: new).applied(to: old).utf8) == Array(new.utf8))
+    }
+
+    @Test func bothOfTwoChangesAreKeptUnlessTheyOverlap() {
+        func both(_ base: String, _ mine: String, _ theirs: String) -> String? {
+            TextChange(from: base, to: theirs).after(TextChange(from: base, to: mine))?.applied(to: mine)
+        }
+        #expect(both("look now", "look now!", " now") == " now!")
+        #expect(both("first look", "my first look", "first ") == "my first ")
+        #expect(both("next", "nexte", "look\nnext") == "look\nnexte")
+        #expect(both("look", "look", "") == "")
+        #expect(both("look", "lo ok", "") == nil)
+    }
+}
+
+// MARK: Both platforms' views
+
+@MainActor @Observable private final class Layout { var isFocus = false }
+
+/// As the grid and the focus layout show the same windows in other places.
+private struct Moving: View {
+    let layout: Layout
+    let app: AppModel
+    let workspace: Workspace
+    let refs: [PaneRef]
+
+    var body: some View {
+        if layout.isFocus {
+            HStack { Composer(app: app, workspace: workspace, ref: refs[0]) }
+        } else {
+            VStack { ForEach(refs, id: \.self) { Composer(app: app, workspace: workspace, ref: $0) } }
+        }
+    }
+}
+
+#if os(macOS)
+    @MainActor private final class Screen {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 600, height: 500), styleMask: [], backing: .buffered, defer: true)
+
+        init() { window.isReleasedWhenClosed = false }
+
+        func show(_ view: some View) {
+            window.contentView = NSHostingView(rootView: view)
+            window.contentView!.layoutSubtreeIfNeeded()
+        }
+
+        func contains(_ view: NSView) -> Bool { view.isDescendant(of: window.contentView!) }
+    }
+
+    extension MessageTextView {
+        fileprivate func type(_ text: String) {
+            insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+        }
+
+        fileprivate func compose(_ text: String) {
+            setMarkedText(
+                text, selectedRange: NSRange(location: text.utf16.count, length: 0),
+                replacementRange: NSRange(location: NSNotFound, length: 0))
+        }
+
+        /// As Undo in the menu does.
+        fileprivate func takeBack() {
+            let item = NSMenuItem(title: "Undo", action: Selector(("undo:")), keyEquivalent: "")
+            if validateUserInterfaceItem(item) { _ = tryToPerform(item.action!, with: item) }
+        }
+
+        fileprivate func press(_ key: String, _ modifiers: NSEvent.ModifierFlags = [], keyCode: UInt16 = 0) {
+            keyDown(
+                with: NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: 0, context: nil,
+                    characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: keyCode)!)
+        }
+
+        fileprivate var selection: NSRange {
+            get { selectedRange() }
+            set { setSelectedRange(newValue) }
+        }
+
+        fileprivate var label: String? { accessibilityLabel() }
+    }
+#else
+    @MainActor private final class Screen {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 600, height: 500))
+
+        func show(_ view: some View) {
+            window.rootViewController = UIHostingController(rootView: view)
+            window.isHidden = false
+            window.layoutIfNeeded()
+        }
+
+        func contains(_ view: UIView) -> Bool { view.isDescendant(of: window) }
+    }
+
+    private final class Key: UIKey {
+        private let (key, modifiers, code): (String, UIKeyModifierFlags, UIKeyboardHIDUsage)
+
+        init(_ key: String, _ modifiers: UIKeyModifierFlags, _ code: UIKeyboardHIDUsage) {
+            (self.key, self.modifiers, self.code) = (key, modifiers, code)
+            super.init()
+        }
+
+        required init?(coder: NSCoder) { nil }
+        override var characters: String { key }
+        override var charactersIgnoringModifiers: String { key }
+        override var modifierFlags: UIKeyModifierFlags { modifiers }
+        override var keyCode: UIKeyboardHIDUsage { code }
+    }
+
+    private final class Press: UIPress {
+        private let pressed: Key
+        init(_ key: Key) { pressed = key }
+        override var key: UIKey? { pressed }
+    }
+
+    extension MessageTextView {
+        /// Whether a key is left to the system.
+        fileprivate func pass(
+            _ key: String, _ modifiers: UIKeyModifierFlags, _ code: UIKeyboardHIDUsage = .keyboardReturnOrEnter
+        ) -> Bool {
+            var isTaken = false
+            (onSend, onEscape) = ({ isTaken = true }, { isTaken = true })
+            pressesBegan([Press(Key(key, modifiers, code))], with: nil)
+            return !isTaken
+        }
+
+        fileprivate func type(_ text: String) { insertText(text) }
+
+        fileprivate func compose(_ text: String) {
+            setMarkedText(text, selectedRange: NSRange(location: text.utf16.count, length: 0))
+        }
+
+        fileprivate func takeBack() { undoManager?.undo() }
+
+        fileprivate func press(_ key: String) {
+            let code: UIKeyboardHIDUsage = key == "\r" ? .keyboardReturnOrEnter : .keyboardEscape
+            pressesBegan([Press(Key(key, [], code))], with: nil)
+        }
+
+        fileprivate var selection: NSRange {
+            get { selectedRange }
+            set { selectedRange = newValue }
+        }
+
+        fileprivate var label: String? { accessibilityLabel }
+    }
+#endif

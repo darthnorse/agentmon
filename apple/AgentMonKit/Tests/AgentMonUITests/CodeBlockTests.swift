@@ -1,3 +1,4 @@
+#if os(macOS)
 import Foundation
 import SwiftTerm
 import Testing
@@ -188,3 +189,4 @@ import Testing
         #expect(readsLikeProse([text], startsWithKeyword: false) == expected)
     }
 }
+#endif
