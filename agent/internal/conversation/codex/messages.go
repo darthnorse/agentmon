@@ -54,7 +54,12 @@ func (r *run) call(toWrite, toAnswer time.Duration, method string, params any, a
 	case err := <-done:
 		return err
 	case <-r.Gone:
-		return errNoAnswer
+		select {
+		case err := <-done:
+			return err
+		default:
+			return errNoAnswer
+		}
 	case <-time.After(toAnswer):
 		return errNoAnswer
 	}

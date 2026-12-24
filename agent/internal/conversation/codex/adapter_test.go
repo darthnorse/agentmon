@@ -137,6 +137,9 @@ func TestAStartThatFails(t *testing.T) {
 		`read a; echo '{"id":1,"result":{}}'; read b; read c; echo '{"id":2,"error":{"code":-32600,"message":"no rollout found"}}'; exec cat >/dev/null`: "no rollout found",
 		`read a; echo Warning >&2; echo "Bad settings" >&2; exit 1`:                                                                                      "Bad settings",
 		`exit 3`: "exit status 3",
+		// Codex no longer reads when it gets the next message, and ends later.
+		`read a; exec <&-; echo '{"id":1,"result":{}}'; sleep 0.1; echo "Bad settings" >&2; exit 1`: "Bad settings",
+		`read a; echo '{"id":1,"error":{"code":-32600,"message":"too old"}}'; exit 1`:               "too old",
 	} {
 		c := conversation.New("codex", time.Now)
 		a := New(c, conversationtest.Script(t, script))

@@ -13,6 +13,10 @@ import (
 	"time"
 )
 
+// ErrNotRunning is in the error of Write when the program no longer reads. Why it
+// ended may only be known a little later.
+var ErrNotRunning = errors.New("is not running.")
+
 // Process is a program that an adapter speaks to in lines of JSON.
 type Process struct {
 	Pid int // also of its group
@@ -98,7 +102,7 @@ func (p *Process) Write(patience time.Duration, message any) error {
 		return errors.New(p.name + " did not take the message.")
 	}
 	if err != nil {
-		return errors.New(p.name + " is not running.")
+		return fmt.Errorf("%s %w", p.name, ErrNotRunning)
 	}
 	return nil
 }
