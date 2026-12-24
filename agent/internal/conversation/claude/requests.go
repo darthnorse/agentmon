@@ -440,7 +440,6 @@ func (q *request) wider() (*conversation.Choice, []any) {
 	return &conversation.Choice{ID: "always", Label: label, Detail: strings.Join(append(reach, outside...), ", ")}, permissions
 }
 
-// answer gives what Claude is told, and the outcome.
 func (q *request) answer(a conversation.Answer) (answer map[string]any, outcome string, err error) {
 	if a.Choice == "refuse" {
 		return deny("The user sent a message instead."), "refused", nil

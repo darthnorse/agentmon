@@ -224,7 +224,6 @@ func (k *talk) ended(n uint64) {
 	k.Until(fmt.Sprintf("the end of turn %d", n), func() bool { return k.State.Turns == n && k.State.Status == conversation.StatusDone })
 }
 
-// last is the text that was said last.
 func (k *talk) last() (text string) {
 	k.Lock()
 	defer k.Unlock()
