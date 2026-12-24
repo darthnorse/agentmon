@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"agentmon/shared"
@@ -59,6 +60,20 @@ func TestAConversationIsMarked(t *testing.T) {
 	}
 	if !maps.Equal(found.Conversations, want) {
 		t.Errorf("conversations = %v, want %v", found.Conversations, want)
+	}
+}
+
+func TestCreateConversationArguments(t *testing.T) {
+	var got []string
+	mark := Mark{Agent: "codex", Socket: "/s/1.sock"}
+	if err := CreateConversation(context.Background(), recordRunner(nil, nil, &got), "mysock", "talk", "/w", "run", mark); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"-L", "mysock", "new-session", "-d", "-s", "talk", "-c", "/w", "--", "run",
+		";", "set-option", "-p", "-t", "=talk:", "@agentmon_conversation", "codex",
+		";", "set-option", "-p", "-t", "=talk:", "@agentmon_socket", "/s/1.sock"}
+	if !slices.Equal(got, want) {
+		t.Errorf("args = %q, want %q", got, want)
 	}
 }
 

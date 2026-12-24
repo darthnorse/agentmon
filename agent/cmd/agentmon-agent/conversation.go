@@ -70,9 +70,8 @@ func conversationMain(args []string, stdout io.Writer) error {
 	return p.Run(stdout)
 }
 
-// hostConversations keeps looking for the programs that this host has, with the
-// shell that new panes on the tmux socket get. It has none until the first
-// search has ended.
+// hostConversations keeps looking for the programs that this host has, where the
+// shell of new panes on the tmux socket would. It has none until it knows where.
 func hostConversations(tmuxSocket string) api.Conversations {
 	var found atomic.Pointer[[]string]
 	found.Store(&[]string{})
@@ -92,9 +91,10 @@ func hostConversations(tmuxSocket string) api.Conversations {
 		log.Printf("conversations disabled: %v", err)
 		return c
 	}
+	finder := conversation.Finder{Folders: func() ([]string, error) { return searchPath(tmuxSocket) }}
 	go func() {
 		for ; ; time.Sleep(5 * time.Minute) {
-			programs, err := findPrograms(tmuxSocket)
+			programs, err := finder.Find()
 			if err != nil {
 				log.Printf("conversations: looking for programs: %v", err)
 				continue
@@ -105,12 +105,12 @@ func hostConversations(tmuxSocket string) api.Conversations {
 	return c
 }
 
-func findPrograms(tmuxSocket string) ([]string, error) {
+func searchPath(tmuxSocket string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	shell, err := tmux.DefaultShell(ctx, tmux.ExecRunner, tmuxSocket)
 	if err != nil {
 		return nil, err
 	}
-	return conversation.Find(context.Background(), shell), nil
+	return conversation.SearchPath(context.Background(), shell)
 }
