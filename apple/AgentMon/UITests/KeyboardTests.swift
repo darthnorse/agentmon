@@ -105,7 +105,7 @@ import XCTest
         RunLoop.current.run(until: .now + 2)
         XCTAssertEqual(app.terminal.frame.size, terminal)
         app.buttons["Send to \(Hub.conversation)"].tap()
-        XCTAssertTrue(waitUntil { box.frame.height == line })
+        XCTAssertTrue(waitUntil { abs(box.frame.height - line) < 1 }, "\(box.frame.height), not \(line)")
         XCTAssertEqual(app.terminal.frame.size, terminal)
     }
 

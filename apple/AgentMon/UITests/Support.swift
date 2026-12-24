@@ -150,14 +150,20 @@ import XCTest
     }
 }
 
-/// Call before a view takes focus, for the system to learn the app's shortcuts then.
-/// XCTest connects a keyboard only while it types a key, sometimes too briefly for that,
-/// and what the system doesn't know as the app's, such as ⌘V, it can keep to itself.
-/// The next key typed disconnects this one. There is no public API for it.
-@MainActor func connectHardwareKeyboard() throws {
-    typealias SetAttached = @convention(c) (Bool, UInt8) -> Void
-    let symbol = dlsym(dlopen(nil, RTLD_NOW), "GSEventSetHardwareKeyboardAttached")
-    unsafeBitCast(try XCTUnwrap(symbol), to: SetAttached.self)(true, 0)
+@MainActor extension XCTestCase {
+    /// Call before a view takes focus, for the system to learn the app's shortcuts then.
+    /// XCTest connects a keyboard only while it types a key, sometimes too briefly for that,
+    /// and what the system doesn't know as the app's, such as ⌘V, it can keep to itself.
+    /// The next `typeKey` disconnects this one, but `typeText` does not. The end of the test
+    /// does: left connected, it would keep the on-screen keyboard from the tests that follow.
+    /// There is no public API for it.
+    func connectHardwareKeyboard() throws {
+        typealias SetAttached = @convention(c) (Bool, UInt8) -> Void
+        let symbol = try XCTUnwrap(dlsym(dlopen(nil, RTLD_NOW), "GSEventSetHardwareKeyboardAttached"))
+        let setAttached = unsafeBitCast(symbol, to: SetAttached.self)
+        addTeardownBlock { @MainActor in setAttached(false, 0) }
+        setAttached(true, 0)
+    }
 }
 
 @MainActor func waitUntil(timeout: TimeInterval = 5, _ condition: () -> Bool) -> Bool {

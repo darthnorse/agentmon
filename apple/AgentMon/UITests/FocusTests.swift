@@ -12,6 +12,7 @@ import XCTest
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
         app.launchSignedIn()
         app.start(hardwareKeyboard: true)
+        try connectHardwareKeyboard()
         for session in sessions {
             if session == shell { app.openSession(session) } else { app.openConversation(session) }
         }
@@ -118,8 +119,11 @@ import XCTest
         text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 40, dy: 10)).doubleTap()
         XCTAssertTrue(waitUntil { app.row(talk).isSelected })
         let before = Hub.received(by: shell).count
-        app.typeKey("c", modifierFlags: .command)
+        let copy = app.descendants(matching: .any)["Copy"].firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        copy.tap()
         app.typeKey("x", modifierFlags: [])
+        try connectHardwareKeyboard()
         let box = app.messageBox(of: talk)
         box.tap()
         app.typeKey("v", modifierFlags: .command)

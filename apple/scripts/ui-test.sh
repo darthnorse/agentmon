@@ -2,7 +2,7 @@
 # UI tests on several simulators at once, against a throwaway hub.
 #   apple/scripts/ui-test.sh                   the usual devices
 #   apple/scripts/ui-test.sh "iPhone Duo"      only this one
-# ONLY=AgentMonUITests/KeyboardTests narrows the tests.
+# ONLY="AgentMonUITests/FocusTests AgentMonUITests/KeyboardTests" narrows the tests.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ $# -gt 0 ] || set -- "iPhone Duo" "iPad Pro 11-inch (M5)" "iPhone 18 Pro"
@@ -83,6 +83,8 @@ status=$(sed -n 's/^status: \([^ ]*\).*/\1/p' "$out/hub.log")
 done) & pids+=($!)
 address=$(sed -n 's/^ready: \([^ ]*\).*/\1/p' "$out/hub.log")
 
+only=()
+for tests in ${ONLY:-}; do only+=(-only-testing:"$tests"); done
 i=0
 for device in "$@"; do
   i=$((i + 1))
@@ -90,7 +92,7 @@ for device in "$@"; do
     TEST_RUNNER_AGENTMON_SESSION=device$i \
     timeout 900 xcodebuild test-without-building "${project[@]}" \
     -destination "platform=iOS Simulator,name=$device,OS=latest" \
-    -collect-test-diagnostics never ${ONLY:+-only-testing:"$ONLY"} -resultBundlePath "$out/device$i.xcresult" > "$out/device$i.log" 2>&1 & pids+=($!)
+    -collect-test-diagnostics never ${only[@]+"${only[@]}"} -resultBundlePath "$out/device$i.xcresult" > "$out/device$i.log" 2>&1 & pids+=($!)
 done
 
 failed=0
