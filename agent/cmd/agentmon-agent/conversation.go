@@ -77,6 +77,7 @@ func hostConversations(tmuxSocket string) api.Conversations {
 	found.Store(&[]string{})
 	c := api.Conversations{
 		Found: func() []string { return *found.Load() },
+		Root:  os.Geteuid() == 0,
 		Create: func(ctx context.Context, socket, name, cwd, command string, m tmux.Mark) error {
 			return tmux.CreateConversation(ctx, tmux.ExecRunner, socket, name, cwd, command, m)
 		},

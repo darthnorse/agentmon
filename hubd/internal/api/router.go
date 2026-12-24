@@ -39,6 +39,7 @@ func NewRouter(rd RouterDeps) http.Handler {
 	mux.Handle("POST /api/v1/servers/{id}/sessions", rd.Auth.RequireAuth(rd.API.ServerCreateSessionHandler()))
 	mux.Handle("POST /api/v1/servers/{id}/sessions/rename", rd.Auth.RequireAuth(rd.API.ServerRenameSessionHandler()))
 	mux.Handle("POST /api/v1/servers/{id}/sessions/kill", rd.Auth.RequireAuth(rd.API.ServerKillSessionHandler()))
+	mux.Handle("POST /api/v1/servers/{id}/sessions/view", rd.Auth.RequireAuth(rd.API.ServerViewSessionHandler()))
 	mux.Handle("POST /api/v1/servers/{id}/uploads", rd.Auth.RequireAuth(rd.API.ServerUploadHandler()))
 	mux.Handle("GET /api/v1/servers/{id}/sessions/{name}", rd.Auth.RequireAuth(rd.API.SessionDetailHandler()))
 	mux.Handle("GET /api/v1/servers/{id}/panes/{paneId}/io", rd.Auth.RequireAuth(rd.API.PaneRelayHandler(PaneTerminal)))

@@ -248,6 +248,60 @@ func (d Deps) ServerRenameSessionHandler() http.HandlerFunc {
 	}
 }
 
+// ServerViewSessionHandler handles POST /api/v1/servers/{id}/sessions/view:
+// authorizes terminal.write, asks the agent to go on with the session as a
+// conversation or a terminal, then re-lists and returns the Session. CSRF is
+// enforced by RequireAuth. The agent's reason for a refusal is passed on.
+func (d Deps) ServerViewSessionHandler() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		p, ok := d.authorizeOr403(w, r, authz.TerminalWrite, "server:"+id)
+		if !ok {
+			return
+		}
+		var req shared.ViewRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxCreateSessionBody)).Decode(&req); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "bad request")
+			return
+		}
+		if req.Name == "" {
+			writeJSONError(w, http.StatusBadRequest, "name is required")
+			return
+		}
+		srv, found, err := d.Reg.Get(r.Context(), id)
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+		if !found {
+			writeJSONError(w, http.StatusNotFound, "unknown server")
+			return
+		}
+		target := r.URL.Query().Get("target") // raw → agent resolves; "default" only for audit
+		auditTarget := target
+		if auditTarget == "" {
+			auditTarget = "default"
+		}
+		if err := d.Agent.SwitchView(r.Context(), srv, target, req); err != nil {
+			var refusal *registry.Refusal
+			switch {
+			case errors.As(err, &refusal):
+				writeJSONError(w, refusal.Status, refusal.Reason)
+			case errors.Is(err, registry.ErrViewUnsupported):
+				writeJSONError(w, http.StatusNotImplemented, conversationsUnsupported)
+			default:
+				log.Printf("switch-view: agent %s: %v", id, err)
+				writeJSONError(w, http.StatusBadGateway, "agent unavailable")
+			}
+			return
+		}
+		d.Audit.SessionSwitch(r.Context(), p.ID, shared.SessionID(id, auditTarget, req.Name), req.Name, req.View,
+			authn.ClientIP(r, d.TrustForwardedProto), r.UserAgent())
+
+		d.writeReListedSession(w, r, p.ID, srv, id, target, auditTarget, req.Name, "switch-view")
+	}
+}
+
 // ServerKillSessionHandler handles POST /api/v1/servers/{id}/sessions/kill:
 // authorizes session.kill, terminates the tmux session via the agent, audits, and
 // returns 200 {"name": ...}. CSRF is enforced by RequireAuth. Maps the agent's

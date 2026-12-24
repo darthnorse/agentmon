@@ -433,3 +433,14 @@ func TestDrainReportsOldAgent404(t *testing.T) {
 		t.Fatalf("404 must be tolerated as an empty batch: got %+v err=%v", got, err)
 	}
 }
+
+func TestSwitchViewOutlivesTheClientsTimeout(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(200 * time.Millisecond)
+		w.Write([]byte(`{"name":"s"}`))
+	}))
+	defer ts.Close()
+	if err := NewClient(50*time.Millisecond).SwitchView(context.Background(), db.Server{URL: ts.URL}, "", shared.ViewRequest{Name: "s", View: "terminal"}); err != nil {
+		t.Error(err)
+	}
+}

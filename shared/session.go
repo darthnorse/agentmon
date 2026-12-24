@@ -51,6 +51,9 @@ type Session struct {
 	SizedBy int `json:"sizedBy,omitempty"`
 	// CanConverse says that this terminal can be opened as a conversation.
 	CanConverse bool `json:"canConverse,omitempty"`
+	// Mode names the mode that Claude would then start in. It is only set beside
+	// CanConverse, and empty while not known and for Codex.
+	Mode string `json:"mode,omitempty"`
 }
 
 type Window struct {
@@ -110,6 +113,23 @@ type CreateSessionResponse struct {
 type RenameSessionRequest struct {
 	From string `json:"from"`
 	To   string `json:"to"`
+}
+
+const (
+	ViewConversation = "conversation"
+	ViewTerminal     = "terminal"
+)
+
+// ViewRequest is the body of POST /sessions/view (agent) and
+// POST /api/v1/servers/{id}/sessions/view (hub). View is how to go on with the
+// session's conversation, ViewConversation or ViewTerminal; a conversation that
+// is asked for ViewConversation starts again. Without Stop it is refused while
+// the agent works, waits for an answer or has background tasks. The agent returns
+// CreateSessionResponse.
+type ViewRequest struct {
+	Name string `json:"name"`
+	View string `json:"view"`
+	Stop bool   `json:"stop,omitempty"`
 }
 
 // KillSessionRequest is the body of POST /sessions/kill (agent) and

@@ -56,6 +56,28 @@ func usual(mode string) permissions {
 	return permissions{quoted, object}
 }
 
+// startMode is what Codex can be started with. The modes that it cannot are the
+// host's own settings, which it then takes by itself, and plan.
+func startMode(mode string) (policy, sandbox string, ok bool) {
+	policy, sandbox, ok = strings.Cut(mode, "/")
+	return policy, sandbox, ok && policy != "granular" && sandbox != "external-sandbox"
+}
+
+// InTerminal is the command that goes on with a conversation in a terminal.
+func InTerminal(s conversation.Start) []string {
+	command := []string{"codex"}
+	if s.ID != "" {
+		command = append(command, "resume", s.ID)
+	}
+	if policy, sandbox, ok := startMode(s.Mode); ok {
+		command = append(command, "-a", policy, "-s", sandbox)
+	}
+	if s.Model != "" {
+		command = append(command, "-m", s.Model)
+	}
+	return command
+}
+
 // mode is empty for what is not reported.
 func (p permissions) mode() string {
 	var policy string

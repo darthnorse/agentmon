@@ -445,7 +445,7 @@ func (q *request) answer(a conversation.Answer) (answer map[string]any, outcome 
 	case "edits":
 		answer = allow(q.Input, modeForSession(editsFreely))
 	case "ask":
-		answer = allow(q.Input, modeForSession(asksFirst))
+		answer = allow(q.Input, modeForSession(AsksFirst))
 	case "keep":
 		answer = deny("The user wants you to keep planning.")
 	default:

@@ -251,6 +251,14 @@ func (c *Conversation) busy() bool {
 	return slices.ContainsFunc(c.items, func(item Item) bool { return item.Unread })
 }
 
+// begun is false while the program has no message, not even in its history: it
+// stores nothing then that it could resume.
+func (c *Conversation) begun() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.ContainsFunc(c.items, func(item Item) bool { return item.Kind == "user" && !item.Unread })
+}
+
 func (c *Conversation) unread() []Item {
 	c.mu.Lock()
 	defer c.mu.Unlock()

@@ -480,6 +480,7 @@ func TestQuitAnswersOnceTheProgramHasGone(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			c := New("claude", time.Now)
 			c.Update(func(s *State) { s.ID, s.Folder, s.Model, s.Mode = "abc", "/work", "opus", "plan" })
+			c.Put(Item{ID: "m0", Kind: "user", Text: "hello"})
 			c.SetStatus(tc.status)
 			if tc.status == StatusEnded {
 				c.Update(func(s *State) { s.EndedBecause = "it crashed" })
@@ -521,6 +522,76 @@ func TestQuitAnswersOnceTheProgramHasGone(t *testing.T) {
 	}
 }
 
+func TestQuitHasNoIDWithoutAMessage(t *testing.T) {
+	message := Item{ID: "m", Kind: "user", Text: "hello"}
+	unread := message
+	unread.Unread = true
+	old := []Item{message}
+	for i := range 2 * pageSize {
+		old = append(old, Item{ID: fmt.Sprint(i), Kind: "text", Text: "hi"})
+	}
+	for name, tc := range map[string]struct {
+		items []Item
+		want  string
+	}{
+		"nothing":        {nil, ""},
+		"only a notice":  {[]Item{{ID: "n", Kind: "notice", Text: "hi"}}, ""},
+		"never read":     {[]Item{unread}, ""},
+		"a message":      {[]Item{message}, "abc"},
+		"an old message": {old, "abc"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := New("claude", time.Now)
+			c.Update(func(s *State) { s.Start = Start{ID: "abc", Folder: "/work", Model: "opus", Mode: "plan"} })
+			for _, item := range tc.items {
+				c.Put(item)
+			}
+			_, path := serve(t, c)
+			for range 2 {
+				got, err := Quit(t.Context(), path, true)
+				if want := (Start{ID: tc.want, Folder: "/work", Model: "opus", Mode: "plan"}); err != nil || got != want {
+					t.Errorf("got %+v, %v, want %+v", got, err, want)
+				}
+			}
+		})
+	}
+}
+
+func TestQuitGivesTheReasonOfARefusal(t *testing.T) {
+	c := New("claude", time.Now)
+	c.SetStatus(StatusWorking)
+	a, path := serve(t, c)
+	_, err := Quit(t.Context(), path, false)
+	var refusal Refusal
+	if !errors.As(err, &refusal) || refusal.Error() != "The agent is working or waiting for an answer." {
+		t.Errorf("got %v", err)
+	}
+	wantCalls(t, a)
+}
+
+func TestAQuitThatNobodyWaitsForDoesNothing(t *testing.T) {
+	c := New("claude", time.Now)
+	a, path := &fakeAdapter{c: c}, socketPath(t)
+	s := &server{c: c, a: a}
+	ctx, cancel := context.WithCancel(t.Context())
+	starting, served := make(chan struct{}), make(chan error, 1)
+	go func() { served <- s.serve(ctx, path, func() { <-starting }) }()
+	defer func() { cancel(); <-served }()
+	eventually(t, "the socket", func() bool { _, err := os.Stat(path); return err == nil })
+
+	impatient, stop := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer stop()
+	if got, err := Quit(impatient, path, false); err == nil {
+		t.Fatalf("answered %+v while it started", got)
+	}
+	close(starting)
+	eventually(t, "the connection to end", func() bool { return c.connections() == 0 })
+	if status := c.State().Status; status != StatusIdle {
+		t.Errorf("it is %s", status)
+	}
+	wantCalls(t, a)
+}
+
 func TestStartAgain(t *testing.T) {
 	setUp := func(t *testing.T, status string) (*Conversation, *fakeAdapter, *websocket.Conn) {
 		c := New("claude", time.Now)
@@ -542,7 +613,7 @@ func TestStartAgain(t *testing.T) {
 	t.Run("while working", func(t *testing.T) {
 		_, a, conn := setUp(t, StatusWorking)
 		say(t, conn, FromApp{T: "restart"})
-		if m := next(t, conn); m.T != "refused" || m.Reason != errBusy.Error() {
+		if m := next(t, conn); m.T != "refused" || m.Reason != ErrBusy.Error() {
 			t.Errorf("got %+v", m)
 		}
 		wantCalls(t, a)

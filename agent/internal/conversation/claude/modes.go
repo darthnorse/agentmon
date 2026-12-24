@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	asksFirst   = "default"
+	AsksFirst   = "default"
 	editsFreely = "acceptEdits"
 	plansOnly   = "plan"
 	automatic   = "auto"
@@ -25,7 +25,7 @@ const (
 )
 
 var modeNames = map[string]string{
-	asksFirst:   "Asks first",
+	AsksFirst:   "Asks first",
 	editsFreely: "Edits freely",
 	plansOnly:   "Plans only",
 	automatic:   "Automatic",
@@ -39,7 +39,7 @@ func ModeName(id string) string { return cmp.Or(modeNames[usual(id)], id) }
 // usual gives the one id that Claude itself reports for the mode with two.
 func usual(id string) string {
 	if id == "manual" {
-		return asksFirst
+		return AsksFirst
 	}
 	return id
 }
@@ -71,7 +71,7 @@ func availableModes(settings []string) []string {
 		data, _ := os.ReadFile(path)
 		json.Unmarshal(data, &s) // over what the files before it said
 	}
-	modes := []string{asksFirst, editsFreely, plansOnly}
+	modes := []string{AsksFirst, editsFreely, plansOnly}
 	if s.Auto != off && s.Permissions.Auto != off {
 		modes = append(modes, automatic)
 	}

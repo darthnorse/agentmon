@@ -55,7 +55,7 @@ func discoverOpts(cfg config.Config, t config.Target) tmux.DiscoverOpts {
 // a nil machine leaves every session with StateUnknown (hooks disabled).
 // sizers adds the agent's own size-imposing connections to each session's SizedBy.
 // watcher, unless nil, is told which panes are conversations.
-func SessionsHandler(cfg config.Config, discover Discoverer, m *state.Machine, sizers *Sizers, watcher *conversation.Watcher) http.HandlerFunc {
+func SessionsHandler(cfg config.Config, discover Discoverer, m *state.Machine, sizers *Sizers, watcher *conversation.Watcher, conversations Conversations) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		t, ok := cfg.ResolveTarget(r.URL.Query().Get("target"))
 		if !ok {
@@ -85,7 +85,7 @@ func SessionsHandler(cfg config.Config, discover Discoverer, m *state.Machine, s
 				watcher.Sync(t.Label, discovery.Conversations)
 			}
 		}
-		stampState(m, t.Label, sessions)
+		stampState(m, t.Label, sessions, conversations)
 		for i := range sessions {
 			sessions[i].SizedBy += sizers.Count(t.Label, sessionPaneIDs(sessions[i]))
 		}
@@ -130,13 +130,18 @@ type Conversations struct {
 	Program string          // path of the agent itself, which their panes run
 	Sockets string          // folder of their sockets
 	Found   func() []string // which of claude and codex the host has
+	Root    bool            // the agent, and so the programs, run as root
 	// Create is SessionCreator for a conversation: production binds
 	// tmux.CreateConversation + tmux.ExecRunner.
 	Create func(ctx context.Context, socket, name, cwd, command string, m tmux.Mark) error
 }
 
+func (c Conversations) mark(agent string) tmux.Mark {
+	return tmux.Mark{Agent: agent, Socket: filepath.Join(c.Sockets, conversation.NewID()[:8]+".sock")}
+}
+
 func (c Conversations) create(ctx context.Context, socket, name, folder, agent, mode string) error {
-	mark := tmux.Mark{Agent: agent, Socket: filepath.Join(c.Sockets, conversation.NewID()[:8]+".sock")}
+	mark := c.mark(agent)
 	command := conversation.PaneCommand(c.Program, mark, conversation.Start{Folder: folder, Mode: mode}, nil)
 	return c.Create(ctx, socket, name, folder, command, mark)
 }
@@ -392,9 +397,10 @@ func KillSessionHandler(cfg config.Config, kill SessionKiller, capture report.Us
 	}
 }
 
-// stampState fills Session.State from the machine's per-pane states (rolled up).
-// A nil machine (hooks disabled) leaves every session StateUnknown.
-func stampState(m *state.Machine, target string, sessions []shared.Session) {
+// stampState fills Session.State from the machine's per-pane states (rolled up),
+// and CanConverse and Mode. A nil machine (hooks disabled) leaves every session
+// StateUnknown.
+func stampState(m *state.Machine, target string, sessions []shared.Session, conversations Conversations) {
 	for i := range sessions {
 		sessions[i].State = shared.StateUnknown
 	}
@@ -403,6 +409,9 @@ func stampState(m *state.Machine, target string, sessions []shared.Session) {
 	}
 	for i := range sessions {
 		sessions[i].State = m.Rollup(target, sessionPaneIDs(sessions[i]))
+		if _, start, err := conversations.fromTerminal(m, target, sessions[i]); err == nil {
+			sessions[i].CanConverse, sessions[i].Mode = true, claude.ModeName(start.Mode)
+		}
 	}
 }
 

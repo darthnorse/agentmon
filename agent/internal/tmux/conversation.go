@@ -3,6 +3,9 @@ package tmux
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"os/exec"
+	"strconv"
 	"strings"
 )
 
@@ -25,6 +28,44 @@ func CreateConversation(ctx context.Context, run Runner, socket, name, cwd, comm
 	return newSession(ctx, run, with(socketArgs(socket), "new-session", "-d", "-s", name, "-c", cwd, "--", command,
 		";", "set-option", "-p", "-t", pane, agentOption, m.Agent,
 		";", "set-option", "-p", "-t", pane, socketOption, m.Socket), command)
+}
+
+// Respawn ends what runs in a pane and starts a command there. A pane without a
+// mark is a terminal.
+func Respawn(ctx context.Context, run Runner, socket, pane, folder, command string, m *Mark) error {
+	args := with(socketArgs(socket), "respawn-pane", "-k", "-t", pane, "-c", folder, "--", command)
+	if m == nil {
+		args = append(args,
+			";", "set-option", "-p", "-u", "-t", pane, agentOption,
+			";", "set-option", "-p", "-u", "-t", pane, socketOption)
+	} else {
+		args = append(args,
+			";", "set-option", "-p", "-t", pane, agentOption, m.Agent,
+			";", "set-option", "-p", "-t", pane, socketOption, m.Socket)
+	}
+	_, err := run(ctx, args...)
+	return err
+}
+
+// PaneProcesses lists the processes on the terminal of a pane.
+func PaneProcesses(ctx context.Context, run Runner, socket, pane string) ([]int, error) {
+	terminal, err := run(ctx, with(socketArgs(socket), "display-message", "-p", "-t", pane, "#{pane_tty}")...)
+	if err != nil {
+		return nil, err
+	}
+	list, err := exec.CommandContext(ctx, "ps", "-o", "pid=", "-t", string(bytes.TrimSpace(terminal))).Output()
+	if err != nil {
+		return nil, fmt.Errorf("ps: %w", err)
+	}
+	var processes []int
+	for _, field := range strings.Fields(string(list)) {
+		pid, err := strconv.Atoi(field)
+		if err != nil {
+			return nil, err
+		}
+		processes = append(processes, pid)
+	}
+	return processes, nil
 }
 
 // LoginShell wraps a command for a pane so that it finds the programs that one

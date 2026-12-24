@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -22,15 +21,6 @@ import (
 )
 
 func TestMain(m *testing.M) { conversationtest.Main(m) }
-
-var builtAgent = sync.OnceValues(func() (string, error) {
-	path := filepath.Join(filepath.Dir(conversationtest.Claude), "agentmon-agent")
-	out, err := exec.Command("go", "build", "-o", path, ".").CombinedOutput()
-	if err != nil {
-		err = fmt.Errorf("go build: %w\n%s", err, out)
-	}
-	return path, err
-})
 
 // pane runs the subcommand in a tmux server of its own.
 type pane struct {
@@ -63,7 +53,7 @@ func inPaneWithHome(t *testing.T, home, programs string, args ...string) *pane {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux not installed")
 	}
-	agent, err := builtAgent()
+	agent, err := conversationtest.Agent()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +178,11 @@ func (p *pane) quit(a *conversationtest.App) {
 	p.t.Helper()
 	a.Tell(conversation.FromApp{T: "quit"})
 	now := a.Now()
-	answer := fmt.Sprintf(`{"t":"quit","id":%q,"folder":%q,"model":%q,"mode":%q}`, now.ID, now.Folder, now.Model, now.Mode)
+	id := ""
+	if len(a.Shown()) > 0 {
+		id = now.ID
+	}
+	answer := fmt.Sprintf(`{"t":"quit","id":%q,"folder":%q,"model":%q,"mode":%q}`, id, now.Folder, now.Model, now.Mode)
 	a.Until("the answer "+answer, func() bool { return strings.Contains(a.Received.String(), answer) })
 }
 
@@ -407,14 +401,14 @@ func TestAProgramThatIsNotThere(t *testing.T) {
 
 // createdSession lets the agent itself create session s, on a host where no tmux
 // runs yet and only the user's profile knows where the programs are. listed asks
-// the agent for that session.
-func createdSession(t *testing.T, request string) (p *pane, listed func() shared.Session) {
+// the agent for that session, and view for another view of it.
+func createdSession(t *testing.T, request string) (p *pane, listed func() shared.Session, view func(string)) {
 	t.Helper()
 	tmuxPath, err := exec.LookPath("tmux")
 	if err != nil {
 		t.Skip("tmux not installed")
 	}
-	agent, err := builtAgent()
+	agent, err := conversationtest.Agent()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -485,7 +479,7 @@ func createdSession(t *testing.T, request string) (p *pane, listed func() shared
 		t.Fatal(err)
 	}
 	p.socket = strings.TrimSpace(p.tmux("show-options", "-pv", "-t", "s", "@agentmon_socket"))
-	return p, func() shared.Session {
+	listed = func() shared.Session {
 		t.Helper()
 		var list shared.SessionList
 		if err := ask("GET", "/sessions", "", &list); err != nil || len(list.Sessions) != 1 {
@@ -493,6 +487,13 @@ func createdSession(t *testing.T, request string) (p *pane, listed func() shared
 		}
 		return list.Sessions[0]
 	}
+	view = func(view string) {
+		t.Helper()
+		if err := ask("POST", "/sessions/view", `{"name":"s","view":"`+view+`"}`, &name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return p, listed, view
 }
 
 func TestCreatedConversations(t *testing.T) {
@@ -503,7 +504,7 @@ func TestCreatedConversations(t *testing.T) {
 	} {
 		t.Run(agent, func(t *testing.T) {
 			t.Parallel()
-			p, listed := createdSession(t, c.request)
+			p, listed, view := createdSession(t, c.request)
 			if got := listed().Windows[0].Panes[0].Conversation; got != agent {
 				t.Errorf("conversation = %q", got)
 			}
@@ -525,6 +526,13 @@ func TestCreatedConversations(t *testing.T) {
 			a.Say("hello")
 			p.untilShown("You wrote: hello")
 			conversationtest.Eventually(t, "the session to be done", func() bool { return listed().State == shared.StateDone })
+
+			id := a.Now().ID
+			view("terminal")
+			p.process("resume " + id)
+			if got := listed(); got.Windows[0].Panes[0].Conversation != "" || got.State != shared.StateUnknown {
+				t.Errorf("after the switch: %+v", got)
+			}
 		})
 	}
 }

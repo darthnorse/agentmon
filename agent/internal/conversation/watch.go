@@ -78,7 +78,7 @@ func (w *Watcher) connect(target string, marks map[string]tmux.Mark) {
 func (w *Watcher) drop(p paneKey) {
 	w.watched[p].drop()
 	delete(w.watched, p)
-	w.machine.Withdraw(p.target, p.id)
+	w.machine.Forget(p.target, p.id)
 }
 
 func (w *Watcher) watch(p paneKey, c *watched) {

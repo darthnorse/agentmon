@@ -611,3 +611,21 @@ func TestAnAnswerThatCodexDoesNotGet(t *testing.T) {
 		}
 	}
 }
+
+func TestInTerminal(t *testing.T) {
+	for _, c := range []struct {
+		start conversation.Start
+		want  string
+	}{
+		{conversation.Start{ID: "1", Model: "big", Mode: "on-request/workspace-write"}, "codex resume 1 -a on-request -s workspace-write -m big"},
+		{conversation.Start{Model: "big", Mode: "never/danger-full-access"}, "codex -a never -s danger-full-access -m big"},
+		{conversation.Start{ID: "1", Mode: "plan"}, "codex resume 1"},
+		{conversation.Start{ID: "1", Mode: "granular/workspace-write"}, "codex resume 1"},
+		{conversation.Start{ID: "1", Mode: "never/external-sandbox"}, "codex resume 1"},
+		{conversation.Start{}, "codex"},
+	} {
+		if got := strings.Join(InTerminal(c.start), " "); got != c.want {
+			t.Errorf("%+v gives %s, want %s", c.start, got, c.want)
+		}
+	}
+}

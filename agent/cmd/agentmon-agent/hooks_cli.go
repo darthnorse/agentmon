@@ -1,12 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"os"
-	"strings"
 
 	"agentmon/agent/internal/config"
 	"agentmon/agent/internal/hooks"
@@ -96,6 +96,8 @@ func hookTestMain(args []string, stdout io.Writer) error {
 	pane := fs.String("pane", os.Getenv("TMUX_PANE"), "tmux pane id (defaults to $TMUX_PANE)")
 	event := fs.String("event", "Stop", "hook event name")
 	kind := fs.String("notification-kind", "", "notification_type (for Notification)")
+	sessionID := fs.String("session-id", "hook-test", "session_id, the conversation's id")
+	mode := fs.String("mode", "", "permission_mode (default: not told)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -106,8 +108,16 @@ func hookTestMain(args []string, stdout io.Writer) error {
 	if cfg.HookToken == "" {
 		return fmt.Errorf("hook_token not configured; /hook is disabled")
 	}
-	body := fmt.Sprintf(`{"hook_event_name":%q,"notification_type":%q,"session_id":"hook-test"}`, *event, *kind)
-	resp, err := loopbackPost(cfg, "/hook", *pane, "", strings.NewReader(body))
+	body, err := json.Marshal(struct {
+		Event string `json:"hook_event_name"`
+		Kind  string `json:"notification_type"`
+		ID    string `json:"session_id"`
+		Mode  string `json:"permission_mode,omitempty"`
+	}{*event, *kind, *sessionID, *mode})
+	if err != nil {
+		return err
+	}
+	resp, err := loopbackPost(cfg, "/hook", *pane, "", bytes.NewReader(body))
 	if err != nil {
 		return fmt.Errorf("post: %w", err)
 	}

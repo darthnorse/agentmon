@@ -52,6 +52,8 @@ type hookBody struct {
 	HookEventName    string `json:"hook_event_name"`
 	NotificationType string `json:"notification_type"`
 	SessionID        string `json:"session_id"`
+	PermissionMode   string `json:"permission_mode"`
+	Model            string `json:"model"`
 }
 
 // HookHandler applies a correlated hook to the state machine. It returns 204 on the
@@ -85,6 +87,8 @@ func HookHandler(cfg config.Config, m *state.Machine, now func() time.Time) http
 			Name:             body.HookEventName,
 			NotificationKind: body.NotificationType,
 			ClaudeSessionID:  body.SessionID,
+			Mode:             body.PermissionMode,
+			Model:            body.Model,
 			Epoch:            epochFromTmux(tmuxEnv),
 			At:               now(),
 		})

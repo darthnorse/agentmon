@@ -129,19 +129,7 @@ func (a *adapter) start(s conversation.Start, stored bool) (*run, error) {
 	} else {
 		args = append(args, "--session-id", s.ID)
 	}
-	if s.Mode != "" {
-		args = append(args, "--permission-mode", s.Mode)
-	}
-	if s.Model != "" {
-		args = append(args, "--model", s.Model)
-	}
-
-	var env []string
-	if a.root {
-		// Without it Claude refuses to start as root with the flag above.
-		env = []string{"IS_SANDBOX=1"}
-	}
-	process, err := conversation.StartProcess("Claude", s.Folder, env, a.command, args...)
+	process, err := conversation.StartProcess("Claude", s.Folder, environment(a.root), a.command, append(args, options(s)...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -153,6 +141,35 @@ func (a *adapter) start(s conversation.Start, stored bool) (*run, error) {
 	r.Run = conversation.NewRun(a.c, process, &r.mu)
 	r.Opened = true
 	return r, nil
+}
+
+// environment is what Claude needs as root to start where skipping all checks is
+// permitted. It refuses to otherwise.
+func environment(root bool) []string {
+	if root {
+		return []string{"IS_SANDBOX=1"}
+	}
+	return nil
+}
+
+func options(s conversation.Start) (args []string) {
+	if s.Mode != "" {
+		args = append(args, "--permission-mode", s.Mode)
+	}
+	if s.Model != "" {
+		args = append(args, "--model", s.Model)
+	}
+	return args
+}
+
+// InTerminal is the command that goes on with a conversation in a terminal, after
+// the variables that it needs.
+func InTerminal(s conversation.Start, root bool) []string {
+	command := append(environment(root), "claude")
+	if s.ID != "" {
+		command = append(command, "--resume", s.ID)
+	}
+	return append(command, options(s)...)
 }
 
 func (r *run) send(id, text string, patience time.Duration) error {

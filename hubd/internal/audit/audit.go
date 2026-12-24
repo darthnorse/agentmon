@@ -69,6 +69,15 @@ func (r *Recorder) SessionRename(ctx context.Context, principalID, resource, fro
 		Resource: resource, Result: "allow", IP: ip, UserAgent: ua, Meta: string(meta)})
 }
 
+func (r *Recorder) SessionSwitch(ctx context.Context, principalID, resource, sessionName, view, ip, ua string) {
+	meta, err := json.Marshal(map[string]string{"session": sessionName, "view": view})
+	if err != nil {
+		meta = []byte("{}")
+	}
+	r.write(ctx, db.AuditEntry{PrincipalID: principalID, Action: "session.switch",
+		Resource: resource, Result: "allow", IP: ip, UserAgent: ua, Meta: string(meta)})
+}
+
 func (r *Recorder) FileUpload(ctx context.Context, principalID, resource, name string, size int64, ip, ua string) {
 	meta, err := json.Marshal(struct {
 		Name string `json:"name"`

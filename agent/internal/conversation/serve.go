@@ -61,7 +61,8 @@ type Adapter interface {
 	Close()
 }
 
-// Refusal is the reason that a program gave for not taking something.
+// Refusal is why something was not done, by a program or a conversation that goes
+// on as before.
 type Refusal string
 
 func (r Refusal) Error() string { return string(r) }
@@ -78,7 +79,7 @@ const readLimit = 1 << 20
 
 // Shown to the user as they are.
 var (
-	errBusy  = errors.New("The agent is working or waiting for an answer.")
+	ErrBusy  = Refusal("The agent is working or waiting for an answer.")
 	errEnded = errors.New("The agent is not running.")
 	errTasks = errors.New("Background tasks are still running.")
 )
@@ -165,7 +166,7 @@ func (s *server) connect(w http.ResponseWriter, r *http.Request) {
 		}
 		var m FromApp
 		if json.Unmarshal(data, &m) == nil {
-			s.handle(l, m)
+			s.handle(conn, l, m)
 		}
 	}
 }
@@ -189,7 +190,7 @@ func (s *server) write(ctx context.Context, conn *websocket.Conn, l *listener) {
 	}
 }
 
-func (s *server) handle(l *listener, m FromApp) {
+func (s *server) handle(conn *websocket.Conn, l *listener, m FromApp) {
 	var act func() error
 	switch m.T {
 	case "older":
@@ -213,7 +214,7 @@ func (s *server) handle(l *listener, m FromApp) {
 	case "mode":
 		act = s.unlessEnded(func() error { return s.a.SetMode(m.Value) })
 	case "quit":
-		act = func() error { return s.quit(l, m.Stop) }
+		act = func() error { return s.quit(conn, l, m.Stop) }
 	}
 	if act == nil {
 		return
@@ -300,7 +301,7 @@ func (s *server) restart(stop bool) error {
 
 func (s *server) close(stop bool) error {
 	if !stop && s.c.busy() {
-		return errBusy
+		return ErrBusy
 	}
 	if !stop && s.c.tasksRun() {
 		return errTasks
@@ -338,8 +339,14 @@ func (s *server) sendUnread() error {
 	return failed
 }
 
-// quit may be repeated, as the agent does when it failed to go on after it.
-func (s *server) quit(l *listener, stop bool) error {
+// quit may be repeated, as the agent does when it failed to go on after it. Its
+// answer has no id if there is nothing to resume.
+func (s *server) quit(conn *websocket.Conn, l *listener, stop bool) error {
+	if conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(time.Second)) != nil {
+		// The agent gave up while this waited its turn, and will not put anything
+		// else in the pane.
+		return nil
+	}
 	if !s.over {
 		if err := s.close(stop); err != nil {
 			return err
@@ -347,6 +354,10 @@ func (s *server) quit(l *listener, stop bool) error {
 		s.over = true
 		s.c.SetStatus(StatusEnded)
 	}
-	s.c.reply(l, QuitMessage{T: "quit", Start: s.c.State().Start})
+	answer := QuitMessage{T: "quit", Start: s.c.State().Start}
+	if !s.c.begun() {
+		answer.ID = ""
+	}
+	s.c.reply(l, answer)
 	return nil
 }

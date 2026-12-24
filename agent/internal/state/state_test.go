@@ -246,14 +246,46 @@ func TestHooksDoNotChangeWhatIsReported(t *testing.T) {
 	}
 }
 
-func TestWithdrawLeavesWhatHooksSaid(t *testing.T) {
+func TestForgetLeavesWhatHooksSaid(t *testing.T) {
 	m := New(fixedNow())
 	m.Apply(Event{Target: "dev", Pane: "%0", Name: "Stop"})
 	m.Report("dev", "%1", Reported{State: shared.StateDone})
-	m.Withdraw("dev", "%0")
-	m.Withdraw("dev", "%1")
+	m.Forget("dev", "%0")
+	m.Forget("dev", "%1")
 	if got := m.Snapshot("dev"); len(got) != 1 || got[0].Pane != "%0" {
 		t.Errorf("left: %+v", got)
+	}
+}
+
+func TestKnownIsWhatHooksSaidLast(t *testing.T) {
+	m := New(fixedNow())
+	for _, step := range []struct {
+		event           Event
+		id, mode, model string
+	}{
+		{Event{Name: "SessionStart", ClaudeSessionID: "one"}, "one", "", ""},
+		{Event{Name: "UserPromptSubmit", ClaudeSessionID: "one", Mode: "plan", Model: "opus"}, "one", "plan", "opus"},
+		{Event{Name: "SubagentStop", ClaudeSessionID: "one"}, "one", "plan", "opus"},
+		{Event{Name: "Stop", ClaudeSessionID: "one", Mode: "acceptEdits"}, "one", "acceptEdits", "opus"},
+		{Event{Name: "SessionStart", ClaudeSessionID: "two", Model: "haiku"}, "two", "", "haiku"},
+		{Event{Name: "SessionStart", ClaudeSessionID: "three"}, "three", "", ""},
+		{Event{Name: "SessionEnd", ClaudeSessionID: "three", Mode: "plan"}, "", "", ""},
+	} {
+		step.event.Target, step.event.Pane = "dev", "%0"
+		m.Apply(step.event)
+		if id, mode, model := m.Known("dev", "%0"); id != step.id || mode != step.mode || model != step.model {
+			t.Errorf("after %+v: %q, %q, %q", step.event, id, mode, model)
+		}
+	}
+}
+
+func TestAConversationIsNotKnownFromHooks(t *testing.T) {
+	m := New(fixedNow())
+	m.Apply(Event{Target: "dev", Pane: "%0", Name: "Stop", ClaudeSessionID: "one", Mode: "plan", Model: "opus"})
+	m.Report("dev", "%0", Reported{State: shared.StateIdle, ID: "one"})
+	m.Apply(Event{Target: "dev", Pane: "%0", Name: "Stop", ClaudeSessionID: "one", Mode: "plan", Model: "opus"})
+	if id, mode, model := m.Known("dev", "%0"); id+mode+model != "" {
+		t.Errorf("known: %q, %q, %q", id, mode, model)
 	}
 }
 

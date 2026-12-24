@@ -1073,3 +1073,95 @@ func TestServerCreateConversation(t *testing.T) {
 		})
 	}
 }
+
+// viewAgent answers a switch with status and answer, and tells what it was sent.
+func viewAgent(t *testing.T, status int, answer string) (d Deps, sink *captureSink, sent *string) {
+	t.Helper()
+	sink, sent = &captureSink{}, new(string)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_, _ = w.Write([]byte(createListBody))
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		*sent = r.Header.Get("Authorization") + " " + r.URL.String() + " " + string(body)
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(answer))
+	}))
+	t.Cleanup(ts.Close)
+	d = depsWith(db.Server{ID: "server-a", URL: ts.URL, Bearer: "tok-a", Status: "active"})
+	d.Audit = audit.NewRecorder(sink)
+	return d, sink, sent
+}
+
+func askView(d Deps, principal, body string) *httptest.ResponseRecorder {
+	r := withPrincipal(httptest.NewRequest("POST", "/api/v1/servers/server-a/sessions/view?target=prod", strings.NewReader(body)), authz.Principal{ID: principal})
+	r.SetPathValue("id", "server-a")
+	w := httptest.NewRecorder()
+	d.ServerViewSessionHandler()(w, r)
+	return w
+}
+
+func TestServerViewSession(t *testing.T) {
+	d, sink, sent := viewAgent(t, http.StatusOK, `{"name":"newproj"}`)
+	w := askView(d, "u1", `{"name":"newproj","view":"terminal","stop":true}`)
+	var got shared.Session
+	if err := json.NewDecoder(w.Body).Decode(&got); err != nil || w.Code != http.StatusCreated || len(got.Windows) != 1 {
+		t.Errorf("answered %d %+v, %v", w.Code, got, err)
+	}
+	if want := `Bearer tok-a /sessions/view?target=prod {"name":"newproj","view":"terminal","stop":true}`; *sent != want {
+		t.Errorf("the agent got %s, want %s", *sent, want)
+	}
+	e, _ := sink.find("session.switch")
+	if e.PrincipalID != "u1" || e.Resource != shared.SessionID("server-a", "prod", "newproj") || e.Meta != `{"session":"newproj","view":"terminal"}` {
+		t.Errorf("audited %+v", sink.entries)
+	}
+}
+
+func TestServerViewSessionPassesOnTheAgentsAnswer(t *testing.T) {
+	const busy = `{"error":"The agent is working or waiting for an answer."}`
+	for name, c := range map[string]struct {
+		status   int
+		answer   string
+		want     int
+		wantBody string
+	}{
+		"busy":              {409, busy, 409, busy},
+		"no such session":   {404, `{"error":"no such session"}`, 404, `{"error":"no such session"}`},
+		"bad view":          {400, `{"error":"view must be conversation or terminal"}`, 400, `{"error":"view must be conversation or terminal"}`},
+		"no answer":         {502, `{"error":"The conversation does not answer."}`, 502, `{"error":"The conversation does not answer."}`},
+		"failed":            {500, `{"error":"switch failed"}`, 500, `{"error":"switch failed"}`},
+		"old agent":         {404, "404 page not found\n", 501, `{"error":"Update the agent on this server to use conversations."}`},
+		"the hub's own key": {401, `{"error":"unauthorized"}`, 502, `{"error":"agent unavailable"}`},
+		"no reason":         {409, "", 502, `{"error":"agent unavailable"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, sink, _ := viewAgent(t, c.status, c.answer)
+			w := askView(d, "u1", `{"name":"newproj","view":"terminal"}`)
+			if w.Code != c.want || strings.TrimSpace(w.Body.String()) != c.wantBody {
+				t.Errorf("answered %d %s, want %d %s", w.Code, w.Body, c.want, c.wantBody)
+			}
+			if len(sink.entries) != 0 {
+				t.Errorf("audited %+v", sink.entries)
+			}
+		})
+	}
+}
+
+func TestServerViewSessionRefusals(t *testing.T) {
+	d, sink, sent := viewAgent(t, http.StatusOK, `{"name":"newproj"}`)
+	if w := askView(d, "", `{"name":"newproj","view":"terminal"}`); w.Code != http.StatusForbidden {
+		t.Errorf("without a principal: %d", w.Code)
+	}
+	if e, ok := sink.find("terminal.write"); !ok || e.Result != "deny" {
+		t.Errorf("audited %+v", sink.entries)
+	}
+	for _, body := range []string{`{`, `{"view":"terminal"}`} {
+		if w := askView(d, "u1", body); w.Code != http.StatusBadRequest {
+			t.Errorf("%s gives %d", body, w.Code)
+		}
+	}
+	if *sent != "" {
+		t.Errorf("the agent got %s", *sent)
+	}
+}

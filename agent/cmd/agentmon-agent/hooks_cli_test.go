@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,6 +34,26 @@ hook_token = "env:M6_HOOK"
 		t.Fatal(err)
 	}
 	return p
+}
+
+func TestHookTestSaysWhatItIsTold(t *testing.T) {
+	var got string
+	cfg := reportTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		got = string(body)
+	})
+	for want, args := range map[string][]string{
+		`{"hook_event_name":"Stop","notification_type":"","session_id":"hook-test"}`:                           nil,
+		`{"hook_event_name":"Notification","notification_type":"idle","session_id":"hook-test"}`:               {"--event", "Notification", "--notification-kind", "idle"},
+		`{"hook_event_name":"Stop","notification_type":"","session_id":"one","permission_mode":"acceptEdits"}`: {"--session-id", "one", "--mode", "acceptEdits"},
+	} {
+		if err := hookTestMain(append([]string{"--config", cfg, "--pane", "%3"}, args...), io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("%v sends %s, want %s", args, got, want)
+		}
+	}
 }
 
 func TestHooksMainPrint(t *testing.T) {

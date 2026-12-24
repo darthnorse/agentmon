@@ -3,12 +3,15 @@ package tmux
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"agentmon/shared"
 )
@@ -132,5 +135,82 @@ func TestDefaultShell(t *testing.T) {
 	}
 	if shell, err := DefaultShell(ctx, ExecRunner, conversationSocket); err != nil || shell != "/bin/bash" {
 		t.Errorf("with a server: %q, %v", shell, err)
+	}
+}
+
+func TestRespawnKeepsThePane(t *testing.T) {
+	home := ownTmux(t)
+	ctx := context.Background()
+	folder := filepath.Join(home, "it's a folder")
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"talk", "talking"} {
+		if err := CreateSession(ctx, ExecRunner, conversationSocket, name, home, "sleep 600"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	panes := func() (list string, marks map[string]Mark) {
+		t.Helper()
+		found, err := DiscoverDetailed(ctx, ExecRunner, DiscoverOpts{SocketName: conversationSocket})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, session := range found.Sessions {
+			list += session.Name + session.Windows[0].Panes[0].ID + "\n"
+		}
+		return list, found.Conversations
+	}
+	started := func(pane string) string {
+		t.Helper()
+		out, err := ExecRunner(ctx, "-L", conversationSocket, "display-message", "-p", "-t", pane, "#{pane_start_command} in #{pane_start_path}")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.ReplaceAll(strings.TrimSpace(string(out)), `"`, "")
+	}
+	before, _ := panes()
+	for _, mark := range []*Mark{{Agent: "claude", Socket: "/s/1.sock"}, {Agent: "claude", Socket: "/s/2.sock"}, nil, nil} {
+		if err := Respawn(ctx, ExecRunner, conversationSocket, "%0", folder, "sleep 601", mark); err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]Mark{}
+		if mark != nil {
+			want["%0"] = *mark
+		}
+		if now, marks := panes(); now != before || !maps.Equal(marks, want) {
+			t.Errorf("panes are %s with %v, want %s with %v", now, marks, before, want)
+		}
+		if got := started("%0"); got != "sleep 601 in "+folder {
+			t.Errorf("%%0 runs %s", got)
+		}
+		if got := started("%1"); got != "sleep 600 in "+home {
+			t.Errorf("the other pane runs %s", got)
+		}
+	}
+	if err := Respawn(ctx, ExecRunner, conversationSocket, "%9", folder, "sleep 601", nil); err == nil {
+		t.Error("a pane that is not there gives no error")
+	}
+}
+
+func TestPaneProcesses(t *testing.T) {
+	home := ownTmux(t)
+	ctx := context.Background()
+	for _, name := range []string{"s", "other"} {
+		if err := CreateSession(ctx, ExecRunner, conversationSocket, name, home, "sleep 600 & sleep 601 & echo $! $$ >"+name+"; wait"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var last, shell int
+	for deadline := time.Now().Add(10 * time.Second); shell == 0 && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		data, _ := os.ReadFile(filepath.Join(home, "s"))
+		fmt.Sscan(string(data), &last, &shell)
+	}
+	got, err := PaneProcesses(ctx, ExecRunner, conversationSocket, "%0")
+	if err != nil || len(got) != 3 || !slices.Contains(got, last) || !slices.Contains(got, shell) {
+		t.Errorf("got %v, %v, want three with %d and %d", got, err, last, shell)
+	}
+	if got, err := PaneProcesses(ctx, ExecRunner, conversationSocket, "%9"); err == nil {
+		t.Errorf("a pane that is not there gives %v", got)
 	}
 }

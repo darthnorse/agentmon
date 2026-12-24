@@ -28,8 +28,7 @@ func (r *run) open(s conversation.Start, resume, shown bool, patience time.Durat
 	if s.Model != "" {
 		params["model"] = s.Model
 	}
-	policy, sandbox, _ := strings.Cut(s.Mode, "/")
-	if s.Mode != "" && s.Mode != plansOnly && policy != "granular" && sandbox != "external-sandbox" {
+	if policy, sandbox, ok := startMode(s.Mode); ok {
 		params["approvalPolicy"], params["sandbox"] = policy, sandbox
 	}
 	method := "thread/start"

@@ -4,6 +4,7 @@
 package state
 
 import (
+	"cmp"
 	"sort"
 	"strings"
 	"sync"
@@ -19,6 +20,8 @@ type Event struct {
 	Name             string    // hook_event_name
 	NotificationKind string    // notification_type (Notification only; else "")
 	ClaudeSessionID  string    // session_id (UUID) — informational; legacy field name
+	Mode             string    // permission_mode; "" if the event does not say
+	Model            string    // "" if the event does not say
 	Epoch            string    // $TMUX server pid; "" if unknown
 	At               time.Time // event time; defaults to now() when zero
 }
@@ -37,6 +40,7 @@ type paneState struct {
 	State           shared.State
 	LastEvent       string
 	ClaudeSessionID string
+	Mode, Model     string // from the last event of this ClaudeSessionID that had them
 	Epoch           string
 	TransitionSeq   uint64
 	DoneSeq         uint64
@@ -118,7 +122,11 @@ func (m *Machine) Apply(ev Event) (shared.State, bool) {
 	}
 	ps.State = next
 	ps.LastEvent = ev.Name
+	if ev.ClaudeSessionID != ps.ClaudeSessionID {
+		ps.Mode, ps.Model = "", ""
+	}
 	ps.ClaudeSessionID = ev.ClaudeSessionID
+	ps.Mode, ps.Model = cmp.Or(ev.Mode, ps.Mode), cmp.Or(ev.Model, ps.Model)
 	ps.Epoch = ev.Epoch
 	ps.UpdatedAt = at
 	m.panes[k] = ps
@@ -126,7 +134,7 @@ func (m *Machine) Apply(ev Event) (shared.State, bool) {
 }
 
 // Report sets the state of a pane that is a conversation. Hook events for the
-// pane change nothing from then on, until Forget or Withdraw.
+// pane change nothing from then on, until Forget.
 func (m *Machine) Report(target, pane string, s Reported) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -141,21 +149,27 @@ func (m *Machine) Report(target, pane string, s Reported) {
 	}
 }
 
-// Forget removes a pane, whether hooks or a conversation gave its state.
+// Forget removes a pane that is no longer a conversation. It leaves one that
+// hooks have given a state since, as a terminal took its place.
 func (m *Machine) Forget(target, pane string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	delete(m.panes, key{target, pane})
-}
-
-// Withdraw is Forget for a pane that is still a conversation here. It leaves
-// one that hooks have given a state since, as a terminal took its place.
-func (m *Machine) Withdraw(target, pane string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if k := (key{target, pane}); m.panes[k].Reported {
 		delete(m.panes, k)
 	}
+}
+
+// Known is what hooks said about the conversation in a terminal. The mode can be
+// out of date, as a change is only told with the next event. All are empty for
+// a pane that is a conversation here.
+func (m *Machine) Known(target, pane string) (id, mode, model string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ps := m.panes[key{target, pane}]
+	if ps.Reported {
+		return "", "", ""
+	}
+	return ps.ClaudeSessionID, ps.Mode, ps.Model
 }
 
 // Pane returns the current state for one pane (ok=false if never seen).

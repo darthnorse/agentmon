@@ -23,6 +23,16 @@ import (
 // Where Main puts the stand-in.
 var Claude, Codex string
 
+// Agent builds agentmon-agent once for a package, and returns its path.
+var Agent = sync.OnceValues(func() (string, error) {
+	path := filepath.Join(filepath.Dir(Claude), "agentmon-agent")
+	out, err := exec.Command("go", "build", "-o", path, "agentmon/agent/cmd/agentmon-agent").CombinedOutput()
+	if err != nil {
+		err = fmt.Errorf("go build: %w\n%s", err, out)
+	}
+	return path, err
+})
+
 // Main builds the stand-in and runs the tests of a package.
 func Main(m *testing.M) {
 	os.Exit(func() int {
@@ -36,7 +46,8 @@ func Main(m *testing.M) {
 			fmt.Fprintf(os.Stderr, "go build: %v\n%s", err, out)
 			return 1
 		}
-		if err := os.Symlink("claude", Codex); err != nil {
+		// tmux on macOS names a process after what a symlink leads to.
+		if err := os.Link(Claude, Codex); err != nil {
 			panic(err)
 		}
 		return m.Run()

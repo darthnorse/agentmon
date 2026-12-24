@@ -63,6 +63,15 @@ func TestHookSocketMapsToNamedTarget(t *testing.T) {
 	}
 }
 
+func TestHookTellsModeAndModel(t *testing.T) {
+	m := state.New(nil)
+	post(t, handler(m), "127.0.0.1:5000", "Bearer hooktok", "%3", "/tmp/tmux-0/default,123,0",
+		`{"hook_event_name":"Stop","session_id":"abc","permission_mode":"acceptEdits","model":"opus"}`)
+	if id, mode, model := m.Known("default", "%3"); id != "abc" || mode != "acceptEdits" || model != "opus" {
+		t.Errorf("known: %q, %q, %q", id, mode, model)
+	}
+}
+
 func TestHookBadToken401(t *testing.T) {
 	m := state.New(nil)
 	rr := post(t, handler(m), "127.0.0.1:5000", "Bearer wrong", "%3",

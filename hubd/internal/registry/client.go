@@ -205,6 +205,48 @@ func (c *Client) RenameSession(ctx context.Context, srv db.Server, target, from,
 	}
 }
 
+// ErrViewUnsupported is an agent that is too old for conversations.
+var ErrViewUnsupported = errors.New("agent does not support switching views")
+
+// viewTimeout is longer than an agent takes, as a conversation may need 15 s to
+// close its program.
+const viewTimeout = 25 * time.Second
+
+// SwitchView goes on with a session's conversation in another view. The error is
+// a Refusal if the agent said why not.
+func (c *Client) SwitchView(ctx context.Context, srv db.Server, target string, req shared.ViewRequest) error {
+	u := srv.URL + "/sessions/view"
+	if target != "" {
+		u += "?target=" + url.QueryEscape(target)
+	}
+	body, err := json.Marshal(req)
+	if err != nil {
+		return err
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	httpReq.Header.Set("Authorization", "Bearer "+srv.Bearer)
+	httpReq.Header.Set("Content-Type", "application/json")
+	resp, err := (&http.Client{Transport: c.HTTP.Transport, Timeout: viewTimeout}).Do(httpReq)
+	if err != nil {
+		return fmt.Errorf("dial agent %s: %w", srv.ID, err)
+	}
+	defer resp.Body.Close()
+	failed := fmt.Errorf("agent %s switch-view returned %d", srv.ID, resp.StatusCode)
+	switch resp.StatusCode {
+	case http.StatusOK:
+		return nil
+	case http.StatusNotFound:
+		return refused(resp, ErrViewUnsupported)
+	case http.StatusUnauthorized:
+		return failed // about the hub's key: the user would read it as their own login
+	default:
+		return refused(resp, failed)
+	}
+}
+
 // KillSession terminates session `name` on the agent's target. Maps the agent's
 // 400→ErrInvalidSession, 404→ErrNoSession. On success it decodes the agent's
 // capture-then-kill snapshot (task 10: reap snapshot) — the session's terminal

@@ -1,0 +1,606 @@
+package api
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+
+	"agentmon/agent/internal/config"
+	"agentmon/agent/internal/conversation"
+	"agentmon/agent/internal/conversation/conversationtest"
+	"agentmon/agent/internal/state"
+	"agentmon/agent/internal/tmux"
+	"agentmon/shared"
+)
+
+func TestMain(m *testing.M) { conversationtest.Main(m) }
+
+// viewHost has a tmux server of its own, where only the user's profile knows
+// where claude and codex are. Its one session is s.
+type viewHost struct {
+	t             *testing.T
+	home, folder  string
+	target        config.Target
+	machine       *state.Machine
+	conversations Conversations
+	respawns      atomic.Int32
+	view          http.Handler
+}
+
+func newViewHost(t *testing.T) *viewHost {
+	t.Helper()
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	agent, err := conversationtest.Agent()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// t.TempDir() is too long for a socket on macOS.
+	home, err := os.MkdirTemp("/tmp", "agentmon-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if home, err = filepath.EvalSymlinks(home); err != nil {
+		t.Fatal(err)
+	}
+	h := &viewHost{
+		t: t, home: home, folder: filepath.Join(home, "it's here"), machine: state.New(nil),
+		target: config.Target{Label: "default", SocketName: filepath.Base(home)},
+		conversations: Conversations{
+			Program: agent,
+			Sockets: filepath.Join(home, "sockets"),
+			Found:   func() []string { return []string{"claude", "codex"} },
+		},
+	}
+	h.serve()
+	t.Cleanup(func() {
+		h.tmux("kill-server")
+		conversationtest.Eventually(t, "the conversations to end", func() bool {
+			left, _ := filepath.Glob(filepath.Join(h.conversations.Sockets, "*"))
+			return len(left) == 0
+		})
+		os.RemoveAll(home)
+	})
+	programs := filepath.Join(home, "programs")
+	for _, folder := range []string{h.folder, programs} {
+		if err := os.Mkdir(folder, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, text := range map[string]string{
+		filepath.Join(home, ".bash_profile"): "PATH=" + programs + ":$PATH\nPS1='$ '\nclaude() { command claude --added-by-the-user \"$@\"; }\n",
+		filepath.Join(programs, "claude"): `#!/bin/sh
+[ "$1" = -p ] || echo "claude, IS_SANDBOX=$IS_SANDBOX, in $PWD:"
+exec ` + conversationtest.Claude + ` "$@"
+`,
+		filepath.Join(programs, "codex"): `#!/bin/sh
+[ "$1" = app-server ] || echo "codex, in $PWD:"
+exec ` + conversationtest.Codex + ` "$@"
+`,
+	} {
+		if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return h
+}
+
+// serve takes up what a test has changed in the conversations.
+func (h *viewHost) serve() {
+	h.view = ViewHandler(config.Config{Targets: []config.Target{h.target}}, h.run, h.machine, h.conversations)
+}
+
+func (h *viewHost) run(ctx context.Context, args ...string) ([]byte, error) {
+	if slices.Contains(args, "respawn-pane") {
+		h.respawns.Add(1)
+	}
+	cmd := exec.CommandContext(ctx, "tmux", args...)
+	cmd.Env = []string{
+		"TMUX_TMPDIR=" + h.home, "HOME=" + h.home, "PATH=/usr/bin:/bin", "SHELL=/bin/bash", "TERM=xterm", "LANG=en_US.UTF-8",
+		"BASH_SILENCE_DEPRECATION_WARNING=1",
+	}
+	out, err := cmd.Output()
+	if exit, ok := err.(*exec.ExitError); ok {
+		err = fmt.Errorf("%w: %s", err, exit.Stderr)
+	}
+	return out, err
+}
+
+func (h *viewHost) tmux(args ...string) string {
+	h.t.Helper()
+	out, err := h.run(context.Background(), append([]string{"-L", h.target.SocketName}, args...)...)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return strings.TrimSuffix(string(out), "\n")
+}
+
+func (h *viewHost) pane(field string) string {
+	h.t.Helper()
+	return h.tmux("display-message", "-p", "-t", "=s:", "#{"+field+"}")
+}
+
+func (h *viewHost) shown() string {
+	h.t.Helper()
+	return h.tmux("capture-pane", "-p", "-J", "-t", "=s:")
+}
+
+func (h *viewHost) untilShown(text string) {
+	h.t.Helper()
+	conversationtest.Eventually(h.t, text+" in the pane", func() bool { return strings.Contains(h.shown(), text) })
+}
+
+func (h *viewHost) mark() tmux.Mark {
+	h.t.Helper()
+	found, err := tmux.DiscoverDetailed(context.Background(), h.run, tmux.DiscoverOpts{SocketName: h.target.SocketName})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return found.Conversations[h.pane("pane_id")]
+}
+
+// converse makes s a conversation, and reports it as the watcher would.
+func (h *viewHost) converse(agent string, s conversation.Start) *conversationtest.App {
+	h.t.Helper()
+	s.Folder = h.folder
+	mark := tmux.Mark{Agent: agent, Socket: filepath.Join(h.conversations.Sockets, "1.sock")}
+	command := conversation.PaneCommand(h.conversations.Program, mark, s, nil)
+	if err := tmux.CreateConversation(context.Background(), h.run, h.target.SocketName, "s", h.home, command, mark); err != nil {
+		h.t.Fatal(err)
+	}
+	h.tmux("resize-window", "-t", "=s:", "-x", "300", "-y", "50")
+	h.machine.Report("default", h.pane("pane_id"), state.Reported{State: shared.StateIdle})
+	return h.connect()
+}
+
+func (h *viewHost) connect() *conversationtest.App {
+	h.t.Helper()
+	a := conversationtest.Connect(h.t, h.mark().Socket)
+	a.Until("the start", func() bool { return len(a.State.Models) > 0 })
+	return a
+}
+
+func talked(a *conversationtest.App) *conversationtest.App {
+	a.T.Helper()
+	a.Say("hello")
+	a.Until("the reply", func() bool { return a.State.Turns == 1 })
+	return a
+}
+
+// pretend makes s a conversation whose program answers a quit with this.
+func (h *viewHost) pretend(quit func(*websocket.Conn)) {
+	h.t.Helper()
+	socket := listenUnix(h.t)
+	program := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := new(websocket.Upgrader).Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		if _, _, err := conn.ReadMessage(); err == nil {
+			quit(conn)
+		}
+		conn.ReadMessage()
+	})}
+	go program.Serve(socket)
+	h.t.Cleanup(func() { program.Close() })
+	mark := tmux.Mark{Agent: "claude", Socket: socket.Addr().String()}
+	if err := tmux.CreateConversation(context.Background(), h.run, h.target.SocketName, "s", h.home, "sleep 600", mark); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+func hasQuit(conn *websocket.Conn, folder string) {
+	conn.WriteJSON(conversation.QuitMessage{T: "quit", Start: conversation.Start{ID: "1", Folder: folder}})
+}
+
+func (h *viewHost) ask(ctx context.Context, body string) (int, string) {
+	rr := httptest.NewRecorder()
+	h.view.ServeHTTP(rr, httptest.NewRequestWithContext(ctx, http.MethodPost, "/sessions/view", strings.NewReader(body)))
+	return rr.Code, strings.TrimSpace(rr.Body.String())
+}
+
+// switched asks for a view, and checks that it is the same pane afterwards.
+func (h *viewHost) switched(body string) {
+	h.t.Helper()
+	const names = "session_id} #{session_name} #{pane_id"
+	before := h.pane(names)
+	if code, answer := h.ask(context.Background(), body); code != http.StatusOK || answer != `{"name":"s"}` {
+		h.t.Fatalf("answered %d %s", code, answer)
+	}
+	if now := h.pane(names); now != before {
+		h.t.Errorf("the pane is %s, was %s", now, before)
+	}
+}
+
+// refused asks for a view, and checks that the pane is left alone.
+func (h *viewHost) refused(body string, code int, reason string) {
+	h.t.Helper()
+	before := h.pane("pane_pid")
+	gotCode, answer := h.ask(context.Background(), body)
+	if gotCode != code || answer != fmt.Sprintf(`{"error":%q}`, reason) {
+		h.t.Errorf("answered %d %s, want %d %s", gotCode, answer, code, reason)
+	}
+	if now := h.pane("pane_pid"); now != before || h.respawns.Load() != 0 {
+		h.t.Error("the pane was replaced")
+	}
+}
+
+const (
+	toTerminal     = `{"name":"s","view":"terminal"}`
+	toConversation = `{"name":"s","view":"conversation"}`
+	stopFirst      = `{"name":"s","view":"terminal","stop":true}`
+)
+
+func TestAConversationBecomesATerminal(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		agent string
+		start conversation.Start
+		root  bool
+		fresh bool
+		want  string // with ID for the conversation's
+	}{
+		"claude":         {agent: "claude", start: conversation.Start{Model: "opus", Mode: "plan"}, want: "claude, IS_SANDBOX=, in FOLDER:\n--resume ID --permission-mode plan --model opus"},
+		"claude as root": {agent: "claude", start: conversation.Start{Model: "opus", Mode: "bypassPermissions"}, root: true, want: "claude, IS_SANDBOX=1, in FOLDER:\n--resume ID --permission-mode bypassPermissions --model opus"},
+		"claude without a message": {agent: "claude", start: conversation.Start{Model: "opus", Mode: "acceptEdits"}, fresh: true,
+			want: "claude, IS_SANDBOX=, in FOLDER:\n--permission-mode acceptEdits --model opus"},
+		"codex":                   {agent: "codex", start: conversation.Start{Model: "codex-big", Mode: "never/danger-full-access"}, want: "codex, in FOLDER:\nresume ID -a never -s danger-full-access -m codex-big"},
+		"codex that plans":        {agent: "codex", start: conversation.Start{Model: "codex-big", Mode: "plan"}, want: "codex, in FOLDER:\nresume ID -m codex-big"},
+		"codex without a message": {agent: "codex", start: conversation.Start{Model: "codex-big"}, fresh: true, want: "codex, in FOLDER:\n-a on-request -s workspace-write -m codex-big"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newViewHost(t)
+			h.conversations.Root = c.root
+			h.serve()
+			a := h.converse(c.agent, c.start)
+			if !c.fresh {
+				talked(a)
+			}
+			h.switched(toTerminal)
+
+			h.untilShown(strings.NewReplacer("ID", a.Now().ID, "FOLDER", h.folder).Replace(c.want) + "\n")
+			if got := h.pane("pane_current_command"); got != c.agent {
+				t.Errorf("tmux names the program %s", got)
+			}
+			if mark := h.mark(); mark != (tmux.Mark{}) {
+				t.Errorf("still marked: %+v", mark)
+			}
+			if _, known := h.machine.Pane("default", h.pane("pane_id")); known {
+				t.Error("hooks still do not count")
+			}
+
+			h.tmux("send-keys", "-t", "=s:", "C-d")
+			conversationtest.Eventually(t, "the shell", func() bool { return h.pane("pane_current_command") == "bash" })
+			h.tmux("send-keys", "-t", "=s:", `shopt -q login_shell && echo "a login shell, IS_SANDBOX=$IS_SANDBOX, in $PWD"`, "Enter")
+			h.untilShown("\na login shell, IS_SANDBOX=, in " + h.folder + "\n")
+		})
+	}
+}
+
+func TestABusyConversationIsNotSwitched(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		reason string
+		busy   func(*conversationtest.App)
+	}{
+		"working": {"The agent is working or waiting for an answer.", func(a *conversationtest.App) {
+			a.Say("runs")
+			a.Until("work", func() bool { return a.State.Status == "working" })
+		}},
+		"waiting": {"The agent is working or waiting for an answer.", func(a *conversationtest.App) {
+			a.Say("command")
+			a.Request()
+		}},
+		"background tasks": {"Background tasks are still running.", func(a *conversationtest.App) {
+			a.Say("background")
+			a.Until("the end of the turn", func() bool { return a.State.Turns == 1 && a.State.Status == "done" })
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newViewHost(t)
+			a := h.converse("claude", conversation.Start{Mode: "plan"})
+			c.busy(a)
+			h.refused(toTerminal, http.StatusConflict, c.reason)
+			h.refused(toConversation, http.StatusConflict, c.reason)
+			if status := a.Now().Status; status == "ended" {
+				t.Error("the conversation has ended")
+			}
+			h.switched(stopFirst)
+			h.untilShown("--resume " + a.Now().ID + " --permission-mode plan")
+		})
+	}
+}
+
+func TestAConversationStartsAgain(t *testing.T) {
+	t.Parallel()
+	for _, agent := range []string{"claude", "codex"} {
+		t.Run(agent, func(t *testing.T) {
+			t.Parallel()
+			h := newViewHost(t)
+			a := h.converse(agent, conversation.Start{Model: "codex-big"})
+			mode := map[string]string{"claude": "acceptEdits", "codex": "never/danger-full-access"}[agent]
+			a.Tell(conversation.FromApp{T: "mode", Value: mode})
+			a.Until("the mode", func() bool { return a.State.Mode == mode })
+			talked(a)
+			before, mark, pid := a.Now(), h.mark(), h.pane("pane_pid")
+
+			h.switched(toConversation)
+			if now := h.mark(); now.Agent != agent || now.Socket == mark.Socket || filepath.Dir(now.Socket) != h.conversations.Sockets {
+				t.Errorf("marked %+v, was %+v", now, mark)
+			}
+			if h.pane("pane_pid") == pid {
+				t.Error("it is the same program")
+			}
+			b := h.connect()
+			if now := b.Now(); now.Start != before.Start {
+				t.Errorf("started with %+v, was %+v", now.Start, before.Start)
+			}
+			if shown := b.Shown(); !slices.Contains(shown, "user hello") {
+				t.Errorf("shows %q", shown)
+			}
+		})
+	}
+}
+
+func TestATerminalBecomesAConversation(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		agent string
+		event state.Event
+		want  string
+	}{
+		"claude":                    {"claude", state.Event{Mode: "acceptEdits", Model: "opus"}, " --model opus --mode acceptEdits"},
+		"claude, mode not known":    {"claude", state.Event{}, " --mode default"},
+		"codex, which tells itself": {"codex", state.Event{Mode: "default", Model: "codex-big"}, " --model codex-big"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newViewHost(t)
+			id := talked(h.converse(c.agent, conversation.Start{})).Now().ID
+			h.switched(toTerminal)
+			h.untilShown("resume " + id)
+			c.event.Target, c.event.Pane, c.event.Name, c.event.ClaudeSessionID = "default", h.pane("pane_id"), "Stop", id
+			h.machine.Apply(c.event)
+			listed, err := exec.Command("ps", "-o", "pid=", "-t", h.pane("pane_tty")).Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := strings.Fields(string(listed))
+
+			h.switched(toConversation)
+			a := h.connect()
+			if now := a.Now(); now.ID != id || now.Folder != h.folder {
+				t.Errorf("started %+v", now.Start)
+			}
+			if shown := a.Shown(); !slices.Contains(shown, "user hello") {
+				t.Errorf("shows %q", shown)
+			}
+			mark := h.mark()
+			want := h.conversations.Program + " conversation --agent " + c.agent + " --socket " + mark.Socket + " --id " + id + " --folder " + h.folder + c.want + " --after "
+			running, err := exec.Command("ps", "-axww", "-o", "command=").Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, after, found := strings.Cut(string(running), want)
+			after, _, _ = strings.Cut(after, "\n")
+			waited := strings.Split(after, ",")
+			slices.Sort(waited)
+			slices.Sort(before)
+			if len(before) < 2 || !slices.Equal(waited, before) {
+				t.Errorf("found %v, waited for %v, want %v", found, waited, before)
+			}
+			for _, pid := range before {
+				if exec.Command("kill", "-0", pid).Run() == nil {
+					t.Errorf("process %s of the terminal still runs", pid)
+				}
+			}
+		})
+	}
+}
+
+func TestTerminalsThatStayTerminals(t *testing.T) {
+	t.Parallel()
+	const busy = "The agent is working or waiting for an answer."
+	for name, c := range map[string]struct {
+		event   string
+		split   bool
+		plain   bool
+		missing bool
+		reason  string
+	}{
+		"no known id":      {reason: "AgentMon does not know which conversation runs in this terminal."},
+		"working":          {event: "UserPromptSubmit", reason: busy},
+		"waiting":          {event: "PermissionRequest", reason: busy},
+		"only a shell":     {event: "Stop", plain: true, reason: "Neither Claude nor Codex runs in this terminal."},
+		"two panes":        {event: "Stop", split: true, reason: "This session has more than one pane."},
+		"no longer a host": {event: "Stop", missing: true, reason: "claude was not found on this host"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newViewHost(t)
+			if c.missing {
+				h.conversations.Found = func() []string { return []string{"codex"} }
+				h.serve()
+			}
+			h.tmux("new-session", "-d", "-s", "s", "-c", h.folder)
+			if !c.plain {
+				h.tmux("send-keys", "-t", "=s:", "claude", "Enter")
+				conversationtest.Eventually(t, "claude", func() bool { return h.pane("pane_current_command") == "claude" })
+			}
+			if c.event != "" {
+				h.machine.Apply(state.Event{Target: "default", Pane: h.pane("pane_id"), Name: c.event, ClaudeSessionID: "one"})
+			}
+			if c.split {
+				h.tmux("split-window", "-t", "=s:", "sleep 600")
+				h.tmux("select-pane", "-t", h.tmux("list-panes", "-t", "=s:", "-f", "#{==:#{pane_index},0}", "-F", "#{pane_id}"))
+			}
+			h.refused(toConversation, http.StatusConflict, c.reason)
+			h.switched(toTerminal)
+			if h.respawns.Load() != 0 {
+				t.Error("a terminal was replaced by a terminal")
+			}
+		})
+	}
+}
+
+func TestAWorkingTerminalCanBeStopped(t *testing.T) {
+	t.Parallel()
+	h := newViewHost(t)
+	id := talked(h.converse("claude", conversation.Start{})).Now().ID
+	h.switched(toTerminal)
+	h.untilShown("resume " + id)
+	h.machine.Apply(state.Event{Target: "default", Pane: h.pane("pane_id"), Name: "UserPromptSubmit", ClaudeSessionID: id})
+	h.switched(`{"name":"s","view":"conversation","stop":true}`)
+	if now := h.connect().Now(); now.ID != id {
+		t.Errorf("started %+v", now.Start)
+	}
+}
+
+func TestViewRequestsThatMakeNoSense(t *testing.T) {
+	t.Parallel()
+	h := newViewHost(t)
+	h.tmux("new-session", "-d", "-s", "s")
+	for body, want := range map[string]struct {
+		code   int
+		reason string
+	}{
+		`{`:                               {400, "invalid request body"},
+		`{"view":"terminal"}`:             {400, "name is required"},
+		`{"name":"s","view":"other"}`:     {400, "view must be conversation or terminal"},
+		`{"name":"ss","view":"terminal"}`: {404, "no such session"},
+	} {
+		h.refused(body, want.code, want.reason)
+	}
+	rr := httptest.NewRecorder()
+	h.view.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/sessions/view?target=none", strings.NewReader(toTerminal)))
+	if rr.Code != http.StatusNotFound || strings.TrimSpace(rr.Body.String()) != `{"error":"unknown target"}` {
+		t.Errorf("an unknown target gives %d %s", rr.Code, rr.Body)
+	}
+}
+
+func TestAConversationThatDoesNotAnswer(t *testing.T) {
+	was := quitTimeout
+	quitTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { quitTimeout = was })
+	h := newViewHost(t)
+	h.pretend(func(*websocket.Conn) {})
+	h.refused(toTerminal, http.StatusBadGateway, "The conversation does not answer.")
+}
+
+func TestASwitchGoesOnWithoutTheClient(t *testing.T) {
+	t.Parallel()
+	h := newViewHost(t)
+	ctx, leave := context.WithCancel(t.Context())
+	h.pretend(func(conn *websocket.Conn) {
+		leave()
+		time.Sleep(50 * time.Millisecond)
+		hasQuit(conn, h.folder)
+	})
+	h.ask(ctx, toTerminal)
+	h.untilShown("claude, IS_SANDBOX=, in " + h.folder + ":\n--resume 1\n")
+}
+
+func TestTwoSwitchesAtOnce(t *testing.T) {
+	t.Parallel()
+	h := newViewHost(t)
+	asked, second := make(chan struct{}, 2), make(chan struct{})
+	h.pretend(func(conn *websocket.Conn) {
+		asked <- struct{}{}
+		select {
+		case <-second:
+		case <-time.After(time.Second):
+		}
+		hasQuit(conn, h.folder)
+	})
+	first := make(chan int)
+	go func() {
+		code, _ := h.ask(context.Background(), toTerminal)
+		first <- code
+	}()
+	<-asked
+	go func() {
+		defer close(second)
+		if code, answer := h.ask(context.Background(), toConversation); code != http.StatusConflict {
+			t.Errorf("the second is answered %d %s", code, answer)
+		}
+	}()
+	if code := <-first; code != http.StatusOK {
+		t.Errorf("the first is answered %d", code)
+	}
+	<-second
+	h.untilShown("--resume 1")
+	if n := h.respawns.Load(); n != 1 || h.mark() != (tmux.Mark{}) {
+		t.Errorf("the pane was replaced %d times", n)
+	}
+}
+
+func TestWhichTerminalsCanConverse(t *testing.T) {
+	claude := func() shared.Session {
+		return shared.Session{Name: "s", Windows: []shared.Window{{Panes: []shared.Pane{{ID: "%1", Command: "claude"}}}}}
+	}
+	for name, c := range map[string]struct {
+		change func(*shared.Session)
+		events []state.Event
+		found  []string
+		want   bool
+		mode   string
+	}{
+		"claude":               {events: []state.Event{{Mode: "acceptEdits"}}, want: true, mode: "Edits freely"},
+		"claude, mode unknown": {events: []state.Event{{}}, want: true},
+		"claude, working":      {events: []state.Event{{Name: "UserPromptSubmit", Mode: "default"}}, want: true, mode: "Asks first"},
+		"codex":                {change: func(s *shared.Session) { s.Windows[0].Panes[0].Command = "codex" }, events: []state.Event{{Mode: "default"}}, want: true},
+		"not known":            {},
+		"known without an id":  {events: []state.Event{{ClaudeSessionID: "-"}}},
+		"has ended":            {events: []state.Event{{}, {Name: "SessionEnd"}}},
+		"not on this host":     {events: []state.Event{{}}, found: []string{"codex"}},
+		"a shell":              {change: func(s *shared.Session) { s.Windows[0].Panes[0].Command = "bash" }, events: []state.Event{{}}},
+		"another program":      {change: func(s *shared.Session) { s.Windows[0].Panes[0].Command = "claude-x" }, events: []state.Event{{}}},
+		"two panes":            {change: func(s *shared.Session) { s.Windows[0].Panes = append(s.Windows[0].Panes, shared.Pane{ID: "%2"}) }, events: []state.Event{{}}},
+		"two windows": {change: func(s *shared.Session) {
+			s.Windows = append(s.Windows, shared.Window{Panes: []shared.Pane{{ID: "%2"}}})
+		}, events: []state.Event{{}}},
+		"already a conversation": {change: func(s *shared.Session) { s.Windows[0].Panes[0].Conversation = "claude" }, events: []state.Event{{}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			session, m := claude(), state.New(nil)
+			if c.change != nil {
+				c.change(&session)
+			}
+			for _, event := range c.events {
+				event.Target, event.Pane = "default", "%1"
+				if event.Name == "" {
+					event.Name = "Stop"
+				}
+				if event.ClaudeSessionID == "" {
+					event.ClaudeSessionID = "one"
+				}
+				event.ClaudeSessionID = strings.Trim(event.ClaudeSessionID, "-")
+				m.Apply(event)
+			}
+			found := c.found
+			if found == nil {
+				found = []string{"claude", "codex"}
+			}
+			sessions := []shared.Session{session}
+			stampState(m, "default", sessions, Conversations{Found: func() []string { return found }})
+			if got := sessions[0]; got.CanConverse != c.want || got.Mode != c.mode {
+				t.Errorf("can converse: %v in %q, want %v in %q", got.CanConverse, got.Mode, c.want, c.mode)
+			}
+		})
+	}
+}

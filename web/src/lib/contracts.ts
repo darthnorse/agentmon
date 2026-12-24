@@ -8,6 +8,7 @@ export interface Session {
   state?: SessionState;
   sizedBy?: number;
   canConverse?: boolean;
+  mode?: string;
 }
 // Response of POST /servers/{id}/uploads?name=; path is absolute on that host.
 export interface UploadResponse { path: string; size: number; }

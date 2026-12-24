@@ -189,3 +189,23 @@ func TestEndToEndOriginRejectAndRateLimit(t *testing.T) {
 		t.Fatalf("6th attempt after limit: want 429, got %d", ww.Code)
 	}
 }
+
+func TestSwitchingAViewNeedsTheCSRFToken(t *testing.T) {
+	agent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{}`))
+	}))
+	defer agent.Close()
+	h, d := buildHub(t, agent.URL, "agent-tok")
+	defer d.Close()
+	cookie, csrf := login(t, h)
+	for token, want := range map[string]int{"": http.StatusForbidden, csrf: http.StatusCreated} {
+		r := httptest.NewRequest("POST", "/api/v1/servers/server-a/sessions/view", strings.NewReader(`{"name":"s","view":"terminal"}`))
+		r.AddCookie(cookie)
+		r.Header.Set("X-CSRF-Token", token)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Errorf("with token %q: %d %s, want %d", token, w.Code, w.Body, want)
+		}
+	}
+}
