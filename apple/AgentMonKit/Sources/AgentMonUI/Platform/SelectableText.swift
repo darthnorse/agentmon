@@ -255,6 +255,11 @@ struct TextLook: Hashable {
         NSAttributedString(string: shortened(text), attributes: codeAttributes(color))
     }
 
+    /// All of it, as it is what the owner allows.
+    func command(_ text: String) -> NSAttributedString {
+        NSAttributedString(string: text, attributes: codeAttributes(Palette.code))
+    }
+
     /// Its columns are tab stops. A cell does not wrap.
     func table(_ rows: [[AttributedString]]) -> NSAttributedString {
         let cells = rows.enumerated().map { row, cells in

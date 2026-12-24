@@ -17,10 +17,12 @@ struct EntryView: View {
             case .user: OwnMessage(text: item.text, isUnread: item.unread, look: look)
             case .text: AgentText(text: item.text, isBeingWritten: isBeingWritten, look: look)
             case .request:
-                if let answer = item.request?.answer {
-                    Answer(text: answer, look: look)
-                } else {
-                    Text(item.request?.title ?? "").font(.system(size: look.size, weight: .semibold))
+                if let request = item.request {
+                    if item.isWaiting {
+                        RequestCard(session: session, id: item.id, request: request, look: look)
+                    } else {
+                        AnsweredRequest(request: request, look: look)
+                    }
                 }
             case .notice: Notice(text: item.text, look: look)
             case .step: EmptyView()
@@ -83,6 +85,20 @@ struct Notice: View {
     }
 }
 
+/// The plan or the questions stay readable. An approval's answer says what it was about.
+private struct AnsweredRequest: View {
+    let request: Item.Request
+    let look: TextLook
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if request.ask == .plan, let plan = request.text { BlocksView(text: plan, look: look).equatable() }
+            ForEach(Array(request.questions.enumerated()), id: \.offset) { SelectableText(text: look.plain($1.text)) }
+            if let answer = request.answer { Answer(text: answer, look: look) }
+        }
+    }
+}
+
 /// What the owner decided.
 private struct Answer: View {
     let text: String
@@ -95,7 +111,7 @@ private struct Answer: View {
     }
 }
 
-private struct QuietText: View {
+struct QuietText: View {
     let text: String
     let look: TextLook
 
@@ -189,7 +205,7 @@ struct BlocksView: View, Equatable {
 }
 
 /// Scrolls sideways, as wrapped code is hard to read.
-private struct CodeBox: View {
+struct CodeBox: View {
     let text: NSAttributedString
     /// All of it. Nil if that is not known yet.
     let copied: String?

@@ -19,6 +19,16 @@ import Observation
     public var takesText: Bool { phase == .live && !isSending }
     /// The requests without an outcome, oldest first.
     public var waiting: [Item] { items.filter(\.isWaiting) }
+    /// Requests whose answer the host has neither taken nor refused yet.
+    public private(set) var answering: Set<Item.ID> = []
+    /// The one that a key may allow: the oldest, unless it has to be read or was
+    /// answered just now.
+    public var allowable: Item? {
+        guard let item = waiting.first, let request = item.request, request.isApproval, request.warning == nil,
+            request.choices.contains(where: { $0.id == "allow" }), !answering.contains(item.id)
+        else { return nil }
+        return item
+    }
 
     public var role = TerminalSession.Role.closed {
         didSet { if role != oldValue { updateConnection() } }
@@ -32,6 +42,9 @@ import Observation
     /// Steps of the activities that show theirs. A view would forget it when it is
     /// far off screen or in another layout.
     public var opened: Set<Item.ID> = []
+
+    /// What is picked so far in requests with several questions, one list for each.
+    public var picked: [Item.ID: [[String]]] = [:]
 
     /// Items that came with all of their output when it was asked for. The host cuts
     /// them again in each new listing.
@@ -87,6 +100,7 @@ import Observation
 
     /// Questions get answers and no choice, or the choice "refuse".
     public func answer(_ request: String, choice: String?, answers: [[String]]?) {
+        if phase == .live { answering.insert(request) }
         act(OutgoingMessage(.answer, id: request, choice: choice, answers: answers))
     }
 
@@ -185,6 +199,7 @@ import Observation
     private func disconnected(_ phase: Phase) {
         self.phase = phase
         isSending = false
+        answering = []
         lookedFor = nil
         confirmed = [:]
         loadingBefore = nil
@@ -213,6 +228,7 @@ import Observation
             if let items { replaceItems(items, earlier: earlier) }
         case .item(let item):
             whole[item.id] = nil
+            answering.remove(item.id)
             if let index = index(of: item.id) { items[index] = item } else { items.append(item) }
             confirm(item.id)
         case .text(let id, let text):
@@ -272,6 +288,7 @@ import Observation
     }
 
     private func refused(_ id: String, _ reason: String) {
+        answering.remove(id)
         if id == lookedFor {
             lookedFor = nil
             return
@@ -280,7 +297,8 @@ import Observation
             loadingBefore = nil
             return
         }
-        refusal = reason
+        let outcome = index(of: id).flatMap { items[$0].request?.outcome }
+        refusal = outcome == nil || outcome == "cancelled" ? reason : "Already answered"
         if id == unconfirmed?.id { isSending = false }
         confirmed.removeValue(forKey: id)?.takenBack()
         settle(OutgoingMessage(.open, id: id), with: nil)

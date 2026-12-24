@@ -303,6 +303,60 @@ import TestSupport
         #expect(it.session.refusal == "No")
     }
 
+    @Test func aRefusedAnswerToWhatWasAnsweredElsewhereSaysSo() {
+        let it = Fixture([request("r")])
+        for (outcome, refusal) in [("allow", "Already answered"), ("cancelled", "No longer waits")] {
+            it.session.answer("r", choice: "allow", answers: nil)
+            it.receive(.item(request("r", outcome: outcome)))
+            it.receive(.refused(id: "r", reason: "No longer waits"))
+            #expect(it.session.refusal == refusal)
+        }
+    }
+
+    @Test func anAnswerIsOnItsWayUntilTheHostSaysMore() {
+        let it = Fixture([request("r"), request("other")])
+        func answer() {
+            it.session.answer("r", choice: "allow", answers: nil)
+            #expect(it.session.answering == ["r"])
+        }
+        answer()
+        it.receive(.item(request("other", outcome: "allow")))
+        #expect(it.session.answering == ["r"])
+        it.receive(.refused(id: "r", reason: "Broken pipe"))
+        #expect(it.session.answering == [])
+        answer()
+        it.receive(.item(request("r", outcome: "allow")))
+        // Codex can turn an answer down later, and then asks again.
+        it.receive(.item(request("r")))
+        #expect(it.session.answering == [])
+        answer()
+        it.emit(.dropped)
+        #expect(it.session.answering == [])
+        it.session.answer("r", choice: "allow", answers: nil)
+        #expect(it.session.answering == [])
+    }
+
+    @Test func onlyTheOldestRequestCanBeAllowedWithTheKeyboard() {
+        let it = Fixture()
+        func allowable(_ requests: Item.Request...) -> String? {
+            it.connect(requests.enumerated().map { Item(id: "\($0)", kind: .request, request: $1) })
+            return it.session.allowable?.id
+        }
+        func ask(_ ask: Item.Request.Ask, warning: String? = nil, choice: String = "allow", outcome: String? = nil) -> Item.Request {
+            .init(ask: ask, title: "?", warning: warning, choices: [.init(id: choice, label: "", detail: "")], outcome: outcome)
+        }
+        for approval in [Item.Request.Ask.command, .edit, .tool] { #expect(allowable(ask(approval), ask(.edit)) == "0") }
+        #expect(allowable() == nil)
+        #expect(allowable(ask(.command, outcome: "deny"), ask(.edit)) == "1")
+        #expect(allowable(ask(.question), ask(.command)) == nil)
+        #expect(allowable(ask(.plan), ask(.command)) == nil)
+        #expect(allowable(ask(.command, warning: "Dangerous"), ask(.command)) == nil)
+        #expect(allowable(ask(.command, choice: "deny")) == nil)
+        #expect(allowable(ask(.command), ask(.command)) == "0")
+        it.session.answer("0", choice: "allow", answers: nil)
+        #expect(it.session.allowable == nil)
+    }
+
     @Test func everyActionIsSent() {
         let it = Fixture([request("r")])
         it.session.answer("r", choice: "allow", answers: nil)

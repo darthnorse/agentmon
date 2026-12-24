@@ -27,12 +27,13 @@ public func entries(_ items: [Item]) -> [Entry] {
     return entries
 }
 
-/// The steps that never happened, as the approval for them was not given. The host
-/// lists them as failed, and does not say which request was about which step.
+/// The steps that never happened, as the approval for them was not given, or not yet.
+/// The host lists them as failed or running, and does not say which request was about
+/// which step.
 private func refusedSteps(_ items: [Item]) -> Set<Int> {
     var refused: Set<Int> = []
     for (index, item) in items.enumerated() {
-        guard let request = item.request, request.isApproval, request.outcome != nil, !request.isAllowed else { continue }
+        guard let request = item.request, request.isApproval, !request.isAllowed else { continue }
         for before in (0..<index).reversed() {
             guard let step = items[before].step, step.state != .done, !refused.contains(before), request.isAbout(step)
             else { continue }
@@ -44,7 +45,7 @@ private func refusedSteps(_ items: [Item]) -> Set<Int> {
 }
 
 extension Item.Request {
-    fileprivate var isApproval: Bool {
+    var isApproval: Bool {
         switch ask {
         case .command, .edit, .tool: true
         case .question, .plan: false
@@ -72,17 +73,34 @@ extension Item.Request {
         return (input ?? [:]).values.compactMap { $0 as? String }
     }
 
-    /// What the owner decided about an approval, and nil for all else.
+    /// What the owner decided. Nil while it waits, and if a message says it instead.
     public var answer: String? {
-        guard isApproval, let outcome else { return nil }
-        let what =
-            switch ask {
-            case .command where command != nil: command!
-            case .edit where !changes.isEmpty: "changes to " + changes.map(\.path).joined(separator: ", ")
-            default: "this: " + [title, command].compactMap(\.self).joined(separator: "\n")
+        guard let outcome else { return nil }
+        switch (ask, outcome) {
+        case (.question, "answered"):
+            return "You answered: " + answers.map { $0.joined(separator: ", ") }.joined(separator: "; ")
+        case (.plan, "edits"), (.plan, "ask"), (.plan, "yes"): return "You approved the plan"
+        case (.plan, "keep"): return "You asked for more planning"
+        case (.question, "cancelled"), (.plan, "cancelled"): return "Stopped"
+        case (.question, _), (.plan, _): return nil
+        case (_, "allow"): return "You allowed " + subject
+        case (_, "always"):
+            let reach = choices.first { $0.id == outcome }.map {
+                "\n" + [$0.label, $0.detail].filter { !$0.isEmpty }.joined(separator: ": ")
             }
-        if isAllowed { return "You allowed " + what }
-        return (outcome == "cancelled" ? "Withdrawn before you allowed " : "You didn’t allow ") + what
+            return "You allowed " + subject + (reach ?? "")
+        case (_, "cancelled"): return "Withdrawn before you allowed " + subject
+        default: return "You didn’t allow " + subject
+        }
+    }
+
+    /// What an approval is about.
+    private var subject: String {
+        switch ask {
+        case .command where command != nil: command!
+        case .edit where !changes.isEmpty: "changes to " + changes.map(\.path).joined(separator: ", ")
+        default: "this: " + [title, command].compactMap(\.self).joined(separator: "\n")
+        }
     }
 }
 

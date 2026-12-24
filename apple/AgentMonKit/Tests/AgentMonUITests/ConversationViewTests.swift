@@ -21,7 +21,7 @@ import TestSupport
 @MainActor @Suite final class ConversationViewTests {
     private let connection = RecordingConversation()
     private lazy var session = ConversationSession(ref: testRef, connection: connection, refresh: {})
-    private let screen = Screen()
+    private let screen = ListScreen()
 
     // MARK: What the host says
 
@@ -306,7 +306,7 @@ import TestSupport
     private let app = AppModel(settings: Settings(UserDefaults(suiteName: UUID().uuidString)!))
     private let workspace: Workspace
     private let connection = RecordingConversation()
-    private let screen = Screen()
+    private let screen = ListScreen()
     private let talk = PaneRef(serverID: "s1", target: "default", paneID: "%1")
     private let shell = PaneRef(serverID: "s1", target: "default", paneID: "%2")
     private let lines = Item(id: "l", kind: .text, text: (1...8).map { "Line \($0)" }.joined(separator: "\n"))
@@ -465,7 +465,7 @@ private struct AboveABox: View {
 // MARK: Both platforms' scroll views
 
 #if os(macOS)
-    @MainActor private final class Screen {
+    @MainActor final class ListScreen {
         private let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 500, height: 600), styleMask: [], backing: .buffered, defer: false)
 
@@ -513,7 +513,7 @@ private struct AboveABox: View {
         var height: CGFloat { scrollView.frame.height }
         var contentHeight: CGFloat { scrollView.documentView!.frame.height }
 
-        fileprivate var allTexts: [Shown] {
+        var allTexts: [Shown] {
             all(SelectableTextView.self, in: scrollView).map {
                 let frame = $0.convert($0.bounds, to: scrollView)
                 return Shown(text: $0.string, top: frame.minY, bottom: frame.maxY)
@@ -536,7 +536,7 @@ private struct AboveABox: View {
         }
     }
 #else
-    @MainActor private final class Screen {
+    @MainActor final class ListScreen {
         private let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 500, height: 600))
 
         func show(_ view: some View) {
@@ -557,7 +557,7 @@ private struct AboveABox: View {
         var height: CGFloat { scrollView.frame.height }
         var contentHeight: CGFloat { scrollView.contentSize.height }
 
-        fileprivate var allTexts: [Shown] {
+        var allTexts: [Shown] {
             all(SelectableTextView.self, in: scrollView).map {
                 let top = $0.convert($0.bounds, to: window).minY - scrollView.convert(scrollView.bounds, to: window).minY
                 return Shown(text: $0.text, top: top, bottom: top + $0.bounds.height)
@@ -578,15 +578,15 @@ private struct AboveABox: View {
     }
 #endif
 
-private struct Shown {
+struct Shown {
     let text: String
     /// From the top of the list's window.
     let top, bottom: CGFloat
 }
 
-extension Screen {
+extension ListScreen {
     /// What can be seen of the list.
-    fileprivate var texts: [Shown] { allTexts.filter { $0.bottom > 0 && $0.top < height } }
+    var texts: [Shown] { allTexts.filter { $0.bottom > 0 && $0.top < height } }
 
     /// Where a text that starts so is, if it is laid out.
     func place(_ start: String) -> CGFloat? { allTexts.first { $0.text.hasPrefix(start) }?.top }

@@ -70,6 +70,14 @@ private func request(
         #expect(shape(a, rm, request("ask", .command, "allow", command: "rm -rf build")) == ["a: a rm -rf build ask"])
     }
 
+    /// The card shows it.
+    @Test func whatWaitsToBeAllowedIsNotAmongWhatRuns() {
+        let running = step(.run, "make", .running, id: "running")
+        #expect(shape(a, running, request("ask", .command, nil, command: "make")) == ["a: a", "ask"])
+        #expect(shape(a, running, request("ask", .command, nil, command: "ls")) == ["a: a running", "ask"])
+        #expect(shape(a, running, request("ask", .command, "allow", command: "make")) == ["a: a running ask"])
+    }
+
     @Test func onlyTheStepThatWasRefusedIsLeftOut() {
         let ask = request("ask", .command, "deny", command: "make")
         let ran = step(.run, "make", .failed, id: "ran"), refused = step(.run, "make", .failed, id: "refused")
@@ -126,8 +134,37 @@ private func request(
             answer(request("Claude wants to use WebFetch", .tool, "deny", command: "{}"))
                 == "You didn’t allow this: Claude wants to use WebFetch\n{}")
         #expect(answer(request("ask", .command, nil, command: "ls")) == nil)
-        #expect(answer(request("ask", .plan, "keep")) == nil)
-        #expect(answer(request("ask", .question, "answered")) == nil)
+    }
+
+    @Test func aWiderAnswerSaysHowFarItReaches() {
+        func answer(_ choice: Item.Choice) -> String? {
+            Item.Request(ask: .command, title: "", command: "npm view a", choices: [choice], outcome: "always").answer
+        }
+        #expect(
+            answer(.init(id: "always", label: "Always allow in this project", detail: "npm view *"))
+                == "You allowed npm view a\nAlways allow in this project: npm view *")
+        #expect(
+            answer(.init(id: "always", label: "Allow all edits in this conversation", detail: ""))
+                == "You allowed npm view a\nAllow all edits in this conversation")
+    }
+
+    @Test(arguments: [
+        ("edits", "You approved the plan"), ("ask", "You approved the plan"), ("yes", "You approved the plan"),
+        ("keep", "You asked for more planning"), ("cancelled", "Stopped"), ("refused", nil), ("something new", nil), (nil, nil),
+    ])
+    func theAnswerToAPlan(outcome: String?, answer: String?) {
+        #expect(request("ask", .plan, outcome).request?.answer == answer)
+    }
+
+    @Test func theAnswerToQuestions() {
+        func answer(_ outcome: String?, _ answers: [[String]] = []) -> String? {
+            Item.Request(ask: .question, title: "", outcome: outcome, answers: answers).answer
+        }
+        #expect(answer("answered", [["Blue"]]) == "You answered: Blue")
+        #expect(answer("answered", [["Blue"], ["Home", "Menu"]]) == "You answered: Blue; Home, Menu")
+        #expect(answer("cancelled") == "Stopped")
+        #expect(answer("refused") == nil)
+        #expect(answer(nil) == nil)
     }
 
     @Test(arguments: [Item.Request.Ask.question, .plan])
