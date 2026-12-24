@@ -60,6 +60,7 @@ func (a *adapter) Start(s conversation.Start) error {
 	r := &run{
 		c: a.c, process: process, gone: make(chan struct{}), sent: map[string]func(message){}, asked: conversation.NewAsked[*request](a.c),
 		items: newItems(a.c.Put), files: map[[2]string][]change{}, settings: settings{modes: map[string]permissions{}, unplanned: a.unplanned}, skills: map[string]string{},
+		tasks: tasks{outputs: map[string]string{}, stopping: map[string]bool{}},
 	}
 	maps.Copy(r.modes, a.modes)
 	go r.listen()
@@ -97,6 +98,20 @@ func (a *adapter) Answer(id string, answer conversation.Answer) error {
 		return errNotRunning
 	}
 	return a.run.answer(id, answer, a.patience)
+}
+
+func (a *adapter) StopTask(id string) error {
+	if a.run == nil {
+		return errNotRunning
+	}
+	return a.run.stopTask(id, a.patience)
+}
+
+func (a *adapter) Output(id string) (string, error) {
+	if a.run == nil {
+		return "", errNotRunning
+	}
+	return a.run.output(id), nil
 }
 
 func (a *adapter) SetModel(value string) error {
@@ -143,6 +158,7 @@ type run struct {
 	opened   bool                   // the start has succeeded
 	closing  bool
 	reason   string // why it ended by itself
+	tasks
 	settings
 	items
 }
@@ -263,7 +279,10 @@ func (r *run) reports(method string, p params) {
 			r.plan = &p.Item
 		default:
 			r.completed(p.TurnID, p.Item)
+			r.taskEnded(p.Item)
 		}
+	case "item/commandExecution/outputDelta":
+		r.outputs[p.ItemID] = conversation.OutputEnd(r.outputs[p.ItemID] + p.Delta)
 	case "thread/settings/updated":
 		r.settled(p.Settings)
 	case "warning", "guardianWarning":
@@ -287,6 +306,7 @@ func (r *run) write(id, text string) {
 
 func (r *run) turnEnded(t turn) {
 	r.endTurn(t)
+	r.listTasks(t.ID)
 	r.turn = ""
 	status := conversation.StatusDone
 	if t.Status == "interrupted" {

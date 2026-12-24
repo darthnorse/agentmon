@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"agentmon/agent/internal/conversation"
 )
@@ -100,7 +101,11 @@ type items struct {
 	writing  string             // id of the text that is being written
 }
 
-type command struct{ turn, process string }
+type command struct {
+	turn, process string
+	text          string
+	started       time.Time
+}
 
 func newItems(put func(conversation.Item)) items {
 	return items{put: put, steps: conversation.NewSteps(put), commands: map[string]command{}}
@@ -117,7 +122,7 @@ func (s *items) started(turn string, i item) {
 		s.steps.CloseGroup()
 		s.user(cmp.Or(i.ClientID, i.ID), textOf(i.Content))
 	case i.Type == "commandExecution":
-		s.commands[i.ID] = command{turn, i.Process}
+		s.commands[i.ID] = command{turn: turn, process: i.Process, text: unwrapped(i.Command), started: time.Now()}
 		s.steps.Begin(i.ID, conversation.Step{Verb: verb, Title: title})
 	case verb != "":
 		s.steps.Begin(i.ID, conversation.Step{Verb: verb, Title: title})

@@ -90,16 +90,32 @@ func workingFolder() string {
 type message = map[string]any
 
 // line is one line of a recording: a message to write, a kind of message to
-// wait for, a shell command to run, a pause in milliseconds, or an end with its
-// error output.
+// wait for, a shell command to run, one to leave in the background, a pause in
+// milliseconds, or an end with its error output.
 type line struct {
-	Out   json.RawMessage `json:"out"`
-	In    string          `json:"in"`
-	Run   string          `json:"run"`
-	Wait  int             `json:"wait"`
-	Exit  *int            `json:"exit"`
-	Error string          `json:"error"`
+	Out        json.RawMessage `json:"out"`
+	In         string          `json:"in"`
+	Run        string          `json:"run"`
+	Background *task           `json:"background"`
+	Wait       int             `json:"wait"`
+	Exit       *int            `json:"exit"`
+	Error      string          `json:"error"`
 }
+
+// task has an id that is the process id for Codex, which needs nothing else but
+// the command. One with a report is a helper.
+type task struct {
+	ID      string `json:"id"`
+	Call    string `json:"call"`
+	Title   string `json:"title"`
+	Command string `json:"command"`
+	Report  string `json:"report"`
+
+	started time.Time
+	cmd     *exec.Cmd
+}
+
+func kill(cmd *exec.Cmd) { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 
 // recording finds the one that a message asks for, or else the usual reply.
 func recording(program, text string) string {
@@ -141,13 +157,22 @@ func (c *commands) kill() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.current != nil {
-		syscall.Kill(-c.current.Process.Pid, syscall.SIGKILL)
+		kill(c.current)
 	}
+}
+
+// player is what a program does for the lines of a recording.
+type player struct {
+	arrived    <-chan string
+	run        func(context.Context, string)
+	background func(task)
+	out        func(message)
+	exit       func(code int)
 }
 
 // play stops when ctx ends, and returns Claude's word for what that cut off.
 // The names in values are filled in, inside JSON strings.
-func play(ctx context.Context, recording string, values map[string]string, arrived <-chan string, run func(context.Context, string), out func(message)) (aborted string) {
+func (p player) play(ctx context.Context, recording string, values map[string]string) (aborted string) {
 	var pairs []string
 	// Longest first, or $model would be read as $mode and an l.
 	for _, name := range slices.SortedFunc(maps.Keys(values), func(a, b string) int { return len(b) - len(a) }) {
@@ -165,15 +190,17 @@ func play(ctx context.Context, recording string, values map[string]string, arriv
 		case l.Out != nil:
 			var m message
 			json.Unmarshal(l.Out, &m)
-			out(m)
+			p.out(m)
 		case l.Run != "":
 			aborted = "aborted_tools"
-			run(ctx, l.Run)
+			p.run(ctx, l.Run)
+		case l.Background != nil:
+			p.background(*l.Background)
 		case l.In != "":
 			aborted = "aborted_tools"
 			for waiting := true; waiting; {
 				select {
-				case kind := <-arrived:
+				case kind := <-p.arrived:
 					waiting = kind != l.In
 				case <-ctx.Done():
 					waiting = false
@@ -181,7 +208,7 @@ func play(ctx context.Context, recording string, values map[string]string, arriv
 			}
 		case l.Exit != nil:
 			fmt.Fprintln(os.Stderr, l.Error)
-			os.Exit(*l.Exit)
+			p.exit(*l.Exit)
 		default:
 			select {
 			case <-time.After(time.Duration(l.Wait) * time.Millisecond):
@@ -210,6 +237,7 @@ type claude struct {
 	asked   map[string]bool // its own requests that wait for an answer
 	input   any             // of the tool that was allowed last
 	unsafe  bool            // may skip all checks
+	tasks   []task          // that run in the background
 	stop    context.CancelFunc
 }
 
@@ -234,7 +262,7 @@ func runClaude(args []string) {
 	go func() {
 		<-terminated
 		c.run.kill()
-		os.Exit(143)
+		c.exit(143)
 	}()
 
 	said := make(chan userMessage, 100)
@@ -297,6 +325,16 @@ func runClaude(args []string) {
 	})
 	close(said)
 	<-finished
+	c.exit(0)
+}
+
+// exit also ends the background tasks, as Claude does.
+func (c *claude) exit(code int) {
+	c.mu.Lock()
+	for _, t := range c.tasks {
+		kill(t.cmd)
+	}
+	os.Exit(code)
 }
 
 func value(args []string, name string) string {
@@ -327,7 +365,7 @@ func (c *claude) turn(m userMessage, arrived <-chan string) {
 	c.stop = stop
 	values := map[string]string{
 		"session": c.session, "turn": conversation.NewID()[:8], "message": m.id, "request": c.request,
-		"model": c.model, "mode": c.mode, "text": m.text,
+		"model": c.model, "mode": c.mode, "text": m.text, "outputs": c.outputs(),
 	}
 	c.mu.Unlock()
 
@@ -346,7 +384,8 @@ func (c *claude) turn(m userMessage, arrived <-chan string) {
 	for len(arrived) > 0 {
 		<-arrived
 	}
-	if aborted := play(ctx, recording("claude", m.text), values, arrived, c.run.run, c.say); aborted != "" {
+	p := player{arrived: arrived, run: c.run.run, background: c.background, out: c.say, exit: c.exit}
+	if aborted := p.play(ctx, recording("claude", m.text), values); aborted != "" {
 		c.withdraw()
 		c.say(message{
 			"type": "user", "parent_tool_use_id": nil,
@@ -355,6 +394,80 @@ func (c *claude) turn(m userMessage, arrived <-chan string) {
 		c.write(message{"type": "result", "subtype": "error_during_execution", "is_error": true, "errors": []any{}, "terminal_reason": aborted})
 	}
 	c.write(message{"type": "command_lifecycle", "command_uuid": m.id, "state": "completed"})
+}
+
+func (c *claude) outputs() string { return filepath.Join(filepath.Dir(c.history), c.session, "tasks") }
+
+func (c *claude) background(t task) {
+	if err := os.MkdirAll(c.outputs(), 0o700); err != nil {
+		fail(err.Error())
+	}
+	output, err := os.Create(filepath.Join(c.outputs(), t.ID+".output"))
+	if err != nil {
+		fail(err.Error())
+	}
+	defer output.Close()
+	t.started = time.Now()
+	t.cmd = exec.Command("sh", "-c", t.Command)
+	t.cmd.Stdout = output
+	t.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	c.mu.Lock()
+	if err := t.cmd.Start(); err != nil {
+		fail(err.Error())
+	}
+	c.tasks = append(c.tasks, t)
+	c.mu.Unlock()
+	c.listTasks()
+	c.write(message{
+		"type": "system", "subtype": "task_started", "task_id": t.ID, "tool_use_id": t.Call, "description": t.Title,
+		"is_backgrounded": true, "task_type": t.kind(),
+	})
+	go func() {
+		t.cmd.Wait()
+		c.ended(t, output.Name())
+	}()
+}
+
+func (t task) kind() string {
+	if t.Report != "" {
+		return "local_agent"
+	}
+	return "local_bash"
+}
+
+func (c *claude) listTasks() {
+	list := []any{}
+	c.mu.Lock()
+	for _, t := range c.tasks {
+		list = append(list, message{"task_id": t.ID, "task_type": t.kind(), "description": t.Title, "start_time": t.started.UnixMilli()})
+	}
+	c.mu.Unlock()
+	c.write(message{"type": "system", "subtype": "background_tasks_changed", "tasks": list})
+}
+
+func (c *claude) ended(t task, output string) {
+	c.mu.Lock()
+	c.tasks = slices.DeleteFunc(c.tasks, func(other task) bool { return other.ID == t.ID })
+	c.mu.Unlock()
+	code := t.cmd.ProcessState.ExitCode()
+	status, summary := "completed", fmt.Sprintf("Background command %q completed (exit code 0)", t.Title)
+	switch {
+	case code > 0:
+		status, summary = "failed", fmt.Sprintf("Background command %q failed with exit code %d", t.Title, code)
+	case code < 0:
+		status, summary = "killed", t.Title
+	case t.Report != "":
+		summary = t.Report
+	}
+	c.write(message{"type": "system", "subtype": "task_updated", "task_id": t.ID, "patch": message{"status": status, "end_time": time.Now().UnixMilli()}})
+	if status == "killed" {
+		status = "stopped"
+	}
+	c.say(message{
+		"type": "system", "subtype": "task_notification", "task_id": t.ID, "tool_use_id": t.Call, "status": status,
+		"output_file": output, "summary": summary, "duration_ms": time.Since(t.started).Milliseconds(),
+	})
+	c.listTasks()
 }
 
 func (c *claude) control(id string, request message) {
@@ -385,6 +498,14 @@ func (c *claude) control(id string, request message) {
 		}
 	case "set_model":
 		c.model = fmt.Sprint(request["model"])
+	case "stop_task":
+		i := slices.IndexFunc(c.tasks, func(t task) bool { return t.ID == request["task_id"] })
+		if i < 0 {
+			response["subtype"], response["error"] = "error", fmt.Sprintf("No task found with ID: %v", request["task_id"])
+			break
+		}
+		response["response"] = message{}
+		kill(c.tasks[i].cmd)
 	case "interrupt":
 		response["response"] = message{"still_queued": []any{}}
 	default:
@@ -509,6 +630,8 @@ func (c *claude) openHistory(resume string) {
 
 // keep adds a message to the history, where some fields have other names.
 func (c *claude) keep(m message) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	record := message{
 		"type": m["type"], "message": m["message"], "uuid": m["uuid"], "parentUuid": c.parent, "isSidechain": false,
 		"cwd": c.folder, "sessionId": c.session, "timestamp": time.Now().UTC().Format(time.RFC3339Nano),

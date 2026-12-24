@@ -89,6 +89,20 @@ func (a *adapter) Answer(id string, answer conversation.Answer) error {
 	return a.run.answer(id, answer, a.patience)
 }
 
+func (a *adapter) StopTask(id string) error {
+	if a.run == nil {
+		return errNotRunning
+	}
+	return a.run.stopTask(id, a.patience)
+}
+
+func (a *adapter) Output(id string) (string, error) {
+	if a.run == nil {
+		return "", errNotRunning
+	}
+	return a.run.output(id)
+}
+
 func (a *adapter) SetModel(value string) error {
 	if a.run == nil {
 		return errNotRunning
@@ -122,6 +136,7 @@ type run struct {
 	modes   []string
 	model   string // as Claude last named it
 	closing bool
+	tasks
 	replies
 }
 
@@ -155,7 +170,7 @@ func (a *adapter) start(s conversation.Start, stored bool) (*run, error) {
 	return &run{
 		c: a.c, process: process, gone: make(chan struct{}),
 		unread: map[string]string{}, asked: conversation.NewAsked[request](a.c), sent: map[string]func(response){},
-		replies: newReplies(a.c.Put),
+		tasks: tasks{commands: map[string]string{}, outputs: map[string]string{}}, replies: newReplies(a.c.Put),
 	}, nil
 }
 
@@ -244,6 +259,16 @@ type message struct {
 	RequestID string          `json:"request_id"`
 	Request   request         `json:"request"`
 	Response  response        `json:"response"`
+
+	Tasks       []listedTask `json:"tasks"`
+	TaskID      string       `json:"task_id"`
+	Description string       `json:"description"`
+	Summary     string       `json:"summary"`
+	OutputFile  string       `json:"output_file"`
+	Patch       struct {
+		Status string `json:"status"`
+		Ended  int64  `json:"end_time"`
+	} `json:"patch"`
 }
 
 type response struct {
@@ -289,6 +314,7 @@ func (r *run) handle(m message) {
 			answered(m.Response)
 		}
 	}
+	r.followTasks(m)
 	if m.Helper != "" {
 		return
 	}

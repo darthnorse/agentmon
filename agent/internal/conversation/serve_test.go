@@ -85,7 +85,11 @@ func (f *fakeAdapter) Answer(id string, a Answer) error {
 	return nil
 }
 
-func (f *fakeAdapter) Stop() error             { return f.note("stop") }
+func (f *fakeAdapter) Stop() error              { return f.note("stop") }
+func (f *fakeAdapter) StopTask(id string) error { return f.note("stop task %s", id) }
+func (f *fakeAdapter) Output(id string) (string, error) {
+	return "output of " + id, f.note("output %s", id)
+}
 func (f *fakeAdapter) SetModel(v string) error { return f.note("model %s", v) }
 func (f *fakeAdapter) SetMode(v string) error  { return f.note("mode %s", v) }
 
@@ -487,7 +491,7 @@ func TestQuitAnswersOnceTheProgramHasGone(t *testing.T) {
 				t.Errorf("a later send gave %+v", m)
 			}
 			other := connect(t, path)
-			for _, kind := range []string{"restart", "quit", "stop", "model", "mode"} {
+			for _, kind := range []string{"restart", "quit", "stop", "stopTask", "output", "model", "mode"} {
 				say(t, other, FromApp{T: kind})
 				if m := next(t, other); m.T != "refused" {
 					t.Errorf("a later %s gave %+v", kind, m)
@@ -518,9 +522,11 @@ func TestStartAgain(t *testing.T) {
 	})
 	t.Run("while working", func(t *testing.T) {
 		_, a, conn := setUp(t, StatusWorking)
-		say(t, conn, FromApp{T: "restart"})
-		if m := next(t, conn); m.T != "refused" {
-			t.Errorf("got %+v", m)
+		for _, stop := range []bool{false, true} {
+			say(t, conn, FromApp{T: "restart", Stop: stop})
+			if m := next(t, conn); m.T != "refused" {
+				t.Errorf("got %+v", m)
+			}
 		}
 		wantCalls(t, a)
 	})

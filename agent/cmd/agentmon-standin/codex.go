@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -48,7 +49,7 @@ func runCodex() {
 	signal.Notify(terminated, syscall.SIGTERM)
 	go func() {
 		<-terminated
-		c.end()
+		c.exit(0)
 	}()
 	eachLine(func(line []byte) {
 		var m struct {
@@ -78,16 +79,16 @@ func runCodex() {
 		default:
 		}
 	})
-	c.end()
+	c.exit(0)
 }
 
-// end also ends the commands, as Codex does, and no turn is finished first.
-func (c *codex) end() {
+// exit also ends the commands, as Codex does, and no turn is finished first.
+func (c *codex) exit(code int) {
 	c.mu.Lock()
 	for _, cmd := range c.running {
-		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		kill(cmd)
 	}
-	os.Exit(0)
+	os.Exit(code)
 }
 
 func (c *codex) write(m message) {
@@ -190,7 +191,7 @@ func (c *codex) request(method string, p message) (any, error) {
 	case "thread/backgroundTerminals/terminate":
 		cmd := c.running[fmt.Sprint(p["processId"])]
 		if cmd != nil {
-			syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			kill(cmd)
 		}
 		return message{"terminated": cmd != nil}, nil
 	}
@@ -305,11 +306,14 @@ func (c *codex) play(ctx context.Context, said message) {
 	}
 	c.notify("thread/status/changed", message{"threadId": c.thread, "status": message{"type": "active", "activeFlags": []any{}}})
 	c.say(message{"method": "turn/started", "params": message{"threadId": c.thread, "turn": turn(id, "inProgress")}})
-	run := func(ctx context.Context, command string) { c.run(ctx, values["process"], command) }
+	p := player{
+		arrived: c.arrived, background: c.background, out: c.say, exit: c.exit,
+		run: func(ctx context.Context, command string) { c.run(ctx, values["process"], command) },
+	}
 	for i := 1; said != nil; i++ {
 		c.user(said)
 		values["text"], values["play"] = textOf(said["content"]), fmt.Sprintf("%s-%d", id[:8], i)
-		play(ctx, recording("codex", values["text"]), values, c.arrived, run, c.say)
+		p.play(ctx, recording("codex", values["text"]), values)
 		if ctx.Err() != nil {
 			break
 		}
@@ -386,6 +390,44 @@ func (c *codex) run(ctx context.Context, process, command string) {
 	}
 }
 
+// background leaves a command running, whose item has just been started.
+func (c *codex) background(t task) {
+	cmd := exec.Command("sh", "-c", t.Command)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	output, err := cmd.StdoutPipe()
+	if err != nil {
+		fail(err.Error())
+	}
+	c.mu.Lock()
+	if err := cmd.Start(); err != nil {
+		fail(err.Error())
+	}
+	c.running[t.ID] = cmd
+	item := maps.Clone(c.command)
+	turn := c.turn
+	c.mu.Unlock()
+	go func() {
+		all := ""
+		for lines := bufio.NewReader(output); ; {
+			line, err := lines.ReadString('\n')
+			if err != nil {
+				break
+			}
+			all += line
+			c.notify("item/commandExecution/outputDelta", message{"threadId": c.thread, "turnId": turn, "itemId": item["id"], "delta": line})
+		}
+		cmd.Wait()
+		c.mu.Lock()
+		delete(c.running, t.ID)
+		c.mu.Unlock()
+		item["status"], item["exitCode"], item["aggregatedOutput"] = "completed", cmd.ProcessState.ExitCode(), all
+		if item["exitCode"] != 0 {
+			item["status"] = "failed"
+		}
+		c.say(message{"method": "item/completed", "params": message{"threadId": c.thread, "turnId": turn, "item": item}})
+	}()
+}
+
 // say writes a message of a recording, and keeps what belongs in the history.
 func (c *codex) say(m message) {
 	p, _ := m["params"].(message)
@@ -403,7 +445,7 @@ func (c *codex) say(m message) {
 		c.asked[strconv.Itoa(c.next)] = fmt.Sprint(p["itemId"])
 		c.next++
 	}
-	if item["type"] == "commandExecution" {
+	if item["type"] == "commandExecution" && m["method"] == "item/started" {
 		c.command = item
 	}
 	if item != nil && c.declined[fmt.Sprint(item["id"])] {

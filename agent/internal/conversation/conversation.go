@@ -148,7 +148,8 @@ func (c *Conversation) Append(id, text string) {
 }
 
 // SetStatus counts a change when the status is a new one, and a turn when that
-// is "done", or "ended" while working. Ending cancels every waiting request.
+// is "done", or "ended" while working. Ending cancels every waiting request and
+// stops every running task.
 func (c *Conversation) SetStatus(status string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -164,6 +165,7 @@ func (c *Conversation) SetStatus(status string) {
 		for i := range c.items {
 			c.resolve(i, "cancelled")
 		}
+		c.endTasks()
 	} else {
 		c.state.EndedBecause = ""
 	}
@@ -367,6 +369,9 @@ func (c *Conversation) listedState() State {
 	}
 	if s.Commands == nil {
 		s.Commands = []Command{}
+	}
+	if s.Tasks == nil {
+		s.Tasks = []Task{}
 	}
 	return s
 }

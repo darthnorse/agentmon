@@ -1,0 +1,47 @@
+{"out":{"type":"stream_event","event":{"type":"message_start","message":{"id":"msg_$turn_1","type":"message","role":"assistant","model":"$model","content":[],"stop_reason":null,"stop_sequence":null}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_$turn_1","name":"Bash","input":{}}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"command\": \"true\", \"description\": \"Look around\"}"}},"parent_tool_use_id":null}}
+{"out":{"type":"assistant","message":{"id":"msg_$turn_1","type":"message","role":"assistant","model":"$model","content":[{"type":"tool_use","id":"toolu_$turn_1","name":"Bash","input":{"command":"true","description":"Look around"}}],"stop_reason":null,"stop_sequence":null},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_stop","index":0},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"message_stop"},"parent_tool_use_id":null}}
+{"run":"true"}
+{"out":{"type":"user","message":{"role":"user","content":[{"tool_use_id":"toolu_$turn_1","type":"tool_result","content":""}]},"parent_tool_use_id":null,"tool_use_result":{"stdout":"","stderr":"","interrupted":false,"isImage":false,"noOutputExpected":false}}}
+{"out":{"type":"stream_event","event":{"type":"message_start","message":{"id":"msg_$turn_2","type":"message","role":"assistant","model":"$model","content":[],"stop_reason":null,"stop_sequence":null}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_$turn_2","name":"Bash","input":{}}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"command\": \"printf \\\"€%.0s\\\" $(seq 30000); echo x; sleep 1; exit 3\", \"description\": \"Check the links\", \"run_in_background\": true}"}},"parent_tool_use_id":null}}
+{"out":{"type":"assistant","message":{"id":"msg_$turn_2","type":"message","role":"assistant","model":"$model","content":[{"type":"tool_use","id":"toolu_$turn_2","name":"Bash","input":{"command":"printf \"€%.0s\" $(seq 30000); echo x; sleep 1; exit 3","description":"Check the links","run_in_background":true}}],"stop_reason":null,"stop_sequence":null},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_stop","index":0},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"message_stop"},"parent_tool_use_id":null}}
+{"background":{"id":"b$turn_2","call":"toolu_$turn_2","title":"Check the links","command":"printf \"€%.0s\" $(seq 30000); echo x; sleep 1; exit 3"}}
+{"out":{"type":"user","message":{"role":"user","content":[{"tool_use_id":"toolu_$turn_2","type":"tool_result","content":"Command running in background with ID: b$turn_2."}]},"parent_tool_use_id":null,"tool_use_result":{"stdout":"","stderr":"","interrupted":false,"isImage":false,"noOutputExpected":false,"backgroundTaskId":"b$turn_2","backgroundOutputPath":"$outputs/b$turn_2.output"}}}
+{"out":{"type":"stream_event","event":{"type":"message_start","message":{"id":"msg_$turn_3","type":"message","role":"assistant","model":"$model","content":[],"stop_reason":null,"stop_sequence":null}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_$turn_3","name":"Bash","input":{}}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"command\": \"i=0; while [ $i -lt 600 ]; do echo tick $i; i=$((i+1)); sleep 0.1; done\", \"description\": \"Serve the site\", \"run_in_background\": true}"}},"parent_tool_use_id":null}}
+{"out":{"type":"assistant","message":{"id":"msg_$turn_3","type":"message","role":"assistant","model":"$model","content":[{"type":"tool_use","id":"toolu_$turn_3","name":"Bash","input":{"command":"i=0; while [ $i -lt 600 ]; do echo tick $i; i=$((i+1)); sleep 0.1; done","description":"Serve the site","run_in_background":true}}],"stop_reason":null,"stop_sequence":null},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_stop","index":0},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"message_stop"},"parent_tool_use_id":null}}
+{"background":{"id":"b$turn_3","call":"toolu_$turn_3","title":"Serve the site","command":"i=0; while [ $i -lt 600 ]; do echo tick $i; i=$((i+1)); sleep 0.1; done"}}
+{"out":{"type":"user","message":{"role":"user","content":[{"tool_use_id":"toolu_$turn_3","type":"tool_result","content":"Command running in background with ID: b$turn_3."}]},"parent_tool_use_id":null,"tool_use_result":{"stdout":"","stderr":"","interrupted":false,"isImage":false,"noOutputExpected":false,"backgroundTaskId":"b$turn_3","backgroundOutputPath":"$outputs/b$turn_3.output"}}}
+{"out":{"type":"stream_event","event":{"type":"message_start","message":{"id":"msg_$turn_4","type":"message","role":"assistant","model":"$model","content":[],"stop_reason":null,"stop_sequence":null}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_$turn_4","name":"Agent","input":{}}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"description\": \"Read the docs\", \"prompt\": \"Describe what the docs say.\", \"run_in_background\": true}"}},"parent_tool_use_id":null}}
+{"out":{"type":"assistant","message":{"id":"msg_$turn_4","type":"message","role":"assistant","model":"$model","content":[{"type":"tool_use","id":"toolu_$turn_4","name":"Agent","input":{"description":"Read the docs","prompt":"Describe what the docs say.","run_in_background":true}}],"stop_reason":null,"stop_sequence":null},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_stop","index":0},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"message_stop"},"parent_tool_use_id":null}}
+{"background":{"id":"a$turn_4","call":"toolu_$turn_4","title":"Read the docs","command":"sleep 1","report":"The docs describe the grid."}}
+{"out":{"type":"user","message":{"role":"user","content":[{"tool_use_id":"toolu_$turn_4","type":"tool_result","content":[{"type":"text","text":"Async agent launched successfully."}]}]},"parent_tool_use_id":null,"tool_use_result":{"isAsync":true,"status":"async_launched","agentId":"a$turn_4","description":"Read the docs","prompt":"Describe what the docs say."}}}
+{"out":{"type":"system","subtype":"task_progress","task_id":"a$turn_4","tool_use_id":"toolu_$turn_4","description":"Running List the docs","subagent_type":"general-purpose","usage":{"total_tokens":17601,"tool_uses":1,"duration_ms":10},"last_tool_name":"Bash"}}
+{"out":{"type":"system","subtype":"task_started","task_id":"b$turn_5","tool_use_id":"toolu_$turn_5","description":"List the docs","owned_by_subagent":true,"is_backgrounded":false,"parent_task_id":"a$turn_4","task_type":"local_bash"}}
+{"out":{"type":"system","subtype":"task_notification","task_id":"b$turn_5","tool_use_id":"toolu_$turn_5","status":"completed","output_file":"","summary":"List the docs","duration_ms":10}}
+{"out":{"type":"stream_event","event":{"type":"message_start","message":{"id":"msg_$turn_5","type":"message","role":"assistant","model":"$model","content":[],"stop_reason":null,"stop_sequence":null}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Three tasks run in the background."}},"parent_tool_use_id":null}}
+{"out":{"type":"assistant","message":{"id":"msg_$turn_5","type":"message","role":"assistant","model":"$model","content":[{"type":"text","text":"Three tasks run in the background."}],"stop_reason":null,"stop_sequence":null},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"content_block_stop","index":0},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null}},"parent_tool_use_id":null}}
+{"out":{"type":"stream_event","event":{"type":"message_stop"},"parent_tool_use_id":null}}
+{"out":{"type":"result","subtype":"success","is_error":false,"num_turns":5,"result":"Three tasks run in the background.","stop_reason":"end_turn","terminal_reason":"completed","total_cost_usd":0,"permission_denials":[]}}

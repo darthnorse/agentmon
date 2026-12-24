@@ -269,7 +269,7 @@ func serving(id, process string) string {
 
 func TestStopEndsTheCommandsOfThisTurnOnly(t *testing.T) {
 	a := open(t, conversationtest.Script(t, begins+says(
-		turnBegins, itemIs("started", serving("c1", `"101"`)), turnEnds("completed"),
+		turnBegins, itemIs("started", serving("c1", `"101"`)), itemIs("started", serving("c0", "null")), turnEnds("completed"),
 		strings.ReplaceAll(turnBegins, "u1", "u2"),
 		strings.ReplaceAll(itemIs("started", serving("c2", `"102"`)), "u1", "u2"),
 		strings.ReplaceAll(itemIs("started", serving("c3", `"103"`)), "u1", "u2"),
@@ -281,9 +281,9 @@ func TestStopEndsTheCommandsOfThisTurnOnly(t *testing.T) {
 		strings.ReplaceAll(turnEnds("interrupted"), "u1", "u2"),
 		strings.ReplaceAll(itemIs("completed", strings.Replace(serving("c2", `"102"`), "inProgress", "failed", 1)), "u1", "u2"),
 	)+"exec cat >>log"), conversation.Start{})
-	a.Until("the commands", func() bool { return len(a.Items) == 4 })
+	a.Until("the commands", func() bool { return len(a.Items) == 5 })
 	a.Tell(conversation.FromApp{T: "stop"})
-	a.Until("the end", func() bool { return a.State.Status == "idle" && a.Items[1].Step.State == "failed" })
+	a.Until("the end", func() bool { return a.State.Status == "idle" && a.Items[2].Step.State == "failed" })
 	got := a.Told(`"id":`, 3)
 	slices.SortFunc(got[1:], func(a, b string) int { return strings.Compare(a[7:], b[7:]) })
 	want := []string{`"method":"turn/interrupt","params":{"threadId":"t1","turnId":"u2"}}`,
@@ -292,8 +292,11 @@ func TestStopEndsTheCommandsOfThisTurnOnly(t *testing.T) {
 	if len(got) != 3 || !strings.HasSuffix(got[0], want[0]) || !strings.HasSuffix(got[1], want[1]) || !strings.HasSuffix(got[2], want[2]) {
 		t.Errorf("Codex got\n  %s", strings.Join(got, "\n  "))
 	}
-	a.Check("step run, running: serve c1", "step run, failed: serve c2", "step run, done: serve c3", "step run, failed: serve c4",
+	a.Check("step run, running: serve c1", "step run, failed: serve c0", "step run, failed: serve c2", "step run, done: serve c3", "step run, failed: serve c4",
 		"step run, running: serve c5", "notice Stopped")
+	if tasks := a.Now().Tasks; len(tasks) != 1 || tasks[0].Title != "serve c1" || tasks[0].State != "running" {
+		t.Errorf("tasks %+v", tasks)
+	}
 }
 
 func (a app) runningCommand() (pid int) {

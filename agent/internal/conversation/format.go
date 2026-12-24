@@ -86,6 +86,18 @@ type Command struct {
 	Hint   string `json:"hint"`
 }
 
+// Task is a command or a helper that runs in the background.
+type Task struct {
+	ID       string `json:"id"`
+	Kind     string `json:"kind"`               // shell, helper
+	Title    string `json:"title"`              // what it is for, in the program's words; else the command
+	Command  string `json:"command,omitempty"`  // shell
+	Activity string `json:"activity,omitempty"` // helper: what it does now; its report when it has ended
+	Started  int64  `json:"started"`            // unix ms
+	Ended    int64  `json:"ended,omitempty"`
+	State    string `json:"state"` // running, done, failed, stopped
+}
+
 // State is everything about a conversation except its items.
 type State struct {
 	Version      int       `json:"version"`
@@ -102,6 +114,7 @@ type State struct {
 	Models       []Model   `json:"models"`
 	Modes        []Mode    `json:"modes"`
 	Commands     []Command `json:"commands"`
+	Tasks        []Task    `json:"tasks"`
 }
 
 // StateMessage has Items and Earlier when it is the first message on a
@@ -119,8 +132,10 @@ type ItemMessage struct {
 	Item Item   `json:"item"`
 }
 
+// TextMessage has the id of an item and more text for it, or that of a task and
+// the end of its output.
 type TextMessage struct {
-	T    string `json:"t"`
+	T    string `json:"t"` // text or output
 	ID   string `json:"id"`
 	Text string `json:"text"`
 }
@@ -148,7 +163,7 @@ type QuitMessage struct {
 
 // FromApp is any message from the app; T says which fields count.
 type FromApp struct {
-	T       string     `json:"t"` // send, answer, stop, restart, model, mode, older, open, quit
+	T       string     `json:"t"` // send, answer, stop, restart, stopTask, output, model, mode, older, open, quit
 	ID      string     `json:"id,omitempty"`
 	Text    string     `json:"text,omitempty"`
 	Choice  string     `json:"choice,omitempty"`

@@ -57,13 +57,16 @@ type App struct {
 	T      *testing.T
 	Folder string // of the conversation
 
-	conn *websocket.Conn
+	socket string
+	conn   *websocket.Conn
 	sync.Mutex
 	State    conversation.State
 	Statuses []string
 	Items    []conversation.Item
 	Refused  []string
-	Received strings.Builder // all messages
+	Outputs  []conversation.TextMessage
+	Tasks    map[string][]string // the states of each task, by title
+	Received strings.Builder     // all messages
 }
 
 // NewHome gives the programs a home of their own for one test.
@@ -114,9 +117,21 @@ func Serve(t *testing.T, c *conversation.Conversation, adapter conversation.Adap
 			t.Errorf("Serve: %v", err)
 		}
 	})
-	a := &App{T: t}
+	return connect(t, socket)
+}
+
+// Another is a second app with the same conversation.
+func (a *App) Another() *App {
+	a.T.Helper()
+	return connect(a.T, a.socket)
+}
+
+func connect(t *testing.T, socket string) *App {
+	t.Helper()
+	a := &App{T: t, socket: socket, Tasks: map[string][]string{}}
 	Eventually(t, "a connection", func() bool {
-		a.conn, err = conversation.Dial(ctx, socket)
+		conn, err := conversation.Dial(context.Background(), socket)
+		a.conn = conn
 		return err == nil
 	})
 	t.Cleanup(func() { a.conn.Close() })
@@ -152,6 +167,11 @@ func (a *App) listen() {
 			if n := len(a.Statuses); n == 0 || a.Statuses[n-1] != a.State.Status {
 				a.Statuses = append(a.Statuses, a.State.Status)
 			}
+			for _, task := range a.State.Tasks {
+				if n := len(a.Tasks[task.Title]); n == 0 || a.Tasks[task.Title][n-1] != task.State {
+					a.Tasks[task.Title] = append(a.Tasks[task.Title], task.State)
+				}
+			}
 			if m.Items != nil {
 				a.Items = m.Items
 			}
@@ -165,6 +185,8 @@ func (a *App) listen() {
 			a.Items[at(m.ID)].Text += m.Text
 		case "refused":
 			a.Refused = append(a.Refused, m.Reason)
+		case "output":
+			a.Outputs = append(a.Outputs, conversation.TextMessage{T: m.T, ID: m.ID, Text: m.Text})
 		}
 		a.Unlock()
 	}
@@ -230,6 +252,37 @@ func (a *App) UntilOutcome(id, outcome string) {
 func (a *App) UntilRefused(want ...string) {
 	a.T.Helper()
 	a.Until("the refusal", func() bool { return slices.Equal(a.Refused, want) })
+}
+
+// UntilTask waits until a task was in these states.
+func (a *App) UntilTask(title string, states ...string) (task conversation.Task) {
+	a.T.Helper()
+	a.Until(title+" to be "+strings.Join(states, ", "), func() bool {
+		for _, t := range a.State.Tasks {
+			if t.Title == title {
+				task = t
+			}
+		}
+		return slices.Equal(a.Tasks[title], states)
+	})
+	return task
+}
+
+// Output asks for the output of a task, and waits for it.
+func (a *App) Output(id string) (text string) {
+	a.T.Helper()
+	a.Lock()
+	n := len(a.Outputs)
+	a.Unlock()
+	a.Tell(conversation.FromApp{T: "output", ID: id})
+	a.Until("the output", func() bool {
+		if len(a.Outputs) == n {
+			return false
+		}
+		text = a.Outputs[n].Text
+		return a.Outputs[n].ID == id
+	})
+	return text
 }
 
 // Now is the state that the app was last told.

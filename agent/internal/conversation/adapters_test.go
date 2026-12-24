@@ -30,7 +30,16 @@ type program struct {
 	steers    bool              // takes a message in the running turn
 	limit     string
 	signin    string
+
+	// Those of the recording "background". One ends by itself, one fails, and
+	// one runs until it is stopped.
+	ends, fails, runs conversation.Task
 }
+
+const (
+	failing = `printf "€%.0s" $(seq 30000); echo x; sleep 1; exit 3`
+	serving = `i=0; while [ $i -lt 600 ]; do echo tick $i; i=$((i+1)); sleep 0.1; done`
+)
 
 var programs = []program{
 	{
@@ -42,6 +51,9 @@ var programs = []program{
 		afterDeny: "done",
 		limit:     "You've hit your session limit · resets 3pm",
 		signin:    "Not logged in · Please run /login",
+		ends:      conversation.Task{Kind: "helper", Title: "Read the docs", Activity: "The docs describe the grid."},
+		fails:     conversation.Task{Kind: "shell", Title: "Check the links", Command: failing},
+		runs:      conversation.Task{Kind: "shell", Title: "Serve the site", Command: serving},
 	},
 	{
 		name: "Codex", new: codex.New, command: func() string { return conversationtest.Codex },
@@ -54,6 +66,9 @@ var programs = []program{
 		steers:    true,
 		limit:     "You've hit your usage limit. Try again at 3pm.",
 		signin:    "Your session has ended. Please run codex login.",
+		ends:      conversation.Task{Kind: "shell", Title: "sleep 1; echo built", Command: "sleep 1; echo built"},
+		fails:     conversation.Task{Kind: "shell", Title: failing, Command: failing},
+		runs:      conversation.Task{Kind: "shell", Title: serving, Command: serving},
 	},
 }
 
