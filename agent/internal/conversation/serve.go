@@ -86,14 +86,12 @@ type server struct {
 	acting sync.Mutex
 	over   bool // guarded by acting: the adapter must not be called again
 
-	ctx context.Context // of the programs, and of serve
-	end func()
+	ctx context.Context // of the programs
 }
 
-// Serve accepts connections on a unix socket until ctx ends or the answer to a
-// quit has been sent, and then removes the socket. Every request is upgraded to
-// a WebSocket. Once Serve returns it makes no more calls to the adapter;
-// closing it is left to the caller.
+// Serve accepts connections on a unix socket until ctx ends, and then removes
+// the socket. Every request is upgraded to a WebSocket. Once Serve returns it
+// makes no more calls to the adapter; closing it is left to the caller.
 func Serve(ctx context.Context, path string, c *Conversation, a Adapter) error {
 	return (&server{c: c, a: a}).serve(ctx, path, func() {})
 }
@@ -117,8 +115,7 @@ func (s *server) serve(ctx context.Context, path string, begin func()) error {
 		socket.Close()
 		return err
 	}
-	s.ctx, s.end = context.WithCancel(ctx)
-	defer s.end()
+	s.ctx = ctx
 	s.acting.Lock()
 	go func() {
 		defer s.acting.Unlock()
@@ -131,10 +128,10 @@ func (s *server) serve(ctx context.Context, path string, begin func()) error {
 	}()
 	web := &http.Server{
 		Handler:     http.HandlerFunc(s.connect),
-		BaseContext: func(net.Listener) context.Context { return s.ctx },
+		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
-	defer context.AfterFunc(s.ctx, func() { web.Close() })()
-	if err := web.Serve(socket); s.ctx.Err() == nil {
+	defer context.AfterFunc(ctx, func() { web.Close() })()
+	if err := web.Serve(socket); ctx.Err() == nil {
 		return err
 	}
 	return nil
@@ -153,11 +150,7 @@ func (s *server) connect(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	l := s.c.listen()
 	defer s.c.leave(l)
-	written := make(chan struct{})
-	go func() {
-		defer close(written)
-		s.write(ctx, conn, l)
-	}()
+	go s.write(ctx, conn, l)
 
 	for {
 		_, data, err := conn.ReadMessage()
@@ -165,24 +158,20 @@ func (s *server) connect(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var m FromApp
-		if json.Unmarshal(data, &m) == nil && s.handle(l, m) {
-			cancel()
-			<-written
-			s.end()
-			return
+		if json.Unmarshal(data, &m) == nil {
+			s.handle(l, m)
 		}
 	}
 }
 
 // write gives a connection everything that waits for it under one deadline, so
-// one that stops reading, or cannot keep up, is closed and its queue freed. It
-// still writes what waits when ctx ends.
+// one that stops reading, or cannot keep up, is closed and its queue freed.
 func (s *server) write(ctx context.Context, conn *websocket.Conn, l *listener) {
 	defer conn.Close()
-	for open := true; open; {
+	for {
 		select {
 		case <-ctx.Done():
-			open = false
+			return
 		case <-l.wake:
 		}
 		conn.SetWriteDeadline(time.Now().Add(s.c.patience))
@@ -194,8 +183,7 @@ func (s *server) write(ctx context.Context, conn *websocket.Conn, l *listener) {
 	}
 }
 
-// handle returns true once the program has quit.
-func (s *server) handle(l *listener, m FromApp) (quit bool) {
+func (s *server) handle(l *listener, m FromApp) {
 	switch m.T {
 	case "older":
 		s.c.older(l, m.Before)
@@ -204,17 +192,14 @@ func (s *server) handle(l *listener, m FromApp) (quit bool) {
 	case "send", "answer", "stop", "restart", "stopTask", "output", "model", "mode", "quit":
 		s.acting.Lock()
 		defer s.acting.Unlock()
-		err := s.act(l, m)
-		if err != nil {
+		if err := s.act(l, m); err != nil {
 			s.refuse(l, m.ID, err)
 		}
-		return m.T == "quit" && err == nil
 	}
-	return false
 }
 
 func (s *server) act(l *listener, m FromApp) error {
-	if s.over {
+	if s.over && m.T != "quit" {
 		return errEnded
 	}
 	switch m.T {
@@ -338,20 +323,23 @@ func (s *server) sendUnread() error {
 	return failed
 }
 
+// quit may be repeated, as the agent does when it failed to go on after it.
 func (s *server) quit(l *listener, stop bool) error {
-	if !stop && s.c.busy() {
-		return errBusy
+	if !s.over {
+		if !stop && s.c.busy() {
+			return errBusy
+		}
+		if !stop && s.c.tasksRun() {
+			return errTasks
+		}
+		s.over = true
+		s.a.Close()
+		if s.c.State().Status == StatusWorking {
+			// Ending while working would count a turn, which alerts the user.
+			s.c.SetStatus(StatusIdle)
+		}
+		s.c.SetStatus(StatusEnded)
 	}
-	if !stop && s.c.tasksRun() {
-		return errTasks
-	}
-	s.over = true
-	s.a.Close()
-	if s.c.State().Status == StatusWorking {
-		// Ending while working would count a turn, which alerts the user.
-		s.c.SetStatus(StatusIdle)
-	}
-	s.c.SetStatus(StatusEnded)
 	now := s.c.State()
 	s.c.reply(l, QuitMessage{T: "quit", ID: now.ID, Folder: now.Folder, Model: now.Model, Mode: now.Mode})
 	return nil

@@ -55,8 +55,8 @@ func conversationMain(args []string, stdout io.Writer) error {
 	if *after != "" {
 		for text := range strings.SplitSeq(*after, ",") {
 			pid, err := strconv.ParseUint(text, 10, 31)
-			if err != nil {
-				return fmt.Errorf("--after %s: %w", *after, err)
+			if err != nil || pid == 0 {
+				return fmt.Errorf("--after %s: not a list of process ids", *after)
 			}
 			p.After = append(p.After, int(pid))
 		}

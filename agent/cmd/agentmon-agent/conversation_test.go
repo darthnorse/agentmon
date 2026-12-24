@@ -33,7 +33,7 @@ type pane struct {
 }
 
 // inPane finds claude and codex only in the folder programs. The shell around
-// the program is interactive, as it will be for real, and writes its exit code.
+// the program is interactive, as it will be for real.
 func inPane(t *testing.T, programs string, args ...string) *pane {
 	t.Helper()
 	if _, err := exec.LookPath("tmux"); err != nil {
@@ -53,7 +53,7 @@ func inPane(t *testing.T, programs string, args ...string) *pane {
 	}
 	p := &pane{t: t, server: filepath.Base(home), home: home, socket: filepath.Join(home, "sockets", "1.sock")}
 
-	command := fmt.Sprintf("%s conversation --socket %s %s; echo $? > exit", agent, p.socket, strings.Join(args, " "))
+	command := fmt.Sprintf("%s conversation --socket %s %s", agent, p.socket, strings.Join(args, " "))
 	start := p.command("-f", "/dev/null", "new-session", "-d", "-s", "s", "-x", "200", "-y", "50", "-c", home,
 		fmt.Sprintf("bash -ic '%s'", command))
 	start.Env = []string{
@@ -122,13 +122,13 @@ func (p *pane) processes() map[int]string {
 	}
 	var root int
 	fmt.Sscan(string(first), &root)
-	found := map[int]string{root: "the shell"}
+	found := map[int]string{}
 	for more := true; more; {
 		more = false
 		for line := range strings.Lines(string(list)) {
 			var pid, parent int
 			fmt.Sscan(line, &pid, &parent)
-			if found[parent] != "" && found[pid] == "" {
+			if (pid == root || found[parent] != "") && found[pid] == "" {
 				found[pid], more = strings.Join(strings.Fields(line)[2:], " "), true
 			}
 		}
@@ -166,6 +166,14 @@ func (p *pane) untilGone(processes map[int]string) {
 			p.t.Fatalf("still running after 10 s: %s", strings.Join(left, "\n"))
 		}
 	}
+}
+
+func (p *pane) quit(a *conversationtest.App) {
+	p.t.Helper()
+	a.Tell(conversation.FromApp{T: "quit"})
+	now := a.Now()
+	answer := fmt.Sprintf(`{"t":"quit","id":%q,"folder":%q,"model":%q,"mode":%q}`, now.ID, now.Folder, now.Model, now.Mode)
+	a.Until("the answer "+answer, func() bool { return strings.Contains(a.Received.String(), answer) })
 }
 
 func (p *pane) checkNoSocket() {
@@ -261,20 +269,27 @@ func TestTerminatingTheProgramLeavesNothing(t *testing.T) {
 	p.checkNoSocket()
 }
 
-func TestTheProgramEndsAfterQuit(t *testing.T) {
+func TestThePaneCanBeReplacedAfterQuit(t *testing.T) {
 	t.Parallel()
 	p := inPane(t, standIn(), "--agent", "claude", "--model", "opus", "--mode", "plan")
 	a := p.started()
+	program, claude := p.process("agentmon-agent conversation"), p.process("claude -p")
 	running := p.processes()
-	a.Tell(conversation.FromApp{T: "quit"})
-	p.untilGone(running)
-	p.checkNoSocket()
-	if code := conversationtest.Contents(t, filepath.Join(p.home, "exit")); code != "0\n" {
-		t.Errorf("exit code %s", code)
+	where := p.tmux("list-panes", "-a", "-F", "#{session_id} #{session_name} #{pane_id}")
+
+	p.quit(a)
+	p.untilGone(map[int]string{claude: "claude"})
+	if err := syscall.Kill(program, 0); err != nil {
+		t.Errorf("the program has not stayed: %v", err)
 	}
-	a.Until("the answer", func() bool {
-		return strings.Contains(a.Received.String(), `{"t":"quit","id":"`+a.State.ID+`","folder":"`+a.State.Folder+`","model":"opus","mode":"plan"}`)
-	})
+
+	p.tmux("respawn-pane", "-k", "-t", "s", "exec sleep 601")
+	p.untilGone(running)
+	p.process("sleep 601")
+	if now := p.tmux("list-panes", "-a", "-F", "#{session_id} #{session_name} #{pane_id}"); now != where {
+		t.Errorf("the pane is %s, was %s", now, where)
+	}
+	p.checkNoSocket()
 }
 
 func TestThePaneStaysAfterACrash(t *testing.T) {
@@ -309,9 +324,7 @@ func TestResumeInAnotherPane(t *testing.T) {
 	a.Say("hello")
 	a.Until("the reply", func() bool { return a.State.Turns == 1 })
 	before := a.Now()
-	running := first.processes()
-	a.Tell(conversation.FromApp{T: "quit"})
-	first.untilGone(running)
+	first.quit(a)
 
 	second := inPane(t, standIn(), "--agent", "claude", "--id", before.ID, "--folder", before.Folder)
 	if err := os.Symlink(filepath.Join(first.home, ".claude"), filepath.Join(second.home, ".claude")); err != nil {
@@ -366,6 +379,7 @@ func TestAProgramThatIsNotThere(t *testing.T) {
 	if reason := a.Now().EndedBecause; reason != "claude was not found on this host" {
 		t.Errorf("reason = %s", reason)
 	}
+	p.untilShown("\nclaude was not found on this host\n")
 	a.Tell(conversation.FromApp{T: "restart"})
 	a.Tell(conversation.FromApp{T: "stop"})
 	a.UntilRefused("The agent is not running.")
@@ -376,6 +390,8 @@ func TestAProgramThatIsNotThere(t *testing.T) {
 
 func TestConversationArguments(t *testing.T) {
 	for want, args := range map[string][]string{
+		"--after 0":                       {"--agent", "claude", "--socket", "/tmp/x.sock", "--after", "0"},
+		"--after -1":                      {"--agent", "claude", "--socket", "/tmp/x.sock", "--after", "-1"},
 		"--agent must be claude or codex": {"--socket", "/tmp/x.sock", "--agent", "other"},
 		"--socket is required":            {"--agent", "claude"},
 		"--after 12,x":                    {"--agent", "claude", "--socket", "/tmp/x.sock", "--after", "12,x"},

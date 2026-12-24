@@ -19,11 +19,13 @@ func Print(w io.Writer, c *Conversation) {
 	for range l.wake {
 		for _, data := range l.take() {
 			var m struct {
-				T     string
-				ID    string
-				Text  string
-				Item  Item
-				Items []Item
+				T            string
+				ID           string
+				Text         string
+				Item         Item
+				Items        []Item
+				Status       string
+				EndedBecause string
 			}
 			json.Unmarshal(data, &m)
 			switch m.T {
@@ -31,6 +33,7 @@ func Print(w io.Writer, c *Conversation) {
 				for _, item := range m.Items {
 					p.item(item)
 				}
+				p.ended(m.Status, m.EndedBecause)
 			case "item":
 				p.item(m.Item)
 			case "text":
@@ -44,6 +47,8 @@ type printer struct {
 	w       io.Writer
 	printed map[string]int // bytes of each item
 	last    string         // id of the item that was written to last
+	said    string         // what was written last
+	reason  string         // why the program has ended, if it has
 }
 
 // item writes what is new. Only a text grows; the others are written as they
@@ -64,7 +69,20 @@ func (p *printer) write(id, text string) {
 	}
 	p.last = id
 	p.printed[id] += len(text)
+	p.said = text
 	io.WriteString(p.w, plain(text))
+}
+
+// ended writes the reason, unless the notice of a crash has just given it.
+func (p *printer) ended(status, reason string) {
+	if status != StatusEnded {
+		reason = ""
+	}
+	if reason != p.reason && !strings.HasSuffix(p.said, reason) {
+		fmt.Fprint(p.w, "\n"+plain(reason))
+		p.last = ""
+	}
+	p.reason = reason
 }
 
 func words(item Item) string {

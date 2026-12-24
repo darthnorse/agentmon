@@ -67,4 +67,16 @@ func TestPrint(t *testing.T) {
 	c.Restore([]Item{{ID: "u1", Kind: "user", Text: "look\nhere"}, {ID: "t1", Kind: "text", Text: "I \x1b[1;31mwill\x1b[0m, at once."}})
 	c.Put(Item{ID: "n1", Kind: "notice", Text: "Stopped"})
 	shows("\nStopped")
+
+	ends := func(reason string) {
+		c.Update(func(s *State) { s.EndedBecause = reason })
+		c.SetStatus(StatusEnded)
+	}
+	ends("claude was not found on this host")
+	shows("\nclaude was not found on this host")
+	c.SetStatus(StatusIdle)
+	c.Put(Item{ID: "n2", Kind: "notice", Text: "Claude ended: out of memory"})
+	ends("out of memory")
+	c.Put(Item{ID: "n3", Kind: "notice", Text: "the end"})
+	shows("\nClaude ended: out of memory\nthe end")
 }

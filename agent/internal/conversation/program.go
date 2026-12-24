@@ -20,8 +20,9 @@ type Program struct {
 	After        []int // processes that may have the same conversation open
 }
 
-// Run returns once the terminal has closed, the program was told to end, or the
-// agent told it to quit, and then nothing that it started is left.
+// Run returns once the terminal has closed or the program was told to end, and
+// then nothing that it started is left. After a quit it stays, as the session
+// would end with it before the agent has put something else in the pane.
 func (p Program) Run(stdout io.Writer) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGHUP, syscall.SIGTERM)
 	defer stop()
@@ -39,10 +40,14 @@ func (p Program) Run(stdout io.Writer) error {
 
 	defer p.Adapter.Close()
 	s := &server{c: p.Conversation, a: p.Adapter}
-	return s.serve(ctx, p.Socket, func() {
-		waitFor(ctx, p.After)
-		s.start(p.Start)
-	})
+	return s.serve(ctx, p.Socket, func() { s.startAfter(p.After, p.Start) })
+}
+
+func (s *server) startAfter(processes []int, first Start) {
+	waitFor(s.ctx, processes)
+	if s.ctx.Err() == nil {
+		s.start(first)
+	}
 }
 
 // waitFor kills the processes that still run after 10 s.

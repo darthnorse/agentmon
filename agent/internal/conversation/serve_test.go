@@ -486,10 +486,21 @@ func TestQuitAnswersOnceTheProgramHasGone(t *testing.T) {
 				t.Errorf("state = %+v, was %+v", s, before)
 			}
 
-			eventually(t, "Serve to end by itself", func() bool {
-				_, err := os.Stat(path)
-				return os.IsNotExist(err)
-			})
+			say(t, conn, FromApp{T: "send", ID: "m1", Text: "hello"})
+			if m := next(t, conn); m.T != "refused" || m.ID != "m1" {
+				t.Errorf("a later send gave %+v", m)
+			}
+			other := connect(t, path)
+			for _, kind := range []string{"answer", "restart", "stop", "stopTask", "output", "model", "mode"} {
+				say(t, other, FromApp{T: kind})
+				if m := next(t, other); m.T != "refused" {
+					t.Errorf("a later %s gave %+v", kind, m)
+				}
+			}
+			say(t, other, FromApp{T: "quit"})
+			if again := next(t, other); again.T != "quit" || again.ID != "abc" || again.Mode != "plan" {
+				t.Errorf("a later quit gave %+v", again)
+			}
 			wantCalls(t, a, "close")
 		})
 	}
