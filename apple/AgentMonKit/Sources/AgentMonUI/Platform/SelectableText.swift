@@ -162,6 +162,8 @@ struct SelectableText {
 #endif
 
 extension SelectableTextView {
+    var hasSelection: Bool { selection.length > 0 }
+
     /// Changes only what follows the part that stays, so that a selection there stays.
     func show(_ new: NSAttributedString) {
         guard !new.isEqual(to: shown) else { return }

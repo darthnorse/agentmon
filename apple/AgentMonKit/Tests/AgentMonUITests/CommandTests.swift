@@ -22,6 +22,28 @@ import TestSupport
         #expect(command("w", .command) == nil)
     }
 
+    /// Option and a digit types something in a message box.
+    @Test func theMenuPicksSessionsWithCommand() {
+        for number in 1...9 {
+            let shortcut = Shortcut.all.first { $0.command == .selectTile(number) }
+            #expect(shortcut?.key == "\(number)" && shortcut?.modifiers == .command)
+        }
+    }
+
+    @Test func theTextOfTheActiveKindOfWindowChanges() {
+        let commands = signedOut()
+        let settings = commands.app.settings
+        commands.router.session = .conversation(
+            ConversationSession(ref: testRef, connection: RecordingConversation(), refresh: {}))
+        commands.perform(.biggerText)
+        #expect(settings.conversationFontSize == 16)
+        #expect(settings.fontSize == 13)
+        for _ in 1...30 { commands.perform(.smallerText) }
+        #expect(settings.conversationFontSize == Settings.conversationFontSizes.lowerBound)
+        #expect(!commands.isEnabled(.smallerText) && commands.isEnabled(.biggerText))
+        #expect(settings.fontSize == 13)
+    }
+
     private func signedOut() -> AppCommands {
         let app = AppModel(settings: Settings(UserDefaults(suiteName: UUID().uuidString)!))
         return AppCommands(app: app, router: InputRouter(), manager: SessionManager())

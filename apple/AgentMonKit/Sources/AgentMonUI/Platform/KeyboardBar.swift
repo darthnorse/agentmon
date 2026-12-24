@@ -37,15 +37,6 @@
             field?.reloadInputViews()
         }
 
-        private var hasHardwareKeyboard: Bool {
-            #if targetEnvironment(simulator)
-                // There the Mac's keyboard always counts as one.
-                UserDefaults.standard.bool(forKey: "hardwareKeyboard")
-            #else
-                GCKeyboard.coalesced != nil
-            #endif
-        }
-
         override func didMoveToWindow() {
             super.didMoveToWindow()
             if window != nil { Self.onScreen = self } else if Self.onScreen === self { Self.onScreen = nil }

@@ -10,6 +10,7 @@ import TestSupport
     private lazy var session = ConversationSession(ref: testRef, connection: connection, refresh: {})
     private let screen = ListScreen()
     private let arming = Arming()
+    private let router = InputRouter()
 
     private func connect(_ requests: [Item]) throws {
         session.role = .visible
@@ -86,7 +87,7 @@ import TestSupport
 
     private func show(_ requests: [Item], armedAfter: Duration = .zero) async throws {
         arming.delay = armedAfter
-        screen.show(Cards(session: session, arming: arming).environment(InputRouter()))
+        screen.show(Cards(session: session, arming: arming).environment(router))
         try connect(requests)
         try await screen.rests()
     }
@@ -269,6 +270,33 @@ import TestSupport
             #expect(choices == [choice])
             connection.onEvent?(.message(.refused(id: "r", reason: "Broken pipe")))
             try await eventually { self.works(button) }
+        }
+
+        @Test func commandReturnAllowsTheFirstOnceItWorks() async throws {
+            router.session = .conversation(session)
+            try await show([command("one"), command("two")], armedAfter: .seconds(60))
+            _ = screen.pressCommandReturn()
+            #expect(choices == [])
+            arming.delay = .zero
+            try await show([command("one"), command("two")])
+            try await eventually { self.works("Allow one") }
+            #expect(screen.pressCommandReturn())
+            #expect(choices == ["one allow"])
+            try await eventually { !self.works("Allow one") }
+            _ = screen.pressCommandReturn()
+            #expect(choices == ["one allow"], "the next one has to be read first")
+        }
+
+        @Test func commandReturnAllowsNothingDangerousOrInAnotherWindow() async throws {
+            router.session = .conversation(session)
+            try await show([dangerous])
+            try await eventually { self.works("Allow") }
+            _ = screen.pressCommandReturn()
+            router.session = nil
+            try await show([command("r")])
+            try await eventually { self.works("Allow r") }
+            _ = screen.pressCommandReturn()
+            #expect(choices == [])
         }
 
         @Test func aSecondPressDoesNotReachTheCardThatMovesUp() async throws {

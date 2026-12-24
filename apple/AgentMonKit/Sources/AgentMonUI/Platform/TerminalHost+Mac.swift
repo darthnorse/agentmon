@@ -16,7 +16,6 @@
         let scaled = NSView()
         var host: TerminalHost?
         var session: TerminalSession?
-        var isActive = false
 
         override init(frame: NSRect) {
             super.init(frame: frame)
@@ -28,7 +27,12 @@
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            takeTerminalBack()
+            take()
+        }
+
+        override func viewDidUnhide() {
+            super.viewDidUnhide()
+            take()
         }
 
         func layOutAgain() { needsLayout = true }

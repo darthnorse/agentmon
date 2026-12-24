@@ -10,6 +10,7 @@ struct RequestCard: View {
     let request: Item.Request
     let look: TextLook
     var armedAfter = Duration.seconds(0.5)
+    @Environment(InputRouter.self) private var router
     /// The requests that waited when the buttons began to work. Once one of them is
     /// answered, the card of another can move under the finger that pressed.
     @State private var armed: [Item.ID]?
@@ -109,12 +110,16 @@ struct RequestCard: View {
                 CardLabel(title: choice.label.unhidden(inProse: true), detail: choice.detail.unhidden(), alignment: .center)
             }
             .buttonStyle(CardButtonStyle(isLight: isLight(choice)))
+            .keyboardShortcut(choice.isAllow && isNext ? KeyboardShortcut(.return, modifiers: .command) : nil)
         }
         return ViewThatFits(in: .horizontal) {
             EqualColumns(spacing: 8) { buttons }
             VStack(spacing: 8) { buttons }
         }
     }
+
+    /// The one that is allowed by keyboard: here, so that it waits as the button does.
+    private var isNext: Bool { session.allowable?.id == id && router.session?.conversation === session }
 
     func isLight(_ choice: Item.Choice) -> Bool { choice.isAllow && request.warning == nil }
 

@@ -500,6 +500,14 @@ private struct AboveABox: View {
             elements.first { $0.accessibilityRole?() == .button && $0.accessibilityLabel?() == label }
         }
 
+        /// Whether something took it.
+        func pressCommandReturn() -> Bool {
+            window.performKeyEquivalent(
+                with: NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber,
+                    context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!)
+        }
+
         var toggles: [AnyObject] { elements.filter { $0.accessibilityRole?() == .checkBox } }
 
         /// All that is read out, in its order.

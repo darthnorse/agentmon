@@ -19,7 +19,6 @@
         let scaled = UIView()
         var host: TerminalHost?
         var session: TerminalSession?
-        var isActive = false
         private var laidOut: (container: CGSize, content: CGSize) = (.zero, .zero)
 
         override init(frame: CGRect) {
@@ -52,7 +51,7 @@
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            takeTerminalBack()
+            take()
         }
 
         func layOutAgain() { setNeedsLayout() }

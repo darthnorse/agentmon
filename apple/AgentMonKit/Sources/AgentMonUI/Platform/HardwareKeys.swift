@@ -8,9 +8,8 @@ func digit(macKeyCode: Int) -> Int? {
 #if os(macOS)
     import AppKit
 
-    /// SwiftTerm's `keyDown` and `becomeFirstResponder` can't be overridden, so
-    /// shortcuts are caught before they reach it, and a click that gives a terminal
-    /// the keyboard is noticed here.
+    /// SwiftTerm's `keyDown` can't be overridden, so shortcuts are caught before they
+    /// reach it.
     struct HardwareKeys: ViewModifier {
         let router: InputRouter
         @State private var monitor: Any?
@@ -18,13 +17,7 @@ func digit(macKeyCode: Int) -> Int? {
         func body(content: Content) -> some View {
             content
                 .onAppear {
-                    monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { event in
-                        if event.type == .leftMouseDown {
-                            DispatchQueue.main.async {
-                                (event.window?.firstResponder as? SessionTerminalView)?.onFocus?()
-                            }
-                            return event
-                        }
+                    monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                         guard
                             let command = appCommand(
                                 digit: digit(macKeyCode: Int(event.keyCode)),
@@ -35,7 +28,7 @@ func digit(macKeyCode: Int) -> Int? {
                         case is SessionTerminalView: router.perform(command)
                         case let box as MessageTextView where command == .esc: box.onEscape?()
                         // The menus would take it first.
-                        case let field as NSTextView where command.belongsToTextFields: field.keyDown(with: event)
+                        case let field as NSTextView where command == .newline: field.keyDown(with: event)
                         default: return event
                         }
                         return nil
@@ -59,13 +52,19 @@ func digit(macKeyCode: Int) -> Int? {
         }
     }
 #else
+    import GameController
     import UIKit
 
-    /// On iPhone and iPad the terminal view and the message field catch these
-    /// themselves.
+    /// On iPhone and iPad the terminal view and the message box catch these
+    /// themselves. A keyboard that wakes after the app finds none of them focused.
     struct HardwareKeys: ViewModifier {
         let router: InputRouter
-        func body(content: Content) -> some View { content }
+
+        func body(content: Content) -> some View {
+            content.onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidConnect)) { _ in
+                router.focusUnlessTaken()
+            }
+        }
     }
 
     extension UIKey {

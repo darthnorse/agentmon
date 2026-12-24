@@ -100,6 +100,18 @@ import TestSupport
         #expect(sent(one) == [])
     }
 
+    @Test func commandReturnNeitherSendsNorAddsALine() {
+        showGrid()
+        box(one).type("a")
+        #if os(macOS)
+            box(one).press("\r", [.command], keyCode: 36)
+        #else
+            #expect(box(one).pass("\r", .command), "left to the system")
+        #endif
+        #expect(draft(one) == "a")
+        #expect(sent(one) == [])
+    }
+
     @Test func returnWhileAWordIsComposedOnlyFinishesIt() {
         showGrid()
         box(one).compose("かな")
@@ -253,7 +265,7 @@ import TestSupport
         @Test func aBoxThatTakesTheKeyboardSelectsItsWindow() {
             showGrid()
             #expect(workspace.active == one)
-            box(two).focus()
+            host(two).focus()
             #expect(workspace.active == two)
         }
     #endif
@@ -363,7 +375,7 @@ import TestSupport
     // MARK: Moving between layouts
 
     private func show(width: CGFloat) {
-        screen.show(composer(one).frame(width: width))
+        screen.show(composer(one).frame(width: width).environment(InputRouter()))
     }
 
     @Test(arguments: ["Asks first", "Works in this folder"])
@@ -394,16 +406,16 @@ import TestSupport
 
     @Test func theBoxStaysWhenItsRowsChange() async throws {
         let layout = Layout()
-        screen.show(Resized(layout: layout, content: composer(one)))
+        screen.show(Resized(layout: layout, content: composer(one)).environment(InputRouter()))
         let view = box(one)
         view.compose("かな")
-        view.focus()
-        let hadKeyboard = view.isFocused
+        host(one).focus()
+        let hadKeyboard = host(one).isFocused
         for width in [235, 500, 235] as [CGFloat] {
             layout.width = width
             try await eventually { (view.bounds.width > width - 60) == (width == 235) }
             #expect(box(one) === view && screen.contains(view))
-            #expect(view.isComposing && view.isFocused == hadKeyboard)
+            #expect(view.isComposing && host(one).isFocused == hadKeyboard)
             #expect(draft(one) == "かな")
         }
     }
@@ -418,25 +430,25 @@ import TestSupport
         kept = host(one)
         view = box(one)
         workspace.close(one)
-        screen.show(composer(two))
+        screen.show(composer(two).environment(InputRouter()))
         try await eventually { session == nil && kept == nil && view == nil }
     }
 
     @Test func theBoxMovesWithItsWindow() async throws {
         let layout = Layout()
-        screen.show(Moving(layout: layout, app: app, workspace: workspace, refs: [one, two]))
+        screen.show(Moving(layout: layout, app: app, workspace: workspace, refs: [one, two]).environment(InputRouter()))
         let view = box(one)
         view.type("some words")
         view.selection = NSRange(location: 4, length: 0)
-        view.focus()
-        let hadKeyboard = view.isFocused
+        host(one).focus()
+        let hadKeyboard = host(one).isFocused
         #if os(macOS)
             #expect(hadKeyboard)
         #endif
         for isFocus in [true, false] {
             layout.isFocus = isFocus
             try await eventually { screen.contains(box(two)) != isFocus }
-            try await eventually { view.isFocused == hadKeyboard }
+            try await eventually { host(one).isFocused == hadKeyboard }
             #expect(box(one) === view)
             #expect(screen.contains(view))
             #expect(view.text == "some words")
@@ -448,20 +460,6 @@ import TestSupport
     }
 
     #if os(macOS)
-        @Test func theKeyboardLeavesABoxOnceAnotherWindowIsSelected() {
-            showGrid()
-            let router = InputRouter()
-            router.session = workspace.session(for: one)
-            box(one).focus()
-            router.session = workspace.session(for: one)
-            #expect(box(one).isFocused)
-            router.session = workspace.session(for: two)
-            #expect(!box(one).isFocused)
-            box(two).focus()
-            router.session = workspace.session(for: two)
-            #expect(box(two).isFocused)
-        }
-
         // MARK: Pasting and dropping
 
         @Test func aPastedFileIsAttachedHereAndTextIsTyped() {

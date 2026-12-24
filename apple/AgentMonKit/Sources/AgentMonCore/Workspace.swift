@@ -102,6 +102,8 @@ extension ConversationSession: PaneSession {
     @ObservationIgnored private let makeTerminal: (PaneRef) -> TerminalSession
     @ObservationIgnored private let makeConversation: (PaneRef) -> ConversationSession
     @ObservationIgnored private let onSeen: (SessionKey) -> Void
+    /// The user picked this window, which may be the active one already.
+    @ObservationIgnored public var onSelect: ((PaneRef, _ takesKeyboard: Bool) -> Void)?
 
     private static let connectedWhenNarrow = 4
 
@@ -179,12 +181,14 @@ extension ConversationSession: PaneSession {
         if presentation == .narrowHome { presentation = .narrowSession }
     }
 
-    public func activate(_ ref: PaneRef) {
+    /// - Parameter takesKeyboard: Not if text was selected there, which is to be copied.
+    public func activate(_ ref: PaneRef, takesKeyboard: Bool = true) {
         guard open.contains(ref) else { return }
         active = ref
         recent.removeAll { $0 == ref }
         recent.insert(ref, at: 0)
         update()
+        onSelect?(ref, takesKeyboard)
     }
 
     public func close(_ ref: PaneRef) {

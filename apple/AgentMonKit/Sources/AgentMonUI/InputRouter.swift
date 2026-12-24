@@ -6,14 +6,6 @@ enum AppCommand: Equatable {
     case esc, newline, copy, paste
     case newSession, closeTile, nextWaiting, selectTile(Int)
     case toggleSidebar, showGrid, focus, maximize, biggerText, smallerText
-
-    /// Its shortcut types something in a text field: Option+2 is @ on some layouts.
-    var belongsToTextFields: Bool {
-        switch self {
-        case .newline, .selectTile: true
-        default: false
-        }
-    }
 }
 
 struct Shortcut {
@@ -42,10 +34,12 @@ struct Shortcut {
         Shortcut(title: "Bigger Text", key: "+", modifiers: .command, command: .biggerText),
         Shortcut(title: "Smaller Text", key: "-", modifiers: .command, command: .smallerText),
     ] + (1...9).map {
-        Shortcut(title: "Session \($0)", key: "\($0)", modifiers: .option, command: .selectTile($0))
+        Shortcut(title: "Session \($0)", key: "\($0)", modifiers: .command, command: .selectTile($0))
     }
 }
 
+/// Option and a digit also picks a session, but only here: in a message box it types
+/// something, such as @ on some layouts.
 /// - Parameter digit: The physical key in the digit row, so that Option+1 is the
 ///   same key on layouts where the row types something else.
 func appCommand(digit: Int?, characters: String, modifiers: EventModifiers) -> AppCommand? {
@@ -75,15 +69,9 @@ func webLink(_ link: String) -> URL? {
         }
     }
 
-    var session: OpenSession? {
-        // Or what is typed next would go on to the window that was active before.
-        didSet {
-            if session?.conversation != nil { TerminalHost.releaseKeyboard(of: self) }
-            if let old = oldValue?.conversation, old !== session?.conversation {
-                ComposerHost.host(for: old).releaseKeyboard()
-            }
-        }
-    }
+    var session: OpenSession?
+    /// Gets the keyboard once it is in a window, as a new tile is not at first.
+    @ObservationIgnored private weak var awaited: (any TypingHost)?
     var terminal: TerminalSession? { session?.terminal }
     var pendingPaste: PendingPaste?
     /// What a link says on screen needn't be where it leads.
@@ -92,6 +80,44 @@ func webLink(_ link: String) -> URL? {
     /// A terminal took the keyboard.
     @ObservationIgnored var onActivate: ((PaneRef) -> Void)?
     @ObservationIgnored var onFiles: (([IncomingFile], TerminalSession) -> Void)?
+
+    func serve(_ workspace: Workspace) {
+        workspace.onSelect = { [weak self, weak workspace] ref, takesKeyboard in
+            guard let self, let workspace else { return }
+            // An open on-screen keyboard moves along.
+            let isTyping = session?.host.isFocused == true
+            session = workspace.session(for: ref)
+            if takesKeyboard { focusActive(evenOnScreen: isTyping) }
+        }
+        session = workspace.active.map(workspace.session)
+        focusActive()
+        onActivate = { if workspace.active != $0 { workspace.activate($0) } }
+        onSelectTile = { workspace.selectTile($0) }
+        onFiles = { workspace.attach($0, to: $1.ref) }
+    }
+
+    /// The one place that decides who has the keyboard: the active window. With only the
+    /// on-screen keyboard that would open it, so there a window has to be tapped where
+    /// one types.
+    func focusActive(evenOnScreen: Bool = false) {
+        guard let host = session?.host, evenOnScreen || hasHardwareKeyboard else { return }
+        awaited = host.isInWindow ? nil : host
+        if !host.isFocused, !host.isCovered { host.focus() }
+    }
+
+    /// For a view that has come into a window, new or scrolled back into sight.
+    func arrived(_ host: any TypingHost) {
+        if host === awaited {
+            focusActive(evenOnScreen: true)
+        } else if host === session?.host {
+            focusUnlessTaken()
+        }
+    }
+
+    /// Leaves the keyboard with a field, or with text that is selected.
+    func focusUnlessTaken() {
+        if session?.host.isKeyboardFree == true { focusActive() }
+    }
 
     func perform(_ command: AppCommand) {
         switch command {

@@ -20,9 +20,10 @@ struct SessionScreen: View {
             .zIndex(1)
 
             KeyboardLifted { lift in
-                SessionWindow(app: app, workspace: workspace, ref: ref, isActive: true) {
+                SessionWindow(app: app, workspace: workspace, ref: ref) {
                     workspace.close(ref)
                 }
+                .onWindowClick { workspace.activate(ref, takesKeyboard: $0) }
                 .id(ref)
                 .offset(y: -lift)
             }

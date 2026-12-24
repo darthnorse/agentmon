@@ -22,8 +22,8 @@ import SwiftUI
         case .toggleSidebar: sidebar != nil
         case .showGrid: isWide
         case .focus, .maximize: isWide && hasSession
-        case .biggerText: app.settings.fontSize < Settings.fontSizes.upperBound
-        case .smallerText: app.settings.fontSize > Settings.fontSizes.lowerBound
+        case .biggerText: app.settings[keyPath: textSize] < textSizes.upperBound
+        case .smallerText: app.settings[keyPath: textSize] > textSizes.lowerBound
         }
     }
 
@@ -50,9 +50,18 @@ import SwiftUI
         return app.name(of: workspace.open[number - 1])
     }
 
+    /// That of the active window's kind.
+    private var textSize: ReferenceWritableKeyPath<AgentMonCore.Settings, Double> {
+        router.session?.conversation == nil ? \.fontSize : \.conversationFontSize
+    }
+
+    private var textSizes: ClosedRange<Double> {
+        router.session?.conversation == nil ? Settings.fontSizes : Settings.conversationFontSizes
+    }
+
     private func resizeText(by points: Double) {
-        let sizes = Settings.fontSizes
-        app.settings.fontSize = min(max(app.settings.fontSize + points, sizes.lowerBound), sizes.upperBound)
+        let size = app.settings[keyPath: textSize] + points
+        app.settings[keyPath: textSize] = min(max(size, textSizes.lowerBound), textSizes.upperBound)
     }
 }
 

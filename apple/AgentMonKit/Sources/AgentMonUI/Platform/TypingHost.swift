@@ -1,0 +1,66 @@
+import AgentMonCore
+
+#if os(macOS)
+    import AppKit
+#else
+    import GameController
+    import UIKit
+#endif
+
+/// Keeps a view that is typed into: a terminal or a message box.
+@MainActor protocol TypingHost: AnyObject {
+    associatedtype Field: PlatformView
+    var field: Field { get }
+}
+
+extension OpenSession {
+    var host: any TypingHost {
+        switch self {
+        case .terminal(let session): TerminalHost.host(for: session)
+        case .conversation(let session): ComposerHost.host(for: session)
+        }
+    }
+}
+
+extension TypingHost {
+    var isInWindow: Bool { field.window != nil }
+
+    #if os(macOS)
+        var isFocused: Bool { field.window?.firstResponder === field }
+        var isKeyboardFree: Bool { field.window.map { $0.firstResponder === $0 } ?? false }
+        /// A sheet is a window of its own there, with its own keyboard focus.
+        var isCovered: Bool { false }
+        /// Does nothing while it is in no window.
+        func focus() { field.window?.makeFirstResponder(field) }
+    #else
+        var isFocused: Bool { field.isFirstResponder }
+        var isKeyboardFree: Bool { field.window.map { !$0.holdsKeyboard } ?? false }
+
+        /// A sheet or an alert is in front.
+        var isCovered: Bool {
+            field.window?.rootViewController?.presentedViewController.map { !$0.isBeingDismissed } ?? false
+        }
+
+        /// Does nothing while it is in no window.
+        func focus() { _ = field.becomeFirstResponder() }
+    #endif
+}
+
+#if os(macOS)
+    let hasHardwareKeyboard = true
+#else
+    extension UIView {
+        fileprivate var holdsKeyboard: Bool {
+            isFirstResponder && self is UITextInput || subviews.contains(where: \.holdsKeyboard)
+        }
+    }
+
+    @MainActor var hasHardwareKeyboard: Bool {
+        #if targetEnvironment(simulator)
+            // There the Mac's keyboard always counts as one.
+            UserDefaults.standard.bool(forKey: "hardwareKeyboard")
+        #else
+            GCKeyboard.coalesced != nil
+        #endif
+    }
+#endif

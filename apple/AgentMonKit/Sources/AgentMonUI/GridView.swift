@@ -92,7 +92,7 @@ private struct RailItem: View {
                 .padding(.horizontal, 13)
                 .frame(height: SessionTile.headerHeight)
                 if app.fleet?.row(for: ref)?.pane.size != nil {
-                    SessionWindow(app: app, workspace: workspace, ref: ref, isActive: false, isPreview: true)
+                    SessionWindow(app: app, workspace: workspace, ref: ref, isPreview: true)
                         .frame(height: 150)
                         .allowsHitTesting(false)
                 }

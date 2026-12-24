@@ -16,7 +16,6 @@ struct TerminalContainerView {
     let session: TerminalSession
     /// Not read: a new size has to lay the container out again.
     let shownSize: GridSize?
-    let isActive: Bool
     let fontSize: CGFloat
     let theme: TerminalTheme
     let router: InputRouter
@@ -27,40 +26,37 @@ struct TerminalContainerView {
         host.fontSize = fontSize
         host.apply(theme)
         host.router = router
-        let becameActive = isActive && (!container.isActive || container.host !== host)
-        let followsActive = TerminalHost.followsActive
         container.show(host, session)
         host.findsCode = copiesCode
-
-        container.isActive = isActive
-        // The view has no window until this update is over.
-        if becameActive, followsActive { DispatchQueue.main.async { host.focus() } }
     }
 }
 
 extension TerminalContainer {
     func show(_ host: TerminalHost, _ session: TerminalSession) {
+        self.session = session
         if host !== self.host {
             if let old = self.host?.view, old.superview === scaled { old.removeFromSuperview() }
-            scaled.addSubview(host.view)
+            self.host = host
+            take()
         }
-        self.host = host
-        self.session = session
         layOutAgain()
     }
 
-    /// For when it has moved to a window. Not in `show`, which still runs once for
-    /// a container being replaced.
-    func takeTerminalBack() {
-        guard window != nil, let host, host.view.superview !== scaled else { return }
-        scaled.addSubview(host.view)
-        layOutAgain()
+    /// Only once in a window itself: the view then moves straight from the last one,
+    /// which keeps the keyboard.
+    func take() {
+        guard window != nil, let host else { return }
+        if host.view.superview !== scaled {
+            scaled.addSubview(host.view)
+            layOutAgain()
+        }
+        host.router?.arrived(host)
     }
 }
 
 /// The terminal view behind one session, kept for as long as the session is open.
 /// Containers borrow it, so changing layout keeps its contents and scrollback.
-@MainActor @Observable final class TerminalHost: TerminalSurface {
+@MainActor @Observable final class TerminalHost: TerminalSurface, TypingHost {
     static let defaultFontSize: CGFloat = 13
 
     @ObservationIgnored let view: SessionTerminalView
@@ -128,15 +124,7 @@ extension TerminalContainer {
         setGrid(grid)
     }
 
-    /// Whether the keyboard moves along to the session made active. On iPhone and
-    /// iPad only when it was already typing into a terminal.
-    static var followsActive: Bool {
-        #if os(macOS)
-            true
-        #else
-            SessionTerminalView.typing != nil
-        #endif
-    }
+    var field: SessionTerminalView { view }
 
     #if os(macOS)
         static var hasKeyboard: Bool { NSApplication.shared.keyWindow?.firstResponder is SessionTerminalView }
@@ -155,27 +143,6 @@ extension TerminalContainer {
             // The new font reflowed the text before the frame caught up with it.
             session?.repaint()
         }
-    }
-
-    /// Takes the keyboard from the terminal that has it, in the window of this router.
-    static func releaseKeyboard(of router: InputRouter) {
-        #if os(macOS)
-            for window in NSApplication.shared.windows {
-                if let view = window.firstResponder as? SessionTerminalView, view.router === router {
-                    window.makeFirstResponder(nil)
-                }
-            }
-        #else
-            if let view = SessionTerminalView.typing, view.router === router { _ = view.resignFirstResponder() }
-        #endif
-    }
-
-    func focus() {
-        #if os(macOS)
-            view.window?.makeFirstResponder(view)
-        #else
-            _ = view.becomeFirstResponder()
-        #endif
     }
 
     func copySelection() {
@@ -330,18 +297,9 @@ final class SessionTerminalView: TerminalView {
 
         override func paste(_ sender: Any?) { router?.pasteClipboard() }
 
-        static private(set) weak var typing: SessionTerminalView?
-
         override func becomeFirstResponder() -> Bool {
             guard super.becomeFirstResponder() else { return false }
-            Self.typing = self
             onFocus?()
-            return true
-        }
-
-        override func resignFirstResponder() -> Bool {
-            guard super.resignFirstResponder() else { return false }
-            if Self.typing === self { Self.typing = nil }
             return true
         }
 

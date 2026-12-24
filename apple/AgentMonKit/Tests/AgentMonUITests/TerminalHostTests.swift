@@ -88,8 +88,10 @@ import TestSupport
         let (host, session, _) = open()
         let lines = (1...100).map { "line \($0)" }
         feed(host, lines.joined(separator: "\r\n"))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [], backing: .buffered, defer: true)
         let first = TerminalContainer(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
         let second = TerminalContainer(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        for container in [first, second] { window.contentView?.addSubview(container) }
         first.show(host, session)
         second.show(host, session)
         #expect(host.view.isDescendant(of: second))
@@ -117,37 +119,6 @@ import TestSupport
         #expect(host.view.isDescendant(of: old), "back on screen, as after scrolling")
     }
 
-    @Test func aNewSessionInTheSamePlaceTakesTheKeyboardFromTheOldOne() async throws {
-        let (old, oldSession, _) = open()
-        let (new, newSession, _) = open()
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [], backing: .buffered, defer: true)
-        let container = TerminalContainer()
-        window.contentView?.addSubview(container)
-        func show(_ session: TerminalSession) {
-            TerminalContainerView(
-                session: session, shownSize: nil, isActive: true, fontSize: 13, theme: .dark, router: InputRouter(), copiesCode: false
-            ).update(container)
-        }
-        show(oldSession)
-        try await eventually { window.firstResponder === old.view }
-        show(newSession)
-        try await eventually { window.firstResponder === new.view }
-        #expect(old.view.superview == nil)
-    }
-
-    @Test func aConversationMadeActiveTakesTheKeyboardFromTheTerminal() {
-        let (host, session, _) = open()
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [], backing: .buffered, defer: true)
-        window.contentView?.addSubview(host.view)
-        let router = InputRouter()
-        router.session = .terminal(session)
-        host.router = router
-        host.focus()
-        #expect(window.firstResponder === host.view)
-        router.session = .conversation(ConversationSession(ref: testRef, connection: RecordingConversation(), refresh: {}))
-        #expect(window.firstResponder === window)
-    }
-
     @Test func aResetWhileScrolledUpFollowsTheOutputAgain() {
         let (host, _, _) = open()
         let lines = (1...100).map { "line \($0)" }.joined(separator: "\r\n")
@@ -172,6 +143,8 @@ import TestSupport
     @Test func theContainerAsksForWhatFits() async throws {
         let (host, session, keys) = open()
         let container = TerminalContainer(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [], backing: .buffered, defer: true)
+        window.contentView?.addSubview(container)
         container.show(host, session)
         container.layoutSubtreeIfNeeded()
         session.reported(row(pane: GridSize(cols: 80, rows: 24)), requestedAt: Date())
@@ -182,6 +155,8 @@ import TestSupport
     @Test func aSessionSizedElsewhereIsScaledToTheWidthAndPinnedToTheBottom() {
         let (host, session, _) = open(GridSize(cols: 200, rows: 50))
         let container = TerminalContainer(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [], backing: .buffered, defer: true)
+        window.contentView?.addSubview(container)
         container.show(host, session)
         container.layoutSubtreeIfNeeded()
         let shown = host.view.convert(host.view.bounds, to: container)

@@ -11,7 +11,7 @@ import SwiftUI
 
 /// The text view of one conversation's message box, kept for as long as the session
 /// is open. Containers borrow it, so changing layout keeps its cursor and undo.
-@MainActor final class ComposerHost {
+@MainActor final class ComposerHost: TypingHost {
     let textView = MessageTextView()
     /// What the container shows: the text view, on the Mac in a scroll view.
     let view: PlatformView
@@ -37,14 +37,7 @@ import SwiftUI
         textView.onChange = { [weak self] in self?.sync() }
     }
 
-    var isFocused: Bool { textView.isFocused }
-
-    /// Does nothing while it is in no window.
-    func focus() { textView.focus() }
-
-    func releaseKeyboard() {
-        if isFocused { textView.release() }
-    }
+    var field: MessageTextView { textView }
 
     /// Brings the draft and the text view in step. Either can have changed since the
     /// last time, or both: a message that was sent leaves the draft while the next is
@@ -122,6 +115,7 @@ struct ComposerField {
     let onSend: () -> Void
     let onEscape: () -> Void
     let onFiles: ([IncomingFile]) -> Void
+    @Environment(InputRouter.self) private var router
 
     @MainActor private func update(_ container: ComposerContainer) {
         let view = host.textView
@@ -133,6 +127,7 @@ struct ComposerField {
         view.name(label, identifier: identifier)
         host.draft = draft
         host.sync()
+        container.router = router
         container.show(host)
     }
 }
@@ -141,6 +136,7 @@ struct ComposerField {
 /// moves the view straight from the last one, which keeps the keyboard.
 final class ComposerContainer: PlatformView {
     private var host: ComposerHost?
+    weak var router: InputRouter?
 
     func show(_ host: ComposerHost) {
         guard host !== self.host else { return }
@@ -150,19 +146,28 @@ final class ComposerContainer: PlatformView {
     }
 
     private func take() {
-        guard window != nil, let view = host?.view, view.superview !== self else { return }
-        view.frame = bounds
-        #if os(macOS)
-            view.autoresizingMask = [.width, .height]
-        #else
-            view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        #endif
-        addSubview(view)
+        guard window != nil, let host else { return }
+        if host.view.superview !== self {
+            host.view.frame = bounds
+            #if os(macOS)
+                host.view.autoresizingMask = [.width, .height]
+            #else
+                host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            #endif
+            addSubview(host.view)
+        }
+        router?.arrived(host)
     }
 
     #if os(macOS)
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            take()
+        }
+
+        /// The grid hides some of the tiles out of sight, which lose the keyboard too.
+        override func viewDidUnhide() {
+            super.viewDidUnhide()
             take()
         }
     #else
@@ -253,9 +258,6 @@ extension MessageTextView {
 
         var text: String? { string }
         var isComposing: Bool { hasMarkedText() }
-        var isFocused: Bool { window?.firstResponder === self }
-        func focus() { window?.makeFirstResponder(self) }
-        func release() { window?.makeFirstResponder(nil) }
 
         func finishComposing() {
             guard hasMarkedText() else { return }
@@ -377,8 +379,6 @@ extension MessageTextView {
 
         var scrollable: UIView { self }
         var isComposing: Bool { markedTextRange != nil }
-        func focus() { _ = becomeFirstResponder() }
-        func release() { _ = resignFirstResponder() }
         func finishComposing() { unmarkText() }
 
         func use(_ font: UIFont) {

@@ -55,11 +55,7 @@ struct RootView: View {
                     }
                 }
                 .ignoresSafeArea(.keyboard)
-                .onAppear {
-                    router.onActivate = { workspace.activate($0) }
-                    router.onSelectTile = { workspace.selectTile($0) }
-                    router.onFiles = { workspace.attach($0, to: $1.ref) }
-                }
+                .onAppear { router.serve(workspace) }
             }
         }
     }
