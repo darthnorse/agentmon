@@ -30,6 +30,7 @@ type ServerLister interface {
 type AgentAPI interface {
 	State(ctx context.Context, srv db.Server, target string) (shared.AgentState, error)
 	Sessions(ctx context.Context, srv db.Server, target string) ([]shared.Session, error)
+	Health(ctx context.Context, srv db.Server) (shared.AgentHealth, error)
 }
 
 // EventStore is satisfied by *db.DB.
@@ -58,6 +59,14 @@ type backoffState struct {
 	delay       time.Duration
 }
 
+const programsEvery = time.Minute
+
+// programs is which programs for conversations a server said it has.
+type programs struct {
+	asked time.Time
+	found *[]string
+}
+
 // Poller polls each active agent's GET /state on a fixed interval, ingests
 // state transitions into the EventStore, and updates the in-memory Projection.
 type Poller struct {
@@ -72,6 +81,7 @@ type Poller struct {
 	mu       sync.Mutex
 	lastSeen map[paneKey]shared.PaneState
 	backoffs map[string]*backoffState // by server ID
+	programs map[string]programs      // by server ID, of those that can be reached
 }
 
 // NewPoller constructs a Poller. now is the hub clock (injected for testing).
@@ -95,6 +105,7 @@ func NewPoller(
 		bcast:    bcast,
 		lastSeen: make(map[paneKey]shared.PaneState),
 		backoffs: make(map[string]*backoffState),
+		programs: make(map[string]programs),
 	}
 }
 
@@ -150,6 +161,7 @@ func (p *Poller) pollServer(ctx context.Context, id string) {
 
 	st, err := p.agent.State(ctx, srv, "")
 	if err != nil {
+		p.forgetPrograms(id) // an agent without /state is too old for conversations
 		if errors.Is(err, registry.ErrStateUnsupported) {
 			// 404 means the agent IS reachable; clear any prior transient backoff.
 			p.resetBackoff(id)
@@ -162,6 +174,7 @@ func (p *Poller) pollServer(ctx context.Context, id string) {
 	p.resetBackoff(id)
 	// GET /state answered → the agent is reachable; refresh last_seen.
 	p.touchLastSeen(ctx, id)
+	p.askPrograms(ctx, srv)
 
 	// Build pane-ID → session-name map from the live session tree.
 	sessions, err := p.agent.Sessions(ctx, srv, "")
@@ -446,6 +459,41 @@ func (p *Poller) touchLastSeen(ctx context.Context, id string) {
 	if err := p.lister.TouchLastSeen(ctx, id); err != nil {
 		log.Printf("poller: touch last_seen (server=%s): %v", id, err)
 	}
+}
+
+// ─── Programs for conversations ─────────────────────────────────────────────
+
+// Conversations is which programs for conversations a server has: nil if its
+// agent is too old for them or cannot be reached.
+func (p *Poller) Conversations(serverID string) *[]string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.programs[serverID].found
+}
+
+func (p *Poller) askPrograms(ctx context.Context, srv db.Server) {
+	p.mu.Lock()
+	last, known := p.programs[srv.ID]
+	p.mu.Unlock()
+	now := p.now()
+	if known && now.Sub(last.asked) < programsEvery {
+		return
+	}
+	health, err := p.agent.Health(ctx, srv)
+	if err != nil {
+		log.Printf("poller: health (server=%s): %v", srv.ID, err)
+		p.forgetPrograms(srv.ID)
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.programs[srv.ID] = programs{asked: now, found: health.Conversations}
+}
+
+func (p *Poller) forgetPrograms(serverID string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.programs, serverID)
 }
 
 // ─── Backoff helpers ─────────────────────────────────────────────────────────

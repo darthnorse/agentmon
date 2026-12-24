@@ -75,11 +75,13 @@ func TestRouterRelayRouteRequiresAuth(t *testing.T) {
 	}
 	h := NewRouter(rd)
 
-	w := httptest.NewRecorder()
-	// A plain GET (no Upgrade, no cookie) must be rejected by RequireAuth before
-	// any upgrade is attempted.
-	h.ServeHTTP(w, httptest.NewRequest("GET", "/api/v1/servers/aigallery/panes/%253/io", nil))
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("relay route must require auth, got %d", w.Code)
+	for _, address := range []string{"io", "conversation"} {
+		w := httptest.NewRecorder()
+		// A plain GET (no Upgrade, no cookie) must be rejected by RequireAuth before
+		// any upgrade is attempted.
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/api/v1/servers/aigallery/panes/%253/"+address, nil))
+		if w.Code != http.StatusUnauthorized {
+			t.Fatalf("relay route %s must require auth, got %d", address, w.Code)
+		}
 	}
 }

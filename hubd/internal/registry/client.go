@@ -288,15 +288,22 @@ func (c *Client) State(ctx context.Context, srv db.Server, target string) (share
 	return st, nil
 }
 
-func (c *Client) Health(ctx context.Context, srv db.Server) bool {
+func (c *Client) Health(ctx context.Context, srv db.Server) (shared.AgentHealth, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/healthz", nil)
 	if err != nil {
-		return false
+		return shared.AgentHealth{}, err
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return false
+		return shared.AgentHealth{}, fmt.Errorf("dial agent %s: %w", srv.ID, err)
 	}
 	defer resp.Body.Close()
-	return resp.StatusCode == http.StatusOK
+	if resp.StatusCode != http.StatusOK {
+		return shared.AgentHealth{}, fmt.Errorf("agent %s health returned %d", srv.ID, resp.StatusCode)
+	}
+	var health shared.AgentHealth
+	if err := json.NewDecoder(resp.Body).Decode(&health); err != nil {
+		return shared.AgentHealth{}, fmt.Errorf("decode agent %s health: %w", srv.ID, err)
+	}
+	return health, nil
 }

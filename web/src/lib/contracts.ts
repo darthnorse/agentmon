@@ -1,12 +1,13 @@
 // Hand-mirrored from Go module `agentmon/shared`. Keep names/shapes in sync.
 export type SessionState = "blocked" | "done" | "working" | "idle" | "unknown";
-export interface Pane { id: string; command: string; cwd: string; width?: number; height?: number; }
+export interface Pane { id: string; command: string; cwd: string; width?: number; height?: number; conversation?: string; }
 export interface Window { id: string; index: string; name: string; panes: Pane[]; }
 export interface Session {
   name: string; server: string; target: string;
   cwd: string; command: string; windows: Window[];
   state?: SessionState;
   sizedBy?: number;
+  canConverse?: boolean;
 }
 // Response of POST /servers/{id}/uploads?name=; path is absolute on that host.
 export interface UploadResponse { path: string; size: number; }
@@ -18,7 +19,9 @@ export interface ReconnectFrame { type: "reconnect"; status: string; }
 // hub's server rollup (mirrors the wire); the desktop sidebar uses it to ORDER
 // session-less server groups blocked-first and, when it is known (≠ unknown), as
 // that group's only header dot — servers with sessions render no header dot.
-export interface ServerSummary { id: string; name: string; labels: string[]; enabled: boolean; state?: SessionState; }
+// `conversations` lists which of claude and codex the server has. It is absent when
+// its agent is too old for conversations or cannot be reached.
+export interface ServerSummary { id: string; name: string; labels: string[]; enabled: boolean; state?: SessionState; conversations?: string[]; }
 // Mirrors the hub's login/me JSON body.
 export interface SessionInfo { principalId: string; username: string; displayName: string; csrfToken: string; mustChangePassword?: boolean; }
 // POST /api/v1/auth/password body.
@@ -29,7 +32,7 @@ export interface StateEventFrame { server: string; target: string; session: stri
 export interface SeenRequest { serverId: string; target: string; sessionName: string; }
 // POST /api/v1/servers/{id}/sessions body (mirrors shared.CreateSessionRequest).
 // Custom commands are accepted end-to-end. The response is a full Session.
-export interface CreateSessionRequest { name: string; cwd?: string; command?: string; }
+export interface CreateSessionRequest { name: string; cwd?: string; command?: string; agent?: string; skipChecks?: boolean; }
 // POST /api/v1/servers/{id}/sessions/rename body (mirrors shared.RenameSessionRequest).
 // `to` is validated by the same name rule as create. The response is the renamed Session.
 export interface RenameSessionRequest { from: string; to: string; }

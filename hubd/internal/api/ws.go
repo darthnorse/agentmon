@@ -22,6 +22,17 @@ import (
 // before any send-keys. Same shape as the agent's tmux.ValidatePaneID.
 var hubPaneIDRe = regexp.MustCompile(`^%[0-9]+$`)
 
+// PaneAddress is which of a pane's two addresses is relayed. Its value ends the
+// path on the hub and on the agent.
+type PaneAddress string
+
+const (
+	PaneTerminal     PaneAddress = "io"
+	PaneConversation PaneAddress = "conversation"
+)
+
+const conversationsUnsupported = "Update the agent on this server to use conversations."
+
 const (
 	relayWriteWait   = 10 * time.Second
 	relayDialTimeout = 10 * time.Second
@@ -31,7 +42,8 @@ const (
 	// relayAgentReadLimit caps trusted agent→hub frames. The agent sends the whole
 	// scrollback snapshot as one binary message (up to ScrollbackLines, color-escaped),
 	// which can exceed 1 MiB — so this is much larger, but still bounded against a
-	// runaway agent rather than unlimited.
+	// runaway agent rather than unlimited. The first message of a conversation can
+	// also be large.
 	relayAgentReadLimit    = 32 << 20
 	defaultRelayPongWait   = 60 * time.Second
 	defaultRelayPingPeriod = 20 * time.Second // must stay < defaultRelayPongWait
@@ -67,17 +79,17 @@ type relayMsg struct {
 	data []byte
 }
 
-// PaneRelayHandler serves GET /api/v1/servers/{id}/panes/{paneId}/io. RequireAuth
+// PaneRelayHandler serves GET /api/v1/servers/{id}/panes/{paneId}/<address>. RequireAuth
 // has already stamped the principal. It authorizes terminal.write, checks Origin,
 // mints a directive with the per-server signing key, dials the agent's WS carrying
 // it, upgrades the browser, audits terminal.open, and relays frames transparently.
 //
-// When Deps.Bcast is non-nil the handler also resolves which session owns paneID
-// (one HTTP call to d.Agent.Sessions), subscribes to the broadcaster, and enables
-// the injection of {t:"state"} JSON text frames interleaved with binary terminal
-// frames.  If the session lookup fails or the pane is not found, terminal bytes are
+// For a terminal, when Deps.Bcast is non-nil, the handler also resolves which
+// session owns paneID (one HTTP call to d.Agent.Sessions), subscribes to the
+// broadcaster, and enables the injection of {t:"state"} JSON text frames
+// interleaved with binary terminal frames.  If the session lookup fails or the pane is not found, terminal bytes are
 // still relayed normally without state frames.
-func (d Deps) PaneRelayHandler() http.HandlerFunc {
+func (d Deps) PaneRelayHandler(address PaneAddress) http.HandlerFunc {
 	up := websocket.Upgrader{
 		CheckOrigin: func(r *http.Request) bool { return authn.CheckOrigin(r, d.ExternalOrigin) },
 	}
@@ -135,7 +147,7 @@ func (d Deps) PaneRelayHandler() http.HandlerFunc {
 			return
 		}
 
-		agentURL, err := agentWSURL(srv.URL, paneID, target, r.URL.Query().Get("restore") == "1")
+		agentURL, err := agentWSURL(srv.URL, address, paneID, target, r.URL.Query().Get("restore") == "1")
 		if err != nil {
 			log.Printf("relay: agent url (server=%s): %v", id, err)
 			writeJSONError(w, http.StatusInternalServerError, "internal error")
@@ -149,6 +161,10 @@ func (d Deps) PaneRelayHandler() http.HandlerFunc {
 		if err != nil {
 			if resp != nil {
 				log.Printf("relay: dial agent %s: %v (status %d)", id, err, resp.StatusCode)
+				if address == PaneConversation && resp.StatusCode == http.StatusNotFound {
+					writeNoConversation(w, resp)
+					return
+				}
 			} else {
 				log.Printf("relay: dial agent %s: %v", id, err)
 			}
@@ -163,7 +179,11 @@ func (d Deps) PaneRelayHandler() http.HandlerFunc {
 		}
 		defer browser.Close()
 
-		d.Audit.TerminalOpen(r.Context(), p.ID, resource, "rw",
+		mode := "rw"
+		if address == PaneConversation {
+			mode = "conversation"
+		}
+		d.Audit.TerminalOpen(r.Context(), p.ID, resource, mode,
 			authn.ClientIP(r, d.TrustForwardedProto), r.UserAgent())
 		_ = d.Reg.TouchLastSeen(r.Context(), id)
 
@@ -171,7 +191,7 @@ func (d Deps) PaneRelayHandler() http.HandlerFunc {
 		// Only when Bcast is wired up; test setups that don't set Bcast get a plain
 		// M4-style relay with no state-frame injection.
 		var si *relayStateInfo
-		if d.Bcast != nil {
+		if address == PaneTerminal && d.Bcast != nil {
 			sessions, sessErr := d.Agent.Sessions(r.Context(), srv, target)
 			if sessErr == nil {
 				sessName, sessTarget, sessFound := findSessionForPane(sessions, paneID)
@@ -208,6 +228,19 @@ func (d Deps) PaneRelayHandler() http.HandlerFunc {
 	}
 }
 
+// writeNoConversation passes on why an agent has no conversation in a pane. An
+// agent that is too old gives no reason: it does not know the address.
+func writeNoConversation(w http.ResponseWriter, resp *http.Response) {
+	var answer struct {
+		Error string `json:"error"`
+	}
+	if json.NewDecoder(resp.Body).Decode(&answer) != nil || answer.Error == "" {
+		writeJSONError(w, http.StatusNotImplemented, conversationsUnsupported)
+		return
+	}
+	writeJSONError(w, http.StatusNotFound, answer.Error)
+}
+
 // findSessionForPane scans the session list and returns the session name and
 // canonical Target for the first session whose windows contain paneID.
 // Returns ("", "", false) when the pane is not found.
@@ -225,8 +258,8 @@ func findSessionForPane(sessions []shared.Session, paneID string) (sessName, ses
 }
 
 // agentWSURL builds the agent dial URL: scheme http→ws / https→wss, the pane id
-// URL-escaped into the path (%3 → %253), mode pinned to rw.
-func agentWSURL(rawURL, paneID, target string, restore bool) (string, error) {
+// URL-escaped into the path (%3 → %253), a terminal's mode pinned to rw.
+func agentWSURL(rawURL string, address PaneAddress, paneID, target string, restore bool) (string, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return "", err
@@ -239,9 +272,12 @@ func agentWSURL(rawURL, paneID, target string, restore bool) (string, error) {
 		scheme = "wss"
 	}
 	agentURL := scheme + "://" + u.Host + "/panes/" + url.PathEscape(paneID) +
-		"/io?target=" + url.QueryEscape(target) + "&mode=rw"
-	if restore {
-		agentURL += "&restore=1"
+		"/" + string(address) + "?target=" + url.QueryEscape(target)
+	if address == PaneTerminal {
+		agentURL += "&mode=rw"
+		if restore {
+			agentURL += "&restore=1"
+		}
 	}
 	return agentURL, nil
 }

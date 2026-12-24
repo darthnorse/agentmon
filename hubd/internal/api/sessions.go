@@ -123,6 +123,20 @@ func (d Deps) ServerCreateSessionHandler() http.HandlerFunc {
 		if auditTarget == "" {
 			auditTarget = "default"
 		}
+		if req.Agent != "" {
+			// An old agent would ignore the field and open a plain shell. The poller's
+			// copy can be older than an update of the agent.
+			health, err := d.Agent.Health(r.Context(), srv)
+			if err != nil {
+				log.Printf("create-session: agent %s: %v", id, err)
+				writeJSONError(w, http.StatusBadGateway, "agent unavailable")
+				return
+			}
+			if health.Conversations == nil {
+				writeJSONError(w, http.StatusNotImplemented, conversationsUnsupported)
+				return
+			}
+		}
 		resp, err := d.Agent.CreateSession(r.Context(), srv, target, req)
 		if err != nil {
 			switch {

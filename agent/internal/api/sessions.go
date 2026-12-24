@@ -45,6 +45,10 @@ var captureTimeout = 3 * time.Second
 // testable without a real tmux (production binds tmux.DiscoverDetailed + tmux.ExecRunner).
 type Discoverer func(ctx context.Context, opts tmux.DiscoverOpts) (tmux.Discovery, error)
 
+func discoverOpts(cfg config.Config, t config.Target) tmux.DiscoverOpts {
+	return tmux.DiscoverOpts{ServerID: cfg.ServerID, TargetLabel: t.Label, SocketName: t.SocketName}
+}
+
 // SessionsHandler serves GET /sessions?target=<label>. Target resolves via config
 // (empty → default); discovery runs through the injected Discoverer.
 // m is the state machine used to stamp each session's rolled-up state;
@@ -61,11 +65,7 @@ func SessionsHandler(cfg config.Config, discover Discoverer, m *state.Machine, s
 		ctx, cancel := withTmuxTimeout(r)
 		defer cancel()
 		discoveryStartedAt := time.Now()
-		discovery, err := discover(ctx, tmux.DiscoverOpts{
-			ServerID:    cfg.ServerID,
-			TargetLabel: t.Label,
-			SocketName:  t.SocketName,
-		})
+		discovery, err := discover(ctx, discoverOpts(cfg, t))
 		if err != nil {
 			log.Printf("sessions: discovery failed (target=%q): %v", t.Label, err)
 			writeJSONError(w, http.StatusInternalServerError, "discovery failed")

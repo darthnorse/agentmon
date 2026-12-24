@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -339,5 +340,22 @@ func TestServersListSeenProjection(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].State != shared.StateIdle {
 		t.Fatalf("seen list projection: want state=%q, got %+v", shared.StateIdle, got)
+	}
+}
+
+func TestServersPassOnTheirPrograms(t *testing.T) {
+	d := testDeps(registry.New(fakeStore{servers: map[string]db.Server{"s": {ID: "s", Status: "active"}}}))
+	for want, programs := range map[string]*[]string{
+		`"conversations":["claude"]`: {"claude"},
+		`"conversations":[]`:         {},
+		"":                           nil,
+	} {
+		d.Conversations = func(string) *[]string { return programs }
+		w := httptest.NewRecorder()
+		d.ServersHandler()(w, withPrincipal(httptest.NewRequest("GET", "/api/v1/servers", nil), authz.Principal{ID: "u1"}))
+		body := w.Body.String()
+		if want == "" && strings.Contains(body, "conversations") || !strings.Contains(body, want) {
+			t.Errorf("servers = %s, want %q in it", body, want)
+		}
 	}
 }

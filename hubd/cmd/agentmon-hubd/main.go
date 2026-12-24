@@ -125,9 +125,9 @@ func main() {
 		go orchestrator.RunBoardPushDispatcher(ctx, orchestrator.BoardPushDeps{Bcast: boardBcast, Presence: presence, Store: database, Send: pushSender, Now: nowRFC3339})
 	}
 
-	relayCap := authn.NewGauge(32) // Phase 5: ≤32 concurrent terminal relays per principal
+	relayCap := authn.NewGauge(32) // Phase 5: ≤32 concurrent terminal and conversation relays per principal
 
-	apiDeps := api.Deps{DB: database, Reg: reg, Agent: agentClient, Audit: rec, AuditRepo: database, HealthTimeout: 3 * time.Second, TrustForwardedProto: cfg.TrustForwardedProto, Minter: directive.Minter{}, ExternalOrigin: cfg.ExternalOrigin, Proj: proj, Seen: database, Bcast: bcast, SSEHeartbeat: sseHeartbeat(cfg), Push: database, VAPIDPublic: vapid.Public, Presence: presence, RelayCap: relayCap}
+	apiDeps := api.Deps{DB: database, Reg: reg, Agent: agentClient, Audit: rec, AuditRepo: database, HealthTimeout: 3 * time.Second, TrustForwardedProto: cfg.TrustForwardedProto, Minter: directive.Minter{}, ExternalOrigin: cfg.ExternalOrigin, Proj: proj, Seen: database, Bcast: bcast, Conversations: poller.Conversations, SSEHeartbeat: sseHeartbeat(cfg), Push: database, VAPIDPublic: vapid.Public, Presence: presence, RelayCap: relayCap}
 	if orch != nil {
 		apiDeps.Orch = orch
 		apiDeps.WebhookSecret = cfg.GitHub.WebhookSecret

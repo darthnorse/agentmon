@@ -53,6 +53,7 @@ type dialRecord struct {
 	mu                     sync.Mutex
 	auth, directive, reqID string
 	paneID, target, mode   string
+	address                string
 	query                  string
 	got                    [][]byte
 	closed                 chan struct{}
@@ -68,8 +69,9 @@ func (r *dialRecord) append(b []byte) {
 func fakeAgentWS(t *testing.T, rec *dialRecord) *httptest.Server {
 	up := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /panes/{paneId}/io", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /panes/{paneId}/{address}", func(w http.ResponseWriter, r *http.Request) {
 		rec.mu.Lock()
+		rec.address = r.PathValue("address")
 		rec.auth = r.Header.Get("Authorization")
 		rec.directive = r.Header.Get("X-AgentMon-Directive")
 		rec.reqID = r.Header.Get("X-AgentMon-Request-Id")
@@ -133,14 +135,16 @@ func relayDeps(agentURL, bearer, signingKey string, sink audit.Sink) Deps {
 	return d
 }
 
-// relayServer mounts the handler under the real route pattern, injecting principal p.
+// relayServer mounts the handlers under the real route patterns, injecting principal p.
 func relayServer(d Deps, p authz.Principal) *httptest.Server {
 	mux := http.NewServeMux()
-	h := d.PaneRelayHandler()
-	mux.Handle("GET /api/v1/servers/{id}/panes/{paneId}/io",
-		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			h(w, r.WithContext(authn.ContextWithPrincipal(r.Context(), p)))
-		}))
+	for _, address := range []PaneAddress{PaneTerminal, PaneConversation} {
+		h := d.PaneRelayHandler(address)
+		mux.Handle("GET /api/v1/servers/{id}/panes/{paneId}/"+string(address),
+			http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				h(w, r.WithContext(authn.ContextWithPrincipal(r.Context(), p)))
+			}))
+	}
 	return httptest.NewServer(mux)
 }
 
@@ -392,10 +396,16 @@ func TestRelayStaysOpenWhileActiveBeyondPongWait(t *testing.T) {
 }
 
 func TestRelayRelaysLargeAgentSnapshot(t *testing.T) {
+	for _, address := range []PaneAddress{PaneTerminal, PaneConversation} {
+		t.Run(string(address), func(t *testing.T) { relayLargeAgentMessage(t, address) })
+	}
+}
+
+func relayLargeAgentMessage(t *testing.T, address PaneAddress) {
 	const size = 2 << 20 // 2 MiB, above the old 1<<20 browser-side limit
 	up := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /panes/{paneId}/io", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /panes/{paneId}/"+string(address), func(w http.ResponseWriter, r *http.Request) {
 		c, err := up.Upgrade(w, r, nil)
 		if err != nil {
 			return
@@ -416,7 +426,7 @@ func TestRelayRelaysLargeAgentSnapshot(t *testing.T) {
 	hub := relayServer(d, authz.Principal{ID: "u1"})
 	defer hub.Close()
 
-	c, _, err := dialBrowser(t, hub, "/api/v1/servers/aigallery/panes/%253/io?target=default", testOrigin)
+	c, _, err := dialBrowser(t, hub, "/api/v1/servers/aigallery/panes/%253/"+string(address)+"?target=default", testOrigin)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -700,5 +710,178 @@ func TestRelayForwardsRestoreOnlyWhenAsked(t *testing.T) {
 		rec.mu.Unlock()
 		hub.Close()
 		agent.Close()
+	}
+}
+
+const conversationPath = "/api/v1/servers/aigallery/panes/%253/conversation?target=default"
+
+func TestConversationRelay(t *testing.T) {
+	rec := &dialRecord{}
+	agent := fakeAgentWS(t, rec)
+	defer agent.Close()
+	sink := &recSink{}
+	hub := relayServer(relayDeps(agent.URL, "bearer-xyz", "sk-123", sink), authz.Principal{ID: "u1"})
+	defer hub.Close()
+
+	c, _, err := dialBrowser(t, hub, conversationPath, testOrigin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, data, err := c.ReadMessage(); err != nil || string(data) != "SNAP" {
+		t.Fatalf("first frame %q, %v", data, err)
+	}
+	const sent = `{"t":"send","id":"1","text":"hi"}`
+	if err := c.WriteMessage(websocket.TextMessage, []byte(sent)); err != nil {
+		t.Fatal(err)
+	}
+	if kind, data, err := c.ReadMessage(); err != nil || kind != websocket.TextMessage || string(data) != sent {
+		t.Fatalf("echo %d %q, %v", kind, data, err)
+	}
+
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if rec.address != "conversation" || rec.paneID != "%3" || rec.query != "target=default" {
+		t.Errorf("the agent was asked for pane %q, address %q, query %q", rec.paneID, rec.address, rec.query)
+	}
+	if rec.auth != "Bearer bearer-xyz" {
+		t.Errorf("Authorization %q", rec.auth)
+	}
+	dir := verifyMinted(t, rec.directive, []byte("sk-123"))
+	if dir.Mode != "rw" || dir.Action != "terminal.write" || dir.Resource != shared.PaneID("aigallery", "default", "%3") {
+		t.Errorf("directive %+v", dir)
+	}
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+	if len(sink.rows) != 1 || sink.rows[0].Action != "terminal.open" || sink.rows[0].Meta != "conversation" ||
+		sink.rows[0].Resource != shared.PaneID("aigallery", "default", "%3") {
+		t.Errorf("audited %+v", sink.rows)
+	}
+}
+
+func TestConversationRelayRefusals(t *testing.T) {
+	rec := &dialRecord{}
+	agent := fakeAgentWS(t, rec)
+	defer agent.Close()
+	for name, c := range map[string]struct {
+		principal, path, origin string
+		want                    int
+		audited                 string
+	}{
+		"not allowed":    {"", conversationPath, testOrigin, 403, "terminal.write"},
+		"wrong origin":   {"u1", conversationPath, "http://evil.example", 403, ""},
+		"unknown server": {"u1", "/api/v1/servers/nope/panes/%253/conversation", testOrigin, 404, ""},
+		"bad pane":       {"u1", "/api/v1/servers/aigallery/panes/3/conversation", testOrigin, 400, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sink := &recSink{}
+			hub := relayServer(relayDeps(agent.URL, "b", "k", sink), authz.Principal{ID: c.principal})
+			defer hub.Close()
+			_, resp, err := dialBrowser(t, hub, c.path, c.origin)
+			if err == nil || resp == nil || resp.StatusCode != c.want {
+				t.Fatalf("answered %v, %v, want %d", resp, err, c.want)
+			}
+			if got := strings.Join(sink.actions(), " "); got != c.audited {
+				t.Errorf("audited %q, want %q", got, c.audited)
+			}
+		})
+	}
+	if rec.address != "" {
+		t.Error("a refused request reached the agent")
+	}
+}
+
+func TestTerminalsAndConversationsShareTheCap(t *testing.T) {
+	agent := fakeAgentWS(t, &dialRecord{})
+	defer agent.Close()
+	d := relayDeps(agent.URL, "b", "k", &recSink{})
+	d.RelayCap = authn.NewGauge(32)
+	hub := relayServer(d, authz.Principal{ID: "u1"})
+	defer hub.Close()
+	paths := []string{conversationPath, "/api/v1/servers/aigallery/panes/%253/io?target=default"}
+	for i := range 32 {
+		c, _, err := dialBrowser(t, hub, paths[i%2], testOrigin)
+		if err != nil {
+			t.Fatalf("connection %d: %v", i+1, err)
+		}
+		defer c.Close()
+	}
+	for _, path := range paths {
+		_, resp, err := dialBrowser(t, hub, path, testOrigin)
+		if err == nil || resp == nil || resp.StatusCode != http.StatusTooManyRequests {
+			t.Errorf("33rd connection, to %s: %v, %v, want 429", path, resp, err)
+		}
+	}
+}
+
+func TestConversationRelayAddsNoStateFrames(t *testing.T) {
+	agent := fakeAgentWS(t, &dialRecord{})
+	defer agent.Close()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /sessions", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"sessions":[{"name":"s","target":"default","windows":[{"panes":[{"id":"%3"}]}]}]}`))
+	})
+	mux.Handle("/", agent.Config.Handler)
+	withSessions := httptest.NewServer(mux)
+	defer withSessions.Close()
+	d := relayDeps(withSessions.URL, "b", "k", &recSink{})
+	d.Bcast = state.NewBroadcaster()
+	hub := relayServer(d, authz.Principal{ID: "u1"})
+	defer hub.Close()
+
+	c, _, err := dialBrowser(t, hub, conversationPath, testOrigin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, _, err := c.ReadMessage(); err != nil {
+		t.Fatal(err)
+	}
+	d.Bcast.Publish(state.Change{ServerID: "aigallery", Target: "default", Session: "s", Global: shared.StateDone})
+	if err := c.WriteMessage(websocket.TextMessage, []byte("mine")); err != nil {
+		t.Fatal(err)
+	}
+	if _, data, err := c.ReadMessage(); err != nil || string(data) != "mine" {
+		t.Fatalf("got %q, %v, want only the agent's frames", data, err)
+	}
+}
+
+func TestRelayWhenTheAgentAnswers404(t *testing.T) {
+	const noConversation = "this pane is not a conversation"
+	oldAgent := httptest.NewServer(http.NewServeMux())
+	defer oldAgent.Close()
+	newAgent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeJSONError(w, http.StatusNotFound, noConversation)
+	}))
+	defer newAgent.Close()
+	for name, c := range map[string]struct {
+		agent, path string
+		want        int
+		message     string
+	}{
+		"old agent":                {oldAgent.URL, conversationPath, 501, "Update the agent on this server to use conversations."},
+		"no conversation":          {newAgent.URL, conversationPath, 404, noConversation},
+		"terminal of an old agent": {oldAgent.URL, "/api/v1/servers/aigallery/panes/%253/io", 502, "agent unavailable"},
+		"no terminal":              {newAgent.URL, "/api/v1/servers/aigallery/panes/%253/io", 502, "agent unavailable"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sink := &recSink{}
+			hub := relayServer(relayDeps(c.agent, "b", "k", sink), authz.Principal{ID: "u1"})
+			defer hub.Close()
+			_, resp, err := dialBrowser(t, hub, c.path, testOrigin)
+			if err == nil || resp == nil || resp.StatusCode != c.want {
+				t.Fatalf("answered %v, %v, want %d", resp, err, c.want)
+			}
+			var body struct{ Error string }
+			_ = json.NewDecoder(resp.Body).Decode(&body)
+			if body.Error != c.message {
+				t.Errorf("message %q, want %q", body.Error, c.message)
+			}
+			if got := sink.actions(); len(got) != 0 {
+				t.Errorf("audited %v though nothing was opened", got)
+			}
+		})
 	}
 }

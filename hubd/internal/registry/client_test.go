@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 	"time"
 
@@ -23,7 +24,9 @@ func fakeAgent(t *testing.T, wantToken string) *httptest.Server {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"sessions":[{"name":"proj","server":"WRONG","target":"default","cwd":"/home/dev/proj","command":"claude","windows":[]}]}`))
 	})
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"ok":true,"version":"1"}`))
+	})
 	return httptest.NewServer(mux)
 }
 
@@ -95,12 +98,38 @@ func TestClientHealth(t *testing.T) {
 	ts := fakeAgent(t, "tok-a")
 	defer ts.Close()
 	c := NewClient(2 * time.Second)
-	if !c.Health(context.Background(), db.Server{URL: ts.URL}) {
-		t.Fatal("healthy agent must report true")
+	if h, err := c.Health(context.Background(), db.Server{URL: ts.URL}); err != nil || !h.OK || h.Version != "1" {
+		t.Fatalf("healthy agent = %+v, %v", h, err)
 	}
 	ts.Close()
-	if c.Health(context.Background(), db.Server{URL: ts.URL}) {
-		t.Fatal("dead agent must report false")
+	if _, err := c.Health(context.Background(), db.Server{URL: ts.URL}); err == nil {
+		t.Fatal("dead agent must be an error")
+	}
+}
+
+func TestClientHealthTellsOldAgentsFromThoseWithoutPrograms(t *testing.T) {
+	for body, want := range map[string]*[]string{
+		`{"ok":true}`:                            nil,
+		`{"ok":true,"conversations":[]}`:         {},
+		`{"ok":true,"conversations":["claude"]}`: {"claude"},
+	} {
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(body)) }))
+		h, err := NewClient(2*time.Second).Health(context.Background(), db.Server{URL: ts.URL})
+		ts.Close()
+		if err != nil || !reflect.DeepEqual(h.Conversations, want) {
+			t.Errorf("%s: %v, %v, want %v", body, h.Conversations, err, want)
+		}
+	}
+}
+
+func TestClientHealthNeedsA200(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		w.Write([]byte(`{"ok":true}`))
+	}))
+	defer ts.Close()
+	if _, err := NewClient(2*time.Second).Health(context.Background(), db.Server{URL: ts.URL}); err == nil {
+		t.Fatal("a 503 must be an error")
 	}
 }
 

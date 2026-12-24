@@ -20,6 +20,9 @@ type ServerSummary struct {
 	Labels  []string     `json:"labels"`
 	Enabled bool         `json:"enabled"`
 	State   shared.State `json:"state,omitempty"`
+	// Conversations is that of shared.AgentHealth, and also nil while the server
+	// cannot be reached.
+	Conversations *[]string `json:"conversations,omitempty"`
 }
 
 type ServerDetail struct {

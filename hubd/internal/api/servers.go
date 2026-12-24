@@ -58,11 +58,14 @@ type Deps struct {
 	Push                PushStore          // M9: push_subscriptions persistence
 	VAPIDPublic         string             // M9: VAPID public key served to clients (non-secret)
 	Presence            *state.Presence    // M9: live-SSE presence counter for push de-dup (nil → disabled)
-	RelayCap            *authn.Gauge       // Phase 5: per-principal cap on concurrent terminal relays (nil → unlimited)
+	RelayCap            *authn.Gauge       // Phase 5: per-principal cap on concurrent terminal and conversation relays (nil → unlimited)
 	Orch                OrchestratorAPI
 	WebhookSecret       string
 	BoardBcast          *orchestrator.BoardBroadcaster
 	Contents            ContentsFetcher // sub-3: plan-doc proxy; nil until github.token is set
+
+	// Conversations is state.Poller.Conversations; nil lists none.
+	Conversations func(serverID string) *[]string
 }
 
 // authorizeOr403 resolves the principal from the request context, calls
@@ -121,6 +124,9 @@ func (d Deps) ServersHandler() http.HandlerFunc {
 		}
 		for i := range list {
 			list[i].State = d.serverRollup(r.Context(), p.ID, list[i].ID)
+			if d.Conversations != nil {
+				list[i].Conversations = d.Conversations(list[i].ID)
+			}
 		}
 		writeJSON(w, http.StatusOK, list)
 	}
@@ -146,6 +152,7 @@ func (d Deps) ServerHandler() http.HandlerFunc {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), d.HealthTimeout)
 		defer cancel()
+		_, healthErr := d.Agent.Health(ctx, srv)
 		// serverRollup's seen lookups use r.Context() (SQLite reads), not the
 		// agent health-check timeout ctx — otherwise a slow Health() probe could
 		// exhaust the deadline and silently drop the seen projection.
@@ -154,7 +161,7 @@ func (d Deps) ServerHandler() http.HandlerFunc {
 			Name:    srv.Name,
 			Labels:  registry.LabelsOrEmpty(srv.Labels),
 			Enabled: true,
-			Healthy: d.Agent.Health(ctx, srv),
+			Healthy: healthErr == nil,
 			State:   d.serverRollup(r.Context(), p.ID, srv.ID),
 		})
 	}

@@ -973,3 +973,67 @@ func doKillAs(t *testing.T, d Deps, p authz.Principal, id, body string) *httptes
 	mux.ServeHTTP(rr, req)
 	return rr
 }
+
+func TestServerCreateConversation(t *testing.T) {
+	const wanted = `{"name":"newproj","agent":"claude","skipChecks":true}`
+	for name, c := range map[string]struct {
+		health       string // empty: health cannot be had
+		body         string
+		agentAnswers int
+		want         int
+		created      bool
+	}{
+		"new agent":                  {`{"ok":true,"conversations":["claude"]}`, wanted, 200, 201, true},
+		"old agent":                  {`{"ok":true}`, wanted, 200, 501, false},
+		"no health":                  {"", wanted, 200, 502, false},
+		"health that is not JSON":    {"ok", wanted, 200, 502, false},
+		"new agent without programs": {`{"ok":true,"conversations":[]}`, wanted, 400, 400, true},
+		"terminal on an old agent":   {`{"ok":true}`, `{"name":"newproj"}`, 200, 201, true},
+		"terminal without health":    {"", `{"name":"newproj"}`, 200, 201, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var sent string
+			mux := http.NewServeMux()
+			mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+				if c.health == "" {
+					w.WriteHeader(http.StatusInternalServerError)
+				}
+				_, _ = w.Write([]byte(c.health))
+			})
+			mux.HandleFunc("POST /sessions", func(w http.ResponseWriter, r *http.Request) {
+				body, _ := io.ReadAll(r.Body)
+				sent = string(body)
+				w.WriteHeader(c.agentAnswers)
+				_, _ = w.Write([]byte(`{"name":"newproj"}`))
+			})
+			mux.HandleFunc("GET /sessions", func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(createListBody))
+			})
+			agent := httptest.NewServer(mux)
+			defer agent.Close()
+			d := depsWith(db.Server{ID: "server-a", URL: agent.URL, Bearer: "tok-a", Status: "active"})
+			// The poller's copy may be out of date either way.
+			d.Conversations = func(string) *[]string {
+				if c.want == http.StatusNotImplemented {
+					return &[]string{"claude"}
+				}
+				return nil
+			}
+			r, w := createReq(t, "server-a", "", c.body)
+			d.ServerCreateSessionHandler()(w, r)
+			if w.Code != c.want {
+				t.Errorf("answered %d %s, want %d", w.Code, w.Body, c.want)
+			}
+			if c.want == http.StatusNotImplemented && !strings.Contains(w.Body.String(), "Update the agent on this server to use conversations.") {
+				t.Errorf("message %s", w.Body)
+			}
+			want := ""
+			if c.created {
+				want = c.body
+			}
+			if sent != want {
+				t.Errorf("the agent was asked to create %q, want %q", sent, want)
+			}
+		})
+	}
+}

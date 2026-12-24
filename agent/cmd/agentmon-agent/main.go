@@ -119,9 +119,10 @@ func main() {
 	mux.Handle("GET /state", api.RequireBearer(cfg.HubToken, api.StateHandler(cfg, machine)))
 	mux.Handle("GET /orchestrator/reports", api.RequireBearer(cfg.HubToken, report.DrainHandler(cfg, reportStore)))
 
+	verifier := directive.NewVerifier(cfg.ServerID, []byte(cfg.DirectiveKey), nil)
 	paneIO := &api.PaneIO{
 		Cfg:      cfg,
-		Verifier: directive.NewVerifier(cfg.ServerID, []byte(cfg.DirectiveKey), nil),
+		Verifier: verifier,
 		Run:      tmux.ExecRunner,
 		Capture:  tmux.CapturePane,
 		NewClient: func(ctx context.Context, socket, session, pane string) (api.PaneConn, error) {
@@ -131,6 +132,7 @@ func main() {
 		Sizers: sizers,
 	}
 	mux.Handle("GET /panes/{paneId}/io", api.RequireBearer(cfg.HubToken, paneIO.Handler()))
+	mux.Handle("GET /panes/{paneId}/conversation", api.RequireBearer(cfg.HubToken, api.ConversationHandler(cfg, verifier, discover)))
 
 	if home, err := os.UserHomeDir(); err != nil {
 		log.Printf("uploads disabled: %v", err)

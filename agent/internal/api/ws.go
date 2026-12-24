@@ -26,6 +26,10 @@ var wsUpgrader = websocket.Upgrader{CheckOrigin: func(*http.Request) bool { retu
 // racy-but-working behavior, never block the terminal open. Var so tests shorten it.
 var attachWait = 2 * time.Second
 
+// pingPeriod must stay below the hub's 60 s limit for a silent connection. Var so
+// tests shorten it.
+var pingPeriod = 20 * time.Second
+
 // PaneConn is the slice of *tmux.ControlClient the WS handler needs; injected so
 // the handler is unit-testable without a real tmux.
 type PaneConn interface {
@@ -49,16 +53,37 @@ type PaneIO struct {
 	Sizers    *Sizers // nil → not tracked
 }
 
+// requestedPane is the pane that a request is for. If it is not ok, the request
+// has been answered.
+func requestedPane(w http.ResponseWriter, r *http.Request, cfg config.Config) (target config.Target, paneID string, ok bool) {
+	paneID = r.PathValue("paneId")
+	if !tmux.ValidatePaneID(paneID) {
+		writeJSONError(w, http.StatusBadRequest, "invalid pane id")
+		return target, paneID, false
+	}
+	target, ok = cfg.ResolveTarget(r.URL.Query().Get("target"))
+	if !ok {
+		writeJSONError(w, http.StatusNotFound, "unknown target")
+	}
+	return target, paneID, ok
+}
+
+// directedMode is the mode in which the hub's signed directive lets a request use
+// the pane. If it is not ok, the request has been answered.
+func directedMode(w http.ResponseWriter, r *http.Request, cfg config.Config, v *directive.Verifier, target config.Target, paneID string) (mode string, ok bool) {
+	dir, err := v.Verify(r.Header.Get("X-AgentMon-Directive"), shared.PaneID(cfg.ServerID, target.Label, paneID), target.Label)
+	if err != nil {
+		log.Printf("ws: directive rejected (pane=%s target=%s): %v", paneID, target.Label, err)
+		writeJSONError(w, http.StatusForbidden, "directive rejected")
+		return "", false
+	}
+	return dir.Mode, true
+}
+
 func (h *PaneIO) Handler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		paneID := r.PathValue("paneId")
-		if !tmux.ValidatePaneID(paneID) {
-			writeJSONError(w, http.StatusBadRequest, "invalid pane id")
-			return
-		}
-		target, ok := h.Cfg.ResolveTarget(r.URL.Query().Get("target"))
+		target, paneID, ok := requestedPane(w, r, h.Cfg)
 		if !ok {
-			writeJSONError(w, http.StatusNotFound, "unknown target")
 			return
 		}
 		mode := r.URL.Query().Get("mode")
@@ -67,16 +92,13 @@ func (h *PaneIO) Handler() http.HandlerFunc {
 			return
 		}
 
-		wantResource := shared.PaneID(h.Cfg.ServerID, target.Label, paneID)
-		dir, err := h.Verifier.Verify(r.Header.Get("X-AgentMon-Directive"), wantResource, target.Label)
-		if err != nil {
-			log.Printf("ws: directive rejected (pane=%s target=%s): %v", paneID, target.Label, err)
-			writeJSONError(w, http.StatusForbidden, "directive rejected")
+		directed, ok := directedMode(w, r, h.Cfg, h.Verifier, target, paneID)
+		if !ok {
 			return
 		}
 		// The signed directive's mode is authoritative; the URL mode must agree.
-		if dir.Mode != mode {
-			log.Printf("ws: url mode %q != directive mode %q", mode, dir.Mode)
+		if directed != mode {
+			log.Printf("ws: url mode %q != directive mode %q", mode, directed)
 			writeJSONError(w, http.StatusForbidden, "mode mismatch")
 			return
 		}
@@ -144,7 +166,7 @@ func (h *PaneIO) Handler() http.HandlerFunc {
 
 		// 3) reader: binary input (rw only) + JSON control (resize).
 		sizing := false
-		readPump(cancel, conn, cc, dir.Mode, func() {
+		readPump(cancel, conn, cc, directed, func() {
 			if h.Sizers != nil && !sizing {
 				sizing = true
 				h.Sizers.Add(target.Label, paneID)
@@ -166,7 +188,7 @@ func writePump(ctx context.Context, cancel context.CancelFunc, conn *websocket.C
 	// from this writer goroutine while readPump is in ReadMessage). It unblocks the
 	// read with an error; the handler's own deferred conn.Close() is then a no-op.
 	defer conn.Close()
-	ping := time.NewTicker(20 * time.Second)
+	ping := time.NewTicker(pingPeriod)
 	defer ping.Stop()
 	for {
 		select {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -701,5 +702,33 @@ func TestATooLongSocketPathIsNamed(t *testing.T) {
 	err := Serve(t.Context(), path, c, &fakeAdapter{c: c})
 	if err == nil || !strings.Contains(err.Error(), path) {
 		t.Errorf("a path of %d bytes gave %v", len(path), err)
+	}
+}
+
+func TestDialGivesUpOnAProgramThatHangs(t *testing.T) {
+	was := handshakeTimeout
+	handshakeTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { handshakeTimeout = was })
+	path := socketPath(t)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	socket, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer socket.Close()
+	dialled := make(chan error, 1)
+	go func() {
+		_, err := Dial(context.Background(), path)
+		dialled <- err
+	}()
+	select {
+	case err := <-dialled:
+		if err == nil {
+			t.Fatal("connected to a program that never answered")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("still waiting for the program")
 	}
 }
