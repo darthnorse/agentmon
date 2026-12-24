@@ -14,6 +14,7 @@ import (
 
 	"agentmon/agent/internal/config"
 	"agentmon/agent/internal/conversation"
+	"agentmon/agent/internal/conversation/claude"
 	"agentmon/agent/internal/state"
 	"agentmon/agent/internal/tmux"
 	"agentmon/shared"
@@ -23,7 +24,11 @@ import (
 // the tests.
 var quitTimeout = 15 * time.Second
 
-var errNoAnswer = errors.New("The conversation does not answer.")
+// Shown to the user as they are.
+var (
+	errNoAnswer  = errors.New("The conversation does not answer.")
+	errUnknownID = conversation.Refusal("AgentMon does not know which conversation runs in this terminal.")
+)
 
 // ViewHandler serves POST /sessions/view?target=<label>, which goes on with the
 // session's conversation in the other view, in the same pane. The machine is
@@ -134,13 +139,19 @@ func (c Conversations) view(ctx context.Context, run tmux.Runner, m *state.Machi
 	if err != nil {
 		return err
 	}
+	s, _ := m.Pane(opts.TargetLabel, pane.ID)
 	if !req.Stop {
-		switch s, _ := m.Pane(opts.TargetLabel, pane.ID); s {
+		switch s {
 		case shared.StateWorking, shared.StateBlocked:
 			return conversation.ErrBusy
 		case shared.StateUnknown:
 			return conversation.Refusal("AgentMon does not know whether the agent is working.")
 		}
+	}
+	// Hooks also speak for an agent that Claude runs itself, with the id of that one.
+	// Idle, Claude may have no history yet, as nothing was said.
+	if pane.Command == "claude" && s != shared.StateIdle && !claude.Stored(c.ClaudeHome, start.ID) {
+		return errUnknownID
 	}
 	start.Mode = cmp.Or(start.Mode, agents[pane.Command].asksFirst) // the host's own mode may allow more
 	processes, err := tmux.PaneProcesses(ctx, run, opts.SocketName, pane.ID)
@@ -171,7 +182,7 @@ func (c Conversations) fromTerminal(m *state.Machine, target string, session sha
 	id, mode, model := m.Known(target, pane.ID)
 	s, _ := m.Pane(target, pane.ID)
 	if id == "" || agents[pane.Command].startIsHeard && s == shared.StateUnknown {
-		return refuse("AgentMon does not know which conversation runs in this terminal.")
+		return shared.Pane{}, conversation.Start{}, errUnknownID
 	}
 	if !slices.Contains(c.Found(), pane.Command) {
 		return refuse(pane.Command + " was not found on this host")

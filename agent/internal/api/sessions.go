@@ -136,6 +136,8 @@ type Conversations struct {
 	Sockets string          // folder of their sockets
 	Found   func() []string // which of claude and codex the host has
 	Root    bool            // the agent, and so the programs, run as root
+	// ClaudeHome is where Claude keeps its histories.
+	ClaudeHome string
 	// Create is SessionCreator for a conversation: production binds
 	// tmux.CreateConversation + tmux.ExecRunner.
 	Create func(ctx context.Context, socket, name, cwd, command string, m tmux.Mark) error

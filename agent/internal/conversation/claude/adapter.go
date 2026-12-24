@@ -38,9 +38,9 @@ func (a *adapter) Start(ctx context.Context, s conversation.Start) error {
 	if s.ID == "" {
 		s.ID = conversation.NewID()
 	}
-	items, folder, err := history(claudeHome(), s.ID)
+	items, folder, err := history(Home(), s.ID)
 	s.Folder, s.Mode = cmp.Or(folder, s.Folder), usual(s.Mode)
-	modes := availableModes(settingsFiles(claudeHome(), s.Folder, managedSettings()))
+	modes := availableModes(settingsFiles(Home(), s.Folder, managedSettings()))
 	// Also when it fails: these are what the next start is given.
 	a.c.Update(func(state *conversation.State) {
 		state.Start = s

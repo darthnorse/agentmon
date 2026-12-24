@@ -253,7 +253,7 @@ func TestAnIDWithoutAHistoryStartsFresh(t *testing.T) {
 
 func TestAHistoryThatCannotBeReadEndsTheStart(t *testing.T) {
 	conversationtest.NewHome(t)
-	projects := filepath.Join(claudeHome(), "projects")
+	projects := filepath.Join(Home(), "projects")
 	if err := os.MkdirAll(filepath.Dir(projects), 0o700); err != nil {
 		t.Fatal(err)
 	}

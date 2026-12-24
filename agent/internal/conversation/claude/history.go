@@ -15,7 +15,8 @@ import (
 	"agentmon/agent/internal/conversation"
 )
 
-func claudeHome() string {
+// Home is the folder in which Claude keeps its settings and histories.
+func Home() string {
 	return cmp.Or(os.Getenv("CLAUDE_CONFIG_DIR"), filepath.Join(os.Getenv("HOME"), ".claude"))
 }
 
@@ -45,6 +46,15 @@ func history(home, id string) (items []conversation.Item, folder string, err err
 	}
 	p.steps.EndAll()
 	return items, folder, nil
+}
+
+// Stored says whether Claude has a history of this conversation.
+func Stored(home, id string) bool {
+	file, err := find(home, id)
+	if err == nil {
+		file.Close()
+	}
+	return !errors.Is(err, fs.ErrNotExist)
 }
 
 func find(home, id string) (*os.File, error) {

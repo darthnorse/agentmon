@@ -54,9 +54,10 @@ func newViewHost(t *testing.T) *viewHost {
 		t: t, home: home, folder: filepath.Join(home, "it's here"), machine: state.New(nil),
 		target: config.Target{Label: "default", SocketName: filepath.Base(home)},
 		conversations: Conversations{
-			Program: agent,
-			Sockets: filepath.Join(home, "sockets"),
-			Found:   func() []string { return []string{"claude", "codex"} },
+			Program:    agent,
+			Sockets:    filepath.Join(home, "sockets"),
+			Found:      func() []string { return []string{"claude", "codex"} },
+			ClaudeHome: filepath.Join(home, ".claude"),
 		},
 	}
 	h.watcher = conversation.NewWatcher(h.machine)
@@ -649,6 +650,24 @@ func TestAWorkingTerminalCanBeStopped(t *testing.T) {
 	h.switched(stopForAConversation)
 	if now := h.connect().Now(); now.ID != id {
 		t.Errorf("started %+v", now.Start)
+	}
+}
+
+func TestTheIDOfAnAgentThatClaudeRanIsNotUsed(t *testing.T) {
+	t.Parallel()
+	h := newViewHost(t)
+	id := talked(h.converse("claude", conversation.Start{})).Now().ID
+	h.switched(toTerminal)
+	h.untilShown("resume " + id)
+	for _, event := range []state.Event{{Name: "Stop", ClaudeSessionID: id}, {Name: "PreToolUse", ClaudeSessionID: "another"}, {Name: "Stop", ClaudeSessionID: "another"}} {
+		event.Target, event.Pane = "default", h.pane("pane_id")
+		h.machine.Apply(event)
+	}
+	for _, body := range []string{toConversation, stopForAConversation} {
+		h.refused(body, http.StatusConflict, unknownConversation)
+	}
+	if runs := h.pane("pane_current_command"); runs != "claude" {
+		t.Errorf("the pane runs %s", runs)
 	}
 }
 
