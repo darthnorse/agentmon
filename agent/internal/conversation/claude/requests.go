@@ -337,7 +337,7 @@ func (q *request) describeTool() *conversation.Request {
 	}
 	card.Text = conversation.Paragraphs(q.Description, reason, notes)
 	card.Choices = []conversation.Choice{{ID: "allow", Label: "Allow"}}
-	if wider := q.wider(); wider != nil {
+	if wider, _ := q.wider(); wider != nil {
 		card.Choices = append(card.Choices, *wider)
 	}
 	card.Choices = append(card.Choices, conversation.Choice{ID: "deny", Label: "Don't allow"})
@@ -363,25 +363,48 @@ func describeQuestions(list json.RawMessage) *conversation.Request {
 	return card
 }
 
-// wider is the button for Claude's first suggestion. It is nil when its label
-// could not say how far the suggestion reaches.
-func (q *request) wider() *conversation.Choice {
+// suggestion is one of those that Claude makes for what to allow from now on.
+type suggestion struct {
+	Type        string `json:"type"`
+	Destination string `json:"destination"`
+	Behavior    string `json:"behavior"`
+	Mode        string `json:"mode"`
+	Rules       []struct {
+		Tool    string `json:"toolName"`
+		Content string `json:"ruleContent"`
+	} `json:"rules"`
+	Folders []string `json:"directories"`
+}
+
+// wider is the button for Claude's first suggestion, and what Claude is told with
+// it. Both are nil when the label could not say how far the suggestion reaches.
+func (q *request) wider() (*conversation.Choice, []any) {
 	if q.dangerous() || q.NoRule || len(q.Suggestions) == 0 {
-		return nil
+		return nil, nil
 	}
-	var s struct {
-		Type        string `json:"type"`
-		Destination string `json:"destination"`
-		Behavior    string `json:"behavior"`
-		Mode        string `json:"mode"`
-		Rules       []struct {
-			Tool    string `json:"toolName"`
-			Content string `json:"ruleContent"`
-		} `json:"rules"`
-		Folders []string `json:"directories"`
-	}
+	var s suggestion
 	if json.Unmarshal(q.Suggestions[0], &s) != nil {
-		return nil
+		return nil, nil
+	}
+	permissions := []any{q.Suggestions[0]}
+	var outside []string
+	for _, other := range q.Suggestions[1:] {
+		var folder suggestion
+		if json.Unmarshal(other, &folder) != nil || folder.Type != "addDirectories" || folder.Destination != "session" {
+			continue
+		}
+		// Without it Claude asks again, as the path is outside of the project. It
+		// lasts for the conversation, so a rule must not promise more.
+		for _, path := range folder.Folders {
+			outside = append(outside, "the folder "+path)
+		}
+		permissions = append(permissions, other)
+		if s.Type == "addRules" {
+			var rule map[string]any
+			json.Unmarshal(q.Suggestions[0], &rule)
+			s.Destination, rule["destination"] = "session", "session"
+			permissions[0] = rule
+		}
 	}
 	var label string
 	var reach []string
@@ -414,9 +437,9 @@ func (q *request) wider() *conversation.Choice {
 		reach = s.Folders
 	}
 	if label == "" {
-		return nil
+		return nil, nil
 	}
-	return &conversation.Choice{ID: "always", Label: label, Detail: strings.Join(reach, ", ")}
+	return &conversation.Choice{ID: "always", Label: label, Detail: strings.Join(append(reach, outside...), ", ")}, permissions
 }
 
 // answer gives what Claude is told, and the outcome.
@@ -441,7 +464,8 @@ func (q *request) answer(a conversation.Answer) (answer map[string]any, outcome 
 	case "allow":
 		answer = allow(q.Input)
 	case "always":
-		answer = allow(q.Input, q.Suggestions[0])
+		_, permissions := q.wider()
+		answer = allow(q.Input, permissions...)
 	case "edits":
 		answer = allow(q.Input, modeForSession(editsFreely))
 	case "ask":

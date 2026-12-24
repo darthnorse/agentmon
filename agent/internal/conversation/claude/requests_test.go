@@ -130,6 +130,36 @@ func TestTheWiderAllow(t *testing.T) {
 	}
 }
 
+// Claude asks again for a path outside the project's folder unless it gets the
+// folder too, which it suggests only for the conversation.
+func TestTheWiderAllowOutsideTheFolder(t *testing.T) {
+	const folder = `{"type":"addDirectories","directories":["/data"],"destination":"session"}`
+	for _, c := range []struct{ suggestion, label, sent string }{
+		{`{"type":"addRules","behavior":"allow","rules":[{"toolName":"Bash","ruleContent":"touch /data/a"}],"destination":"localSettings"}`,
+			"always: Allow for this conversation touch /data/a, the folder /data",
+			`{"behavior":"allow","destination":"session","rules":[{"ruleContent":"touch /data/a","toolName":"Bash"}],"type":"addRules"}`},
+		{`{"type":"setMode","mode":"acceptEdits","destination":"session"}`,
+			"always: Allow all edits in this conversation the folder /data",
+			`{"type":"setMode","mode":"acceptEdits","destination":"session"}`},
+		{`{"type":"newKind"}`, "", ""},
+	} {
+		a := asking(t, turnBegins, `{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"x"},"permission_suggestions":[`+c.suggestion+`,`+folder+`]}}`)
+		id, got := a.Request()
+		if c.label == "" {
+			if len(got.Choices) != 2 {
+				t.Errorf("%s: offers %q", c.suggestion, conversationtest.Labels(got.Choices))
+			}
+			continue
+		}
+		if labels := conversationtest.Labels(got.Choices); labels[1] != c.label {
+			t.Errorf("offers %q, want %q", labels, c.label)
+		}
+		a.Answer(id, "always")
+		a.UntilOutcome(id, "always")
+		a.checkAnswers(answerTo("r1", `{"behavior":"allow","updatedInput":{"command":"x"},"updatedPermissions":[`+c.sent+`,`+folder+`]}`))
+	}
+}
+
 func TestOnlyWhatIsOfferedCanBeChosen(t *testing.T) {
 	a := asking(t, turnBegins, bash("r1", "ls"))
 	id, _ := a.Request()
