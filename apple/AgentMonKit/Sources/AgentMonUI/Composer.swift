@@ -7,7 +7,9 @@ struct Composer: View {
     let workspace: Workspace
     let ref: PaneRef
     /// With one line of text.
-    static let minHeight = MessageButton.length + padding.top + padding.bottom + margins.bottom
+    static func minHeight(fontSize: CGFloat) -> CGFloat {
+        MessageTextView.height(lines: 1, .systemFont(ofSize: fontSize)) + padding.top + padding.bottom + margins.bottom
+    }
     private static let padding = EdgeInsets(top: 3, leading: 2, bottom: 3, trailing: 6)
     private static let margins = EdgeInsets(top: 0, leading: 10, bottom: 10, trailing: 10)
     @ScaledMetric private var scale = 1.0

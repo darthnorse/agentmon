@@ -61,6 +61,11 @@ import TestSupport
         try await screen.rests()
     }
 
+    /// Below the last text can be the working line or a closed activity.
+    private func expectTheEnd(_ comment: Comment? = nil, at location: SourceLocation = #_sourceLocation) {
+        #expect((13..<80).contains(screen.endsAbove), comment, sourceLocation: location)
+    }
+
     /// Where a text that starts so is, from the top of the window.
     private func place(_ start: String) -> CGFloat? { screen.place(start) }
 
@@ -70,7 +75,7 @@ import TestSupport
 
     @Test func itOpensAtTheLatest() async throws {
         try await open(messages(0..<100))
-        #expect(screen.spaceBelow < 1)
+        expectTheEnd()
         #expect(place("Message 99.") != nil)
     }
 
@@ -79,14 +84,21 @@ import TestSupport
         for _ in 0..<20 {
             receive(.text(id: "m99", "More words, enough of them for another line of text in here. "))
             try await screen.rests()
-            #expect(screen.spaceBelow < 1)
+            expectTheEnd()
         }
-        receive(.item(Item(id: "long", kind: .text, text: String(repeating: "A line.\n", count: 200))))
-        try await screen.rests()
-        #expect(screen.spaceBelow < 1)
         try state("done")
         try await screen.rests()
-        #expect(screen.spaceBelow < 1)
+        expectTheEnd()
+    }
+
+    @Test(arguments: [10, 30, 60, 120, 200]) func soItDoesWhenALongTextComesAtOnce(lines: Int) async throws {
+        try await open(messages(0..<30))
+        receive(.item(Item(id: "long", kind: .text, text: String(repeating: "A line.\n", count: lines))))
+        try await screen.rests()
+        expectTheEnd()
+        receive(.item(message(31)))
+        try await screen.rests()
+        expectTheEnd()
     }
 
     @Test func itStaysAtTheBottomWhenTheMessageBoxGrows() async throws {
@@ -97,7 +109,7 @@ import TestSupport
         for height in [100.0, 300, 0, 20, 40, 60, 0] {
             box.height = height
             try await screen.rests()
-            #expect(screen.spaceBelow < 1, "\(height)")
+            expectTheEnd("\(height)")
         }
     }
 
@@ -106,8 +118,62 @@ import TestSupport
         for number in 0..<30 {
             receive(.item(message(number)))
             try await screen.rests()
-            #expect(screen.spaceBelow < 1)
+            expectTheEnd()
         }
+    }
+
+    private func output(_ lines: Int, cut: Bool = false) -> Item {
+        var step = Item.Step(verb: .run, title: "make", state: .done)
+        step.output = String(repeating: "a line of output\n", count: lines)
+        step.cut = cut
+        return Item(id: "s", kind: .step, step: step)
+    }
+
+    @Test(arguments: [5, 30, 40, 80, 120, 200], [0, 3])
+    func openingOrClosingAnActivityLeavesItsLineWhereItIs(lines: Int, after: Int) async throws {
+        try await open(messages(0..<30) + [output(lines)] + messages(31..<31 + after))
+        expectTheEnd()
+        let before = try #require(place("Message 29."))
+        for _ in 0..<2 {
+            session.opened = ["s"]
+            try await screen.rests()
+            #expect(place("Message 29.").map { abs($0 - before) < 1 } == true)
+            #expect(place("make").map { $0 > before && $0 < screen.height } == true)
+            session.opened = []
+            try await screen.rests()
+            #expect(place("Message 29.").map { abs($0 - before) < 1 } == true)
+            expectTheEnd()
+        }
+        receive(.item(message(40)))
+        try await screen.rests()
+        expectTheEnd()
+    }
+
+    @Test(arguments: [40, 200]) func soDoesShowingAllOfAnOutput(lines: Int) async throws {
+        session.opened = ["s"]
+        try await open(messages(0..<30) + [output(5, cut: true)] + messages(31..<33))
+        let before = try #require(place("make"))
+        let whole = Task { await session.loadWhole("s") }
+        try await eventually { self.connection.sent.contains { $0.t == .open } }
+        receive(.full(output(lines)))
+        #expect(await whole.value != nil)
+        try await screen.rests()
+        #expect(place("make").map { abs($0 - before) < 1 } == true)
+    }
+
+    /// They were asked for before, and the reader has not scrolled.
+    @Test(arguments: [4, 9, 15]) func olderMessagesLeaveAnOpenedActivityInView(count: Int) async throws {
+        try await open(messages(1..<count) + [output(80)], earlier: true)
+        #expect(asked == ["m1"])
+        session.opened = ["s"]
+        try await screen.rests()
+        let before = try #require(place("make"))
+        #expect(before > 0 && before < screen.height)
+        receive(.older(messages(100..<160), earlier: true))
+        try await screen.rests()
+        // At most the row at the top moves into view.
+        #expect(place("make").map { (0..<130).contains($0 - before + 5) } == true)
+        #expect(asked == ["m1"])
     }
 
     @Test func whatIsReadStaysWhileTextComesBelow() async throws {
@@ -121,7 +187,7 @@ import TestSupport
             try await screen.rests()
         }
         #expect(place(reading) == before)
-        #expect(screen.spaceBelow > 1200)
+        #expect(screen.contentHeight - screen.offset - screen.height > 1200)
     }
 
     @Test func reachingTheTopAsksForEachBatchOnce() async throws {
@@ -167,7 +233,7 @@ import TestSupport
         receive(.older(messages(0..<60), earlier: true))
         try await screen.rests()
         #expect(asked == ["s9", "s8"])
-        #expect(screen.spaceBelow < 1)
+        expectTheEnd()
     }
 
     @Test func aPreviewAsksForNothing() async throws {
@@ -222,7 +288,7 @@ import TestSupport
         for status in ["waiting", "done", "idle", "ended"] { #expect(try line(status, running) == nil) }
     }
 
-    @Test func anEndSaysWhyOnceAndOffersToStartAgain() throws {
+    @Test func anEndSaysWhyOnce() throws {
         func reason() -> String? { MessageList(session: session, fontSize: 15).reason }
         session.role = .visible
         let notice = Item(id: "n", kind: .notice, text: "Claude ended: out of memory", offer: .restart)
@@ -233,20 +299,153 @@ import TestSupport
         try state("idle")
         #expect(reason() == nil)
     }
+}
 
-    // MARK: Size
+/// With the message box, in a workspace.
+@MainActor @Suite final class ConversationWindowTests {
+    private let app = AppModel(settings: Settings(UserDefaults(suiteName: UUID().uuidString)!))
+    private let workspace: Workspace
+    private let connection = RecordingConversation()
+    private let screen = Screen()
+    private let talk = PaneRef(serverID: "s1", target: "default", paneID: "%1")
+    private let shell = PaneRef(serverID: "s1", target: "default", paneID: "%2")
+    private let lines = Item(id: "l", kind: .text, text: (1...8).map { "Line \($0)" }.joined(separator: "\n"))
 
-    @Test func aTileHasRoomForEightLines() async throws {
-        for size in [11.0, 15, 24] {
-            let lines = Item(id: "l", kind: .text, text: (1...8).map { "Line \($0)" }.joined(separator: "\n"))
-            screen.resize(height: ConversationView.minHeight(fontSize: size) - Composer.minHeight)
-            session.role = .visible
-            screen.show(MessageList(session: session, fontSize: size).environment(InputRouter()))
-            try state("done", items: [lines])
+    init() throws {
+        app.settings.openPanes = [talk, shell]
+        app.settings.conversationPanes = [talk]
+        let client = HubClient(
+            address: try HubAddress(userInput: "http://localhost:1", allowLocalHTTP: true), tokens: MemoryTokenStore())
+        workspace = Workspace(
+            client: client, fleet: Fleet(client: client), states: SessionStates(), settings: app.settings
+        ) { ref in
+            TerminalSession(ref: ref, connection: RecordingConnection(), snapshot: { Data() }, refresh: {}, onState: { _ in })
+        } makeConversation: { [connection] ref in
+            ConversationSession(ref: ref, connection: connection, refresh: {})
+        } onSeen: { _ in }
+        workspace.presentation = .wide
+    }
+
+    private func show(_ items: [Item]) async throws {
+        screen.show(ConversationView(app: app, workspace: workspace, ref: talk).environment(InputRouter()))
+        try state("idle", items)
+        try await screen.rests()
+    }
+
+    private func state(_ status: String, _ items: [Item]) throws {
+        let json = #"""
+            {"t":"state","version":1,"agent":"claude","id":"a","folder":"/","model":"m","mode":"plan","status":"\#(status)",
+            "since":0,"turns":0,"changes":0,"endedBecause":"","models":[],"modes":[],"commands":[],"tasks":[]}
+            """#
+        guard case .state(let state, _, _) = try #require(IncomingMessage(json)) else { return }
+        connection.onEvent?(.message(.state(state, items: items, earlier: false)))
+    }
+
+    private func messages(_ numbers: Range<Int>) -> [Item] {
+        numbers.map { Item(id: "m\($0)", kind: .text, text: "Message \($0). " + String(repeating: "word ", count: $0 * 7 % 60)) }
+    }
+
+    enum Reader: CaseIterable { case atTheEnd, scrolledUp, openedAnActivity }
+
+    /// After a restart, and when the host's latest do not follow on what was there.
+    @Test(arguments: [500..<501, 500..<503, 500..<540, 29..<30, 27..<30, 10..<30], Reader.allCases)
+    func aShorterListIsShownFromItsEnd(left: Range<Int>, reader: Reader) async throws {
+        let running = Item(id: "r", kind: .step, step: Item.Step(verb: .run, title: "make", state: .running))
+        let long = Item(id: "long", kind: .text, text: String(repeating: "A line.\n", count: 200))
+        try await show([running, long] + messages(0..<30))
+        switch reader {
+        case .atTheEnd: break
+        case .scrolledUp: try await screen.scroll(up: 900)
+        case .openedAnActivity:
+            workspace.conversation(for: talk)?.opened = ["r"]
             try await screen.rests()
-            #expect((0..<10).contains(screen.height - screen.contentHeight), "\(size): \(screen.contentHeight) in \(screen.height)")
+        }
+        try state("idle", messages(left))
+        try await screen.rests()
+        #expect(!screen.texts.isEmpty)
+        if reader == .atTheEnd || left.lowerBound == 500 {
+            #expect((13..<20).contains(screen.endsAbove))
         }
     }
+
+    @Test(arguments: [11.0, 15, 24]) func aTileHasRoomForEightLines(size: Double) async throws {
+        app.settings.conversationFontSize = size
+        screen.resize(height: ConversationView.minHeight(fontSize: size))
+        try await show([lines])
+        #expect((0..<10).contains(screen.height - screen.contentHeight), "\(screen.contentHeight) in \(screen.height)")
+    }
+
+    @Test func aGridIsAsHighAsTheTallerKindNeeds() {
+        func height(_ open: [PaneRef]) -> CGFloat {
+            for ref in [talk, shell] where !open.contains(ref) { workspace.close(ref) }
+            for ref in open { workspace.openSession(ref) }
+            return GridView(app: app, workspace: workspace, spaceBelowActive: .constant(0)).minTileHeight
+        }
+        for (terminal, conversation) in [(8.0, 24.0), (24.0, 11.0)] {
+            app.settings.fontSize = terminal
+            app.settings.conversationFontSize = conversation
+            let both = height([talk, shell]), shells = height([shell])
+            #expect(both == max(shells, SessionTile.headerHeight + ConversationView.minHeight(fontSize: conversation)))
+            #expect((both > shells) == (conversation == 24))
+            app.settings.conversationPanes = [talk]
+        }
+    }
+
+    #if os(macOS)
+        @Test func latestShowsAwayFromTheEndAndGoesThere() async throws {
+            try await show((0..<100).map { Item(id: "m\($0)", kind: .text, text: "Message \($0).") })
+            #expect(screen.button("Latest") == nil)
+            try await screen.scroll(up: 1200)
+            try await eventually { self.screen.button("Latest") != nil }
+            #expect(screen.button("Latest")?.accessibilityPerformPress?() == true)
+            try await eventually { self.screen.button("Latest") == nil }
+            try await screen.rests()
+            #expect((13..<20).contains(screen.endsAbove))
+        }
+
+        /// Heights that differ make SwiftUI round where the list is, by itself.
+        @Test func latestStaysAwayWhileTheListFollowsAText() async throws {
+            let items = (0..<200).map { number in
+                Item(
+                    id: "m\(number)", kind: number % 3 == 0 ? .user : .text,
+                    text: number % 3 == 1 ? "```\nlet a = \(number)\n```\n\n- one\n- two" : String(repeating: "words go on ", count: number % 50))
+            }
+            try await show(items)
+            try state("working", items + [Item(id: "long", kind: .text)])
+            var timesShown = 0
+            for number in 0..<200 {
+                connection.onEvent?(.message(.text(id: "long", "Line \(number) of a long reply.\n")))
+                for _ in 0..<5 {
+                    try await Task.sleep(for: .milliseconds(4))
+                    if screen.button("Latest") != nil { timesShown += 1 }
+                }
+            }
+            #expect(timesShown == 0)
+        }
+
+        @Test func anEndedAgentCanBeStartedAgain() async throws {
+            try await show([lines])
+            #expect(screen.button("Start again") == nil)
+            try state("ended", [lines])
+            try await eventually { self.screen.button("Start again")?.isAccessibilityEnabled?() == true }
+            #expect(screen.button("Start again")?.accessibilityPerformPress?() == true)
+            #expect(connection.sent == [OutgoingMessage(.restart, stop: false)])
+            connection.onEvent?(.dropped)
+            try await eventually { self.screen.button("Start again")?.isAccessibilityEnabled?() == false }
+            #expect(connection.sent.count == 1)
+        }
+
+        @Test(arguments: [(ConversationEvent.dropped, "Reconnecting…"), (.tooMany, "Too many open terminals")])
+        func aConversationWithoutConnectionSaysSoOverItsMessages(event: ConversationEvent, text: String) async throws {
+            try await show([lines])
+            #expect(!screen.says(text))
+            connection.onEvent?(event)
+            try await eventually { self.screen.says(text) }
+            #expect(screen.place("Line 1") != nil)
+            try state("idle", [lines])
+            try await eventually { !self.screen.says(text) }
+        }
+    #endif
 }
 
 @MainActor @Observable private final class Box { var height: CGFloat = 0 }
@@ -270,7 +469,12 @@ private struct AboveABox: View {
         private let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 500, height: 600), styleMask: [], backing: .buffered, defer: false)
 
-        init() { window.isReleasedWhenClosed = false }
+        init() {
+            window.isReleasedWhenClosed = false
+            // SwiftUI makes accessibility elements only once something like VoiceOver asks.
+            NSApplication.shared.perform(
+                Selector(("accessibilitySetValue:forAttribute:")), with: true, with: "AXEnhancedUserInterface")
+        }
 
         func show(_ view: some View) {
             window.contentView = NSHostingView(rootView: view)
@@ -279,8 +483,28 @@ private struct AboveABox: View {
 
         func resize(height: CGFloat) { window.setContentSize(NSSize(width: 500, height: height)) }
 
+        /// The list keeps hidden ones for later.
         private func all<Kind: NSView>(_ kind: Kind.Type, in view: NSView) -> [Kind] {
-            [view as? Kind].compactMap(\.self) + view.subviews.flatMap { all(kind, in: $0) }
+            view.isHidden ? [] : [view as? Kind].compactMap(\.self) + view.subviews.flatMap { all(kind, in: $0) }
+        }
+
+        /// SwiftUI's own elements have the methods of `NSAccessibilityProtocol`, but not the protocol.
+        private var elements: [AnyObject] {
+            func all(_ element: AnyObject) -> [AnyObject] {
+                [element] + ((element.accessibilityChildren?() ?? []) ?? []).flatMap { all($0 as AnyObject) }
+            }
+            return all(window.contentView!)
+        }
+
+        func button(_ label: String) -> AnyObject? {
+            elements.first { $0.accessibilityRole?() == .button && $0.accessibilityLabel?() == label }
+        }
+
+        func says(_ text: String) -> Bool {
+            elements.contains {
+                let value: (() -> Any?)? = $0.accessibilityValue
+                return $0.accessibilityLabel?() == text || value?() as? String == text
+            }
         }
 
         private var scrollView: NSScrollView { all(NSScrollView.self, in: window.contentView!)[0] }
@@ -289,9 +513,11 @@ private struct AboveABox: View {
         var height: CGFloat { scrollView.frame.height }
         var contentHeight: CGFloat { scrollView.documentView!.frame.height }
 
-        func place(_ start: String) -> CGFloat? {
-            all(SelectableTextView.self, in: window.contentView!).first { $0.string.hasPrefix(start) }
-                .map { height - $0.convert($0.bounds, to: nil).maxY }
+        fileprivate var allTexts: [Shown] {
+            all(SelectableTextView.self, in: scrollView).map {
+                let frame = $0.convert($0.bounds, to: scrollView)
+                return Shown(text: $0.string, top: frame.minY, bottom: frame.maxY)
+            }
         }
 
         /// As a trackpad does.
@@ -322,7 +548,7 @@ private struct AboveABox: View {
         func resize(height: CGFloat) { window.frame.size.height = height }
 
         private func all<Kind: UIView>(_ kind: Kind.Type, in view: UIView) -> [Kind] {
-            [view as? Kind].compactMap(\.self) + view.subviews.flatMap { all(kind, in: $0) }
+            view.isHidden ? [] : [view as? Kind].compactMap(\.self) + view.subviews.flatMap { all(kind, in: $0) }
         }
 
         private var scrollView: UIScrollView { all(UIScrollView.self, in: window).first { !($0 is UITextView) }! }
@@ -331,9 +557,11 @@ private struct AboveABox: View {
         var height: CGFloat { scrollView.frame.height }
         var contentHeight: CGFloat { scrollView.contentSize.height }
 
-        func place(_ start: String) -> CGFloat? {
-            all(SelectableTextView.self, in: window).first { $0.text.hasPrefix(start) }
-                .map { $0.convert($0.bounds, to: window).minY }
+        fileprivate var allTexts: [Shown] {
+            all(SelectableTextView.self, in: scrollView).map {
+                let top = $0.convert($0.bounds, to: window).minY - scrollView.convert(scrollView.bounds, to: window).minY
+                return Shown(text: $0.text, top: top, bottom: top + $0.bounds.height)
+            }
         }
 
         /// As a finger does.
@@ -350,8 +578,22 @@ private struct AboveABox: View {
     }
 #endif
 
+private struct Shown {
+    let text: String
+    /// From the top of the list's window.
+    let top, bottom: CGFloat
+}
+
 extension Screen {
-    var spaceBelow: CGFloat { contentHeight - offset - height }
+    /// What can be seen of the list.
+    fileprivate var texts: [Shown] { allTexts.filter { $0.bottom > 0 && $0.top < height } }
+
+    /// Where a text that starts so is, if it is laid out.
+    func place(_ start: String) -> CGFloat? { allTexts.first { $0.text.hasPrefix(start) }?.top }
+
+    /// How far above the window's lower edge the last text ends. The height SwiftUI gives
+    /// for the content is a guess, and can have an empty stretch at its end.
+    var endsAbove: CGFloat { height - (allTexts.map(\.bottom).max() ?? -.infinity) }
 
     func scrollToTop() async throws {
         while offset > 0 { try await scroll(up: 6000) }
@@ -360,7 +602,8 @@ extension Screen {
     /// Once nothing has moved for a while.
     func rests() async throws {
         var last: [CGFloat] = [], quiet = 0
-        try await eventually {
+        // All lists share one main thread, which is slow in a simulator that just started.
+        try await eventually(.seconds(20)) {
             let now = [self.offset, self.contentHeight, self.height]
             quiet = now == last ? quiet + 1 : 0
             last = now

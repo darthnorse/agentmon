@@ -33,6 +33,10 @@ import Observation
     /// far off screen or in another layout.
     public var opened: Set<Item.ID> = []
 
+    /// Items that came with all of their output when it was asked for. The host cuts
+    /// them again in each new listing.
+    public private(set) var whole: [Item.ID: Item] = [:]
+
     /// The view of its message box, which lives as long as the session.
     @ObservationIgnored public var composer: AnyObject?
 
@@ -55,7 +59,7 @@ import Observation
     @ObservationIgnored private var asking: [OutgoingMessage: [CheckedContinuation<IncomingMessage?, Never>]] = [:]
 
     /// - Parameters:
-    ///   - patience: How long `whole` and `output` wait for an answer.
+    ///   - patience: How long `loadWhole` and `output` wait for an answer.
     ///   - refresh: Asks for a fresh listing of this pane's server.
     public init(
         ref: PaneRef, connection: any ConversationConnecting, patience: Duration = .seconds(10),
@@ -112,7 +116,7 @@ import Observation
     /// The item with all of its output, which the list has from then on too. Nil if the
     /// host does not answer.
     @discardableResult
-    public func whole(_ item: String) async -> Item? {
+    public func loadWhole(_ item: String) async -> Item? {
         guard case .full(let item) = await ask(OutgoingMessage(.open, id: item)) else { return nil }
         return item
     }
@@ -208,6 +212,7 @@ import Observation
             phase = .live
             if let items { replaceItems(items, earlier: earlier) }
         case .item(let item):
+            whole[item.id] = nil
             if let index = index(of: item.id) { items[index] = item } else { items.append(item) }
             confirm(item.id)
         case .text(let id, let text):
@@ -219,7 +224,10 @@ import Observation
             }
             loadingBefore = nil
         case .full(let item):
-            if let index = index(of: item.id) { items[index] = item }
+            if let index = index(of: item.id) {
+                items[index] = item
+                whole[item.id] = item
+            }
             confirm(item.id)
             settle(OutgoingMessage(.open, id: item.id), with: message)
         case .output(let task, _):
@@ -232,6 +240,10 @@ import Observation
     private func index(of id: String) -> Int? { items.lastIndex { $0.id == id } }
 
     private func replaceItems(_ latest: [Item], earlier: Bool) {
+        let latest = latest.map { item in
+            guard item.isFinished, let known = whole[item.id], known.step?.state == item.step?.state else { return item }
+            return known
+        }
         // The host no longer tells of changes to the items before its latest.
         let older = items.prefix { $0.id != latest.first?.id }
         if !older.isEmpty, older.count < items.count, older.allSatisfy(\.isFinished) {

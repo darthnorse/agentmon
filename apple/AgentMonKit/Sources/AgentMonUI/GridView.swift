@@ -37,7 +37,7 @@ struct GridView: View {
     }
 
     /// The header and what the kinds of session that are open need.
-    private var minTileHeight: CGFloat {
+    var minTileHeight: CGFloat {
         let terminal = 2 * TerminalPane.margin.height + (TerminalHost.lineHeight(app.settings.fontSize) * 12).rounded(.up)
         let conversation = ConversationView.minHeight(fontSize: app.settings.conversationFontSize * scale)
         let sessions = workspace.open.map(workspace.session)

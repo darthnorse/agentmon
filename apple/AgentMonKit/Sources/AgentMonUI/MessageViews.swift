@@ -311,7 +311,7 @@ private struct ActivityView: View {
         VStack(alignment: .leading, spacing: 10) {
             Button(action: toggle) {
                 QuietLine(symbol: symbol, look: look) {
-                    Text(summary(items)).lineLimit(1).truncationMode(.middle)
+                    Text(summary(items)).lineLimit(1)
                     Image(systemName: "chevron.right")
                         .imageScale(.small)
                         .rotationEffect(.degrees(isOpen ? 90 : 0))
@@ -385,7 +385,7 @@ struct StepView: View {
     private func showAll() {
         isAsking = true
         Task {
-            await session.whole(id)
+            await session.loadWhole(id)
             isAsking = false
         }
     }

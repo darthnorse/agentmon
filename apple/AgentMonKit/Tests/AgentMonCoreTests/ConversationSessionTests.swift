@@ -328,7 +328,7 @@ import TestSupport
             it.session.answer("r", choice: "allow", answers: nil)
             it.session.stop()
             it.session.loadEarlier()
-            #expect(await it.session.whole("a") == nil)
+            #expect(await it.session.loadWhole("a") == nil)
             #expect(!it.session.isSending)
         }
         await tryAll()
@@ -349,8 +349,8 @@ import TestSupport
 
     @Test func aWholeItemAndTheOutputOfATask() async throws {
         let it = Fixture([text("a")])
-        async let whole = it.session.whole("a")
-        async let again = it.session.whole("a")
+        async let whole = it.session.loadWhole("a")
+        async let again = it.session.loadWhole("a")
         async let output = it.session.output(of: "b1")
         try await eventually { it.connection.sent.count == 3 }
         #expect(it.connection.sent.contains(OutgoingMessage(.output, id: "b1")))
@@ -363,13 +363,37 @@ import TestSupport
         #expect(it.texts == ["all of it"])
     }
 
+    @Test func aWholeItemStaysWholeAfterAReconnect() async throws {
+        func step(_ output: String, cut: Bool, _ state: Item.Step.State = .done) -> Item {
+            var step = Item.Step(verb: .run, title: "make", state: state)
+            step.output = output
+            step.cut = cut
+            return Item(id: "a", kind: .step, step: step)
+        }
+        for state in [Item.Step.State.done, .running] {
+            let it = Fixture([step("on", cut: true, state)])
+            let whole = Task { await it.session.loadWhole("a") }
+            try await eventually { !it.connection.sent.isEmpty }
+            it.receive(.full(step("one", cut: false, state)))
+            #expect(await whole.value != nil)
+            it.emit(.dropped)
+            it.connect([step("on", cut: true, state), text("b")])
+            // One that ran has more by now.
+            #expect(it.session.items.first?.step?.output == (state == .done ? "one" : "on"))
+            it.receive(.item(step("two", cut: true)))
+            it.emit(.dropped)
+            it.connect([step("two", cut: true)])
+            #expect(it.session.items.first?.step?.output == "two")
+        }
+    }
+
     @Test(arguments: [
         ConversationEvent.dropped, .message(.refused(id: "a", reason: "This is not in the conversation.")),
     ])
     func nothingComesOfAQuestionCutOff(_ event: ConversationEvent) async throws {
         let it = Fixture()
         let start = ContinuousClock.now
-        async let whole = it.session.whole("a")
+        async let whole = it.session.loadWhole("a")
         async let output = it.session.output(of: "a")
         try await eventually { it.connection.sent.count == 2 }
         it.emit(event)
@@ -380,7 +404,7 @@ import TestSupport
 
     @Test func aQuestionHasALimit() async {
         let it = Fixture(patience: .milliseconds(20))
-        #expect(await it.session.whole("a") == nil)
+        #expect(await it.session.loadWhole("a") == nil)
         #expect(await it.session.output(of: "b1") == nil)
     }
 
