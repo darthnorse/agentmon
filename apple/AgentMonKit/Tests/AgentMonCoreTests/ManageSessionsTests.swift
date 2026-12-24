@@ -150,6 +150,15 @@ extension AppModelTests {
             #expect(it.app.settings.usesHostPermissions == [])
         }
 
+        @Test(arguments: [(nil, .codex), ("codex", .claude)] as [(String?, Provider)])
+        func theOnlyProgramOfAServerIsRememberedToo(last: String?, only: Provider) async throws {
+            let it = try await ready()
+            it.hub.set("POST servers/s1/sessions", .json(created))
+            it.app.settings.lastKind = last
+            _ = try await it.app.createSession(name: "new", as: it.new(programs: [only]))
+            #expect(it.app.settings.lastKind == only.rawValue)
+        }
+
         @Test func aServerWithOnlyTerminalsChangesNoChoice() async throws {
             let it = try await ready()
             it.hub.set("POST servers/s1/sessions", .json(created))

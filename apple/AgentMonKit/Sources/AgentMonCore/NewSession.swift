@@ -45,7 +45,8 @@ public struct NewSession {
     }
 
     @MainActor func remember(in settings: Settings) {
-        settings.lastKind = kind
+        guard !programs.isEmpty else { return }
+        settings.lastKind = agent?.rawValue ?? Self.terminal
         guard let agent else { return }
         settings.usesHostPermissions.removeAll { $0 == agent.rawValue }
         if !skipsChecks { settings.usesHostPermissions.append(agent.rawValue) }
