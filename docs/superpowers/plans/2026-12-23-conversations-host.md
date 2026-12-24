@@ -95,7 +95,7 @@ Tried while writing this plan, with Claude Code 2.1.357 and Codex 0.178.0 on the
 
 | To the app | Fields |
 |---|---|
-| `state` | `version` (1), `agent`, `id`, `folder`, `status` (`working` `waiting` `done` `idle` `ended`), `since` (unix seconds), `turns`, `changes`, `endedBecause`, `model`, `mode`, `models[{id,name,detail}]`, `modes[{id,name,unsafe}]`, `commands[{name,detail,hint}]`, `tasks[Task]`, `items`, `earlier`. `items` and `earlier` only in the first one on a connection; later ones leave them out, which means unchanged |
+| `state` | `version` (1), `agent`, `id`, `folder`, `status` (`working` `waiting` `done` `idle` `ended`), `since` (unix seconds), `turns`, `changes`, `endedBecause`, `endedWorking` (it ended while working), `model`, `mode`, `models[{id,name,detail}]`, `modes[{id,name,unsafe}]`, `commands[{name,detail,hint}]`, `tasks[Task]`, `items`, `earlier`. `items` and `earlier` only in the first one on a connection; later ones leave them out, which means unchanged |
 | `item` | `item`: new, or replacing the one with its id |
 | `text` | `id`, `text`: more text for that item |
 | `older` | `items`, `earlier` |
@@ -444,7 +444,7 @@ Added at the owner's request after the plan was approved; numbered last so that 
   - `tmux.Mark{Agent, Socket string}`; `tmux.Discovery.Conversations map[string]Mark`, by pane id
   - `tmux.CreateConversation(ctx, run, socket, name, cwd, command string, m Mark) error`
   - `tmux.LoginShell(command string) string`, which wraps a command as `exec "$SHELL" -lic '…'`
-  - `conversation.Find(ctx, shell string) []string`
+  - `conversation.SearchPath(ctx, shell string) ([]string, error)`, the folders on the login shell's PATH, asked for once; `(*conversation.Finder).Find() ([]string, error)`, which programs are in them
 
 - [ ] **Step 1: Tests.**
   - Real tmux: a conversation's pane has both marks the first time it is listed, and `Pane.Conversation` is `claude`; an ordinary one has none. A pane line from an old tmux without options still parses.
@@ -453,7 +453,7 @@ Added at the owner's request after the plan was approved; numbered last so that 
   - `POST /sessions`: `agent: "claude"` creates a conversation in the resolved folder. With `command` as well: 400 `choose an agent or a command`. With `skipChecks: true` the program gets `--mode bypassPermissions` for Claude and `--mode never/danger-full-access` for Codex, and without it no `--mode`. `skipChecks` without `agent`: 400 `skipChecks needs an agent`. `agent: "other"`: 400 `unknown agent`. A program this host lacks: 400 `codex was not found on this host`. Without `agent`, the arguments to tmux are exactly those of today.
   - `GET /healthz` has `conversations: ["claude"]`, and `[]` when there is none; today's fields are unchanged.
 - [ ] **Step 2: Run** `make test`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Add the two options to `paneFmt`. Create and mark in one tmux command. Resolve the agent's own path once at startup, as an update later replaces the file. Look for programs at startup and every 5 minutes, away from any request.
+- [ ] **Step 3: Implement.** Add the two options to `paneFmt`. Create and mark in one tmux command. Resolve the agent's own path once at startup, as an update later replaces the file. Ask tmux and the login shell for the PATH once at startup, and again only while that fails: each run of a profile can leave processes behind. Look in its folders at startup and every 5 minutes, away from any request.
 - [ ] **Step 4: Run.** Expected: PASS.
 - [ ] **Step 5: Commit** `feat(agent): create conversations and report the host's programs`.
 
@@ -474,7 +474,7 @@ Added at the owner's request after the plan was approved; numbered last so that 
 | working | working |
 | waiting | blocked |
 | done | done |
-| idle, ended | idle; `done` when it ended while working |
+| idle, ended | idle; `done` with `endedWorking` |
 
 - [ ] **Step 1: Tests.**
   - Every row. `TransitionSeq` and `DoneSeq` are the program's own `changes` and `turns`.
@@ -540,7 +540,7 @@ Added at the owner's request after the plan was approved; numbered last so that 
 
 - [ ] **Step 3: Hub tests.** The status and message are passed on, an old agent gives the 501 of Task 10, no `terminal.write` gives 403.
 - [ ] **Step 4: Run.** Expected: FAIL.
-- [ ] **Step 5: Implement.** From a conversation: `quit`, wait for its answer, then `Respawn`. From a terminal: list the pids, call `Forget`, then `Respawn`. The terminal command is `LoginShell("claude …; exec \"$SHELL\" -l")`.
+- [ ] **Step 5: Implement.** From a conversation: `quit`, wait for its answer, `Respawn`, and right after it `Forget`: until then the pane counts as a conversation and hook events are ignored. From a terminal: list the pids, then `Respawn`. The terminal command is `LoginShell("claude …; exec \"$SHELL\" -l")`.
 - [ ] **Step 6: Run** `make test`. Expected: PASS.
 - [ ] **Step 7: Commit** `feat: switch a session between conversation and terminal`.
 
