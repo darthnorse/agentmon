@@ -161,6 +161,16 @@ import TestSupport
         #expect(sent(two) == [])
     }
 
+    @Test func aBlankMessageIsNotSent() throws {
+        showGrid()
+        let session = try #require(workspace.conversation(for: one))
+        box(one).type(" \n ")
+        #expect(!composer(one).canPress(session))
+        box(one).press("\r")
+        #expect(sent(one) == [])
+        #expect(draft(one) == " \n ")
+    }
+
     @Test func theButtonSendsAWordStillBeingComposed() throws {
         showGrid()
         let session = try #require(workspace.conversation(for: one))
@@ -266,14 +276,15 @@ import TestSupport
     }
 
     /// The view is only told once SwiftUI has drawn again.
-    @Test func aKeyBeforeTheBoxIsDrawnAgainDoesNotBringItBack() throws {
+    @Test(arguments: ["n", "k"])
+    func aKeyBeforeTheBoxIsDrawnAgainDoesNotBringItBack(key: String) throws {
         showGrid()
         box(one).type("look")
         workspace.sendDraft(one)
         try confirm(one)
-        box(one).type("n")
-        #expect(draft(one) == "n")
-        #expect(box(one).text == "n")
+        box(one).type(key)
+        #expect(draft(one) == key)
+        #expect(box(one).text == key)
         #expect(box(one).selection == NSRange(location: 1, length: 0))
     }
 
@@ -314,7 +325,6 @@ import TestSupport
         #expect(draft(two) == "")
     }
 
-    /// Its steps name places in the text as it was.
     @Test func theCursorIsBehindAMessageThatComesBackToAnEmptyBox() throws {
         showGrid()
         box(one).type("look")
@@ -351,6 +361,20 @@ import TestSupport
     }
 
     // MARK: Moving between layouts
+
+    @Test func aClosedConversationIsReleasedWithItsBox() async throws {
+        weak var session: ConversationSession?
+        weak var kept: ComposerHost?
+        weak var view: MessageTextView?
+        showGrid()
+        box(one).type("half")
+        session = workspace.conversation(for: one)
+        kept = host(one)
+        view = box(one)
+        workspace.close(one)
+        screen.show(composer(two))
+        try await eventually { session == nil && kept == nil && view == nil }
+    }
 
     @Test func theBoxMovesWithItsWindow() async throws {
         let layout = Layout()
@@ -413,15 +437,15 @@ import TestSupport
 
     // MARK: Look
 
-    @Test func itHasNoKeyRow() {
-        showGrid()
-        #if os(iOS)
+    #if os(iOS)
+        @Test func itHasNoKeyRow() {
+            showGrid()
             #expect(box(one).inputAccessoryView == nil)
             let view = MessageTextView()
             view.keyRow = KeyboardBar(router: InputRouter(), field: view)
             #expect(view.inputAccessoryView is KeyboardBar, "a terminal's")
-        #endif
-    }
+        }
+    #endif
 
     @Test func itGrowsFromOneLineToSix() throws {
         showGrid()
@@ -457,17 +481,21 @@ import TestSupport
         ("👩‍👩‍👧", "👩‍👩‍👦"), ("ha ha ", "ha "), ("aaa", "a"), ("e\u{301}", "e"),
     ])
     func itLeadsFromOneToTheOther(old: String, new: String) {
-        #expect(Array(TextChange(from: old, to: new).applied(to: old).utf8) == Array(new.utf8))
+        for startFirst in [false, true] {
+            let change = TextChange(from: old, to: new, startFirst: startFirst)
+            #expect(Array(change.applied(to: old).utf8) == Array(new.utf8))
+        }
     }
 
     @Test func bothOfTwoChangesAreKeptUnlessTheyOverlap() {
         func both(_ base: String, _ mine: String, _ theirs: String) -> String? {
-            TextChange(from: base, to: theirs).after(TextChange(from: base, to: mine))?.applied(to: mine)
+            TextChange(from: base, to: theirs).after(TextChange(from: base, to: mine, startFirst: true))?.applied(to: mine)
         }
         #expect(both("look now", "look now!", " now") == " now!")
         #expect(both("first look", "my first look", "first ") == "my first ")
         #expect(both("next", "nexte", "look\nnext") == "look\nnexte")
         #expect(both("look", "look", "") == "")
+        #expect(both("look", "lookk", "") == "k")
         #expect(both("look", "lo ok", "") == nil)
     }
 }
@@ -520,7 +548,7 @@ private struct Moving: View {
 
         /// As Undo in the menu does.
         fileprivate func takeBack() {
-            let item = NSMenuItem(title: "Undo", action: Selector(("undo:")), keyEquivalent: "")
+            let item = NSMenuItem(title: "Undo", action: #selector(undo), keyEquivalent: "")
             if validateUserInterfaceItem(item) { _ = tryToPerform(item.action!, with: item) }
         }
 

@@ -53,7 +53,7 @@ import SwiftUI
         guard let draft else { return }
         if draft.wrappedValue != merged { waiting = TextChange(from: text, to: draft.wrappedValue) }
         let typed = textView.text ?? ""
-        waiting = waiting?.after(TextChange(from: text, to: typed))
+        waiting = waiting?.after(TextChange(from: text, to: typed, startFirst: true))
         text = typed
         if draft.wrappedValue != merged { draft.wrappedValue = merged }
         if let change = waiting, !textView.isComposing {
@@ -72,11 +72,15 @@ struct TextChange {
     private(set) var range: NSRange
     let text: String
 
-    init(from old: String, to new: String) {
+    /// - Parameter startFirst: Which end to compare first, where the same letters leave
+    ///   the place open. What is typed is mostly added at the end, and what is sent
+    ///   leaves from the start.
+    init(from old: String, to new: String, startFirst: Bool = false) {
         let before = old.unicodeScalars, after = new.unicodeScalars
-        // The end first, as what is sent leaves from the start.
-        let end = zip(before.reversed(), after.reversed()).prefix { $0 == $1 }.count
-        let start = zip(before.dropLast(end), after.dropLast(end)).prefix { $0 == $1 }.count
+        let most = min(before.count, after.count)
+        var start = zip(before, after).prefix { $0 == $1 }.count
+        var end = zip(before.reversed(), after.reversed()).prefix { $0 == $1 }.count
+        if startFirst { end = min(end, most - start) } else { start = min(start, most - end) }
         let from = before.index(before.startIndex, offsetBy: start)
         range = NSRange(from..<before.index(before.endIndex, offsetBy: -end), in: old)
         text = String(after.dropFirst(start).dropLast(end))

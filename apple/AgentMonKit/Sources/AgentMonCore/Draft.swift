@@ -8,6 +8,7 @@
     }
 
     public var isEmpty: Bool { text.isEmpty && attachments.isEmpty }
+    var isBlank: Bool { text.allSatisfy(\.isWhitespace) && attachments.isEmpty }
 
     /// What to send. Nil when there is nothing, or a file is not on the server yet.
     public var message: String? {

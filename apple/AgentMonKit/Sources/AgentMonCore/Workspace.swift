@@ -264,10 +264,10 @@ extension ConversationSession: PaneSession {
 
     /// Whether `sendDraft` would send anything.
     public func canSend(_ ref: PaneRef) -> Bool {
-        guard drafts[ref]?.message != nil else { return false }
+        guard let draft = drafts[ref], draft.message != nil else { return false }
         return switch session(for: ref) {
         case .terminal(let session): session.takesText
-        case .conversation(let session): session.takesText
+        case .conversation(let session): session.takesText && !draft.isBlank
         }
     }
 

@@ -58,6 +58,13 @@ extension WorkspaceTests {
             #expect(typed(it, 1) == "look /up/a.txt\r")
         }
 
+        @Test func aTerminalIsSentBlankText() async throws {
+            let it = try ready()
+            it.workspace.drafts[ref(1)] = Draft(text: " ")
+            it.workspace.sendDraft(ref(1))
+            #expect(typed(it, 1) == " \r")
+        }
+
         @Test func filesGoToTheSessionsOwnServer() async throws {
             let it = try ready()
             it.hub.set("servers/s2/uploads?name=a.txt", .json(#"{"path":"/other","size":1}"#, status: 201))

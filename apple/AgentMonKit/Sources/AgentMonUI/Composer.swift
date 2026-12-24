@@ -40,7 +40,7 @@ struct Composer: View {
             label: placeholder, identifier: "message-\(name)", fontSize: size,
             onFocus: { if workspace.active != ref { workspace.activate(ref) } },
             onSend: { workspace.sendDraft(ref) },
-            onEscape: { if session.isWorking { session.stop() } },
+            onEscape: { [weak session] in if session?.isWorking == true { session?.stop() } },
             onFiles: attach
         )
         .placeholder(draft.text.isEmpty ? placeholder : nil, font: .system(size: size))

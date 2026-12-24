@@ -224,6 +224,16 @@ extension WorkspaceTests {
             #expect(it.workspace.drafts[ref(1)] == nil)
         }
 
+        @Test func blankTextIsSentOnlyWithAFile() async throws {
+            let it = try await conversations(open: 1)
+            it.workspace.drafts[ref(1)] = Draft(text: " \n")
+            #expect(!it.workspace.canSend(ref(1)))
+            it.workspace.sendDraft(ref(1))
+            #expect(it.conversations[ref(1)]?.sent == [])
+            it.workspace.attach([file], to: ref(1), typed: false)
+            try await eventually { it.workspace.canSend(ref(1)) }
+        }
+
         @Test(arguments: [
             ("look and more", " and more"), ("first look", "first "), ("lo ok", "lo ok"), ("", nil),
             ("looking good", "looking good"), ("an outlook", "an outlook"), ("looks like a look", "looks like a "),
