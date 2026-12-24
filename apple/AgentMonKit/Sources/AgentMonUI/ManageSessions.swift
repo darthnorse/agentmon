@@ -67,6 +67,33 @@ private struct ManagesSessions: ViewModifier {
     }
 }
 
+extension View {
+    /// The menu of an open session: on its tile's header or its tab.
+    func openSessionMenu<Actions: View>(
+        _ workspace: Workspace, _ ref: PaneRef, @ViewBuilder actions: () -> Actions
+    ) -> some View {
+        modifier(OpenSessionMenu(workspace: workspace, ref: ref, actions: actions()))
+    }
+}
+
+private struct OpenSessionMenu<Actions: View>: ViewModifier {
+    let workspace: Workspace
+    let ref: PaneRef
+    let actions: Actions
+    @State private var source: FileSource?
+
+    func body(content: Content) -> some View {
+        content
+            .contextMenu {
+                if workspace.terminal(for: ref) != nil {
+                    FileMenu { workspace.activate(ref); source = $0 } label: { Label("Send a file", systemImage: "paperclip") }
+                }
+                actions
+            }
+            .picksFiles(from: $source) { workspace.attach($0, to: ref) }
+    }
+}
+
 struct SessionActions: View {
     let row: SessionRow
     @Environment(SessionManager.self) private var manager

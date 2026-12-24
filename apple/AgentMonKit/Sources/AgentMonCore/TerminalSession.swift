@@ -102,7 +102,6 @@ import Observation
 
     // MARK: Input
 
-    public var takesText: Bool { isConnected && role.takesInput }
     /// The phase stays live while suspended.
     private var isConnected: Bool { phase == .live && isOpen }
 
@@ -133,7 +132,15 @@ import Observation
         send(textFrames(text, bracketedPaste: surface?.bracketedPaste ?? false))
     }
 
-    /// The one input a watched session takes.
+    /// Types the path of a file that was sent to this session, which may be off screen
+    /// by now. False without a connection, which would lose it.
+    func typePath(_ path: String) -> Bool {
+        guard isConnected else { return false }
+        connection.send(textFrames(path + " ", bracketedPaste: surface?.bracketedPaste ?? false))
+        return true
+    }
+
+    /// The one key a watched session takes.
     public func answer(_ key: AnswerKey) {
         guard isDrawn else { return }
         connection.send([key.bytes(applicationCursor: surface?.applicationCursor ?? false)])
@@ -179,6 +186,8 @@ import Observation
         if isOpen, !role.resizes, sizes.sent != nil {
             // tmux takes a size back only when the connection that sent it ends.
             connection.reconnect()
+            // The connection says so itself only a moment later.
+            handle(.connecting)
         }
         if role == .active { flush() }
         if !role.resizes {

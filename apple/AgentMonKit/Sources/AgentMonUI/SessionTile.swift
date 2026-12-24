@@ -8,7 +8,6 @@ struct SessionTile: View {
     let app: AppModel
     let workspace: Workspace
     let ref: PaneRef
-    @State private var source: FileSource?
 
     private var row: SessionRow? { app.fleet?.row(for: ref) }
     private var name: String { app.name(of: ref) }
@@ -32,7 +31,6 @@ struct SessionTile: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(name)
-        .picksFiles(from: $source) { workspace.attach($0, to: ref) }
     }
 
     private var header: some View {
@@ -49,10 +47,7 @@ struct SessionTile: View {
             }
             .accessibilityLabel(sessionLabel(name, state, host: app.host(of: ref)))
             .draggable(ref.jsonText)
-            .contextMenu {
-                if workspace.terminal(for: ref) != nil {
-                    FileMenu { workspace.activate(ref); source = $0 } label: { Label("Send a file", systemImage: "paperclip") }
-                }
+            .openSessionMenu(workspace, ref) {
                 if let row { SessionActions(row: row) }
             }
 

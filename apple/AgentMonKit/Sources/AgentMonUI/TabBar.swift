@@ -40,7 +40,6 @@ private struct Tab: View {
     let app: AppModel
     let workspace: Workspace
     let ref: PaneRef
-    @State private var source: FileSource?
 
     var body: some View {
         let state = app.state(of: ref)
@@ -58,16 +57,12 @@ private struct Tab: View {
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)
-        .contextMenu {
-            if workspace.terminal(for: ref) != nil {
-                FileMenu { workspace.activate(ref); source = $0 } label: { Label("Send a file", systemImage: "paperclip") }
-            }
+        .openSessionMenu(workspace, ref) {
             Button("Close tab", systemImage: "xmark") { workspace.close(ref) }
             if let row = app.fleet?.row(for: ref) { SessionActions(row: row) }
         }
         .accessibilityLabel(sessionLabel(name, state, host: app.host(of: ref)))
         .accessibilityAddTraits(isActive ? .isSelected : [])
-        .picksFiles(from: $source) { workspace.attach($0, to: ref) }
         .id(ref)
     }
 }

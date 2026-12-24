@@ -158,6 +158,13 @@ extension TerminalContainer {
         return max(0, container.bounds.height - container.distanceFromTop(CGFloat(last + 1) * cellSize.height, in: view))
     }
 
+    /// From the top of the cursor's row to the bottom of the container.
+    var heightFromCursor: CGFloat {
+        guard let container = view.container, let screen = view.terminalContentSnapshot(region: .viewport) else { return 0 }
+        let row = CGFloat(screen.cursorRow - screen.capturedRange.lowerBound)
+        return container.bounds.height - container.distanceFromTop(row * cellSize.height, in: view)
+    }
+
     var question: Question { Question(view.terminalContentSnapshot(region: .viewport)?.rows.map(\.text) ?? []) }
 
     var cellSize: CGSize {

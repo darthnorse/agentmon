@@ -250,8 +250,7 @@ extension ConversationSession: PaneSession {
                 let previous = typedFiles[ref]?.last
                 typedFiles[ref, default: []].append(Attachment(file, after: previous, upload: upload) { [weak self] attachment, path in
                     guard let self else { return }
-                    guard let session = terminal(for: ref), session.takesText else { throw AttachmentError.notConnected }
-                    session.sendText(path + " ")
+                    guard terminal(for: ref)?.typePath(path) == true else { throw AttachmentError.notConnected }
                     remove(attachment, from: ref)
                 })
             } else {

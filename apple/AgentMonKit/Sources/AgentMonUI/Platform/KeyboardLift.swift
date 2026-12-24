@@ -32,23 +32,32 @@ struct KeyboardLifted<Content: View>: View {
     }
 }
 
-/// Moves the windows up only as far as the active one needs: what is typed into a
-/// new shell stands at its top, and would leave the screen.
+/// Moves the windows up only as far as the active one needs, and never so far that
+/// the cursor of a terminal leaves the screen.
 struct LiftedForActive: ViewModifier {
     let lift: CGFloat
     /// The room between the active window and the keyboard's side of the screen.
     var spaceBelow: CGFloat = 0
     let workspace: Workspace
+    @State private var height: CGFloat = 0
 
-    func body(content: Content) -> some View { content.offset(y: -max(0, lift - spaceBelow - roomInTerminal)) }
+    /// The most that a layout leaves free below a terminal.
+    private static let margin: CGFloat = 16
 
-    private var roomInTerminal: CGFloat {
-        // Its revision goes up with everything drawn. A file on its way is shown at
-        // the bottom.
-        guard lift > 0, let ref = workspace.active, let terminal = workspace.terminal(for: ref), terminal.revision > 0,
-            workspace.typedFiles[ref] == nil
-        else { return 0 }
-        return TerminalHost.host(for: terminal).roomBelowText
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            .offset(y: -max(0, distance - spaceBelow))
+    }
+
+    private var distance: CGFloat {
+        // Its revision goes up with everything drawn.
+        guard lift > 0, let ref = workspace.active, let terminal = workspace.terminal(for: ref), terminal.revision > 0
+        else { return lift }
+        let host = TerminalHost.host(for: terminal)
+        // A file on its way is shown at the bottom.
+        let room = workspace.typedFiles[ref] == nil ? host.roomBelowText : 0
+        return min(lift - room, height - Self.margin - host.heightFromCursor)
     }
 }
 

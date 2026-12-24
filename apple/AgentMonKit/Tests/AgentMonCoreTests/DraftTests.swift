@@ -11,8 +11,8 @@ extension WorkspaceTests {
 
         private let file = IncomingFile(data: Data("x".utf8), name: "a.txt")
 
-        private func ready() throws -> WorkspaceTests.Fixture {
-            let it = try WorkspaceTests.Fixture()
+        private func ready(_ presentation: Presentation = .wide) throws -> WorkspaceTests.Fixture {
+            let it = try WorkspaceTests.Fixture(presentation)
             it.hub.set("me", .json(me))
             it.hub.set("servers/s1/uploads?name=a.txt", .json(#"{"path":"/up/a.txt","size":1}"#, status: 201))
             it.settings.conversationPanes = [ref(3)]
@@ -60,6 +60,39 @@ extension WorkspaceTests {
             try await eventually { it.workspace.typedFiles[ref(2)] == nil }
             #expect(typed(it, 2) == "/up/a.txt ")
             #expect(it.workspace.drafts.isEmpty)
+        }
+
+        @Test func aPathGoesToItsOwnSessionOnceAnotherIsOnScreen() async throws {
+            let it = try ready(.narrowSession)
+            it.workspace.activate(ref(1))
+            it.workspace.attach([file], to: ref(1))
+            it.workspace.activate(ref(2))
+            #expect(it.workspace.session(for: ref(1)).base.role == .warm)
+            let attachment = try #require(it.workspace.typedFiles[ref(1)]?.first)
+            try await eventually { attachment.path != nil || attachment.state == .failed("Not connected") }
+            try await eventually { it.workspace.typedFiles[ref(1)] == nil }
+            #expect(typed(it, 1) == "/up/a.txt ")
+            #expect(typed(it, 2) == "")
+        }
+
+        /// Leaving a session that sent a size starts its connection anew.
+        @Test func aPathIsNotLostWhileItsSessionReconnects() async throws {
+            let it = try ready(.narrowSession)
+            it.workspace.activate(ref(1))
+            let session = try #require(it.workspace.terminal(for: ref(1)))
+            session.reported(row(pane: GridSize(cols: 80, rows: 24)), requestedAt: Date())
+            session.setWanted(GridSize(cols: 50, rows: 30))
+            try await eventually { it.connections[ref(1)]?.log.last == "resize 50x30" }
+            it.workspace.activate(ref(2))
+            #expect(it.connections[ref(1)]?.log.last == "reconnect")
+            it.workspace.attach([file], to: ref(1))
+            let attachment = try #require(it.workspace.typedFiles[ref(1)]?.first)
+            try await eventually { attachment.state == .failed("Not connected") || it.workspace.typedFiles[ref(1)] == nil }
+            #expect(typed(it, 1) == "")
+            it.connections[ref(1)]?.onEvent?(.open)
+            attachment.retry()
+            try await eventually { it.workspace.typedFiles[ref(1)] == nil }
+            #expect(typed(it, 1) == "/up/a.txt ")
         }
 
         @Test func aRemovedFileIsNeitherTypedNorSent() async throws {
