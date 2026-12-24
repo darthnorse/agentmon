@@ -2,6 +2,7 @@
 package codex
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,7 +38,7 @@ func New(c *conversation.Conversation, command string) conversation.Adapter {
 	return &adapter{c: c, command: command, patience: 5 * time.Second, loading: 30 * time.Second}
 }
 
-func (a *adapter) Start(s conversation.Start) error {
+func (a *adapter) Start(ctx context.Context, s conversation.Start) error {
 	if r := a.run; r != nil {
 		r.mu.Lock()
 		if r.recorded {
@@ -64,6 +65,7 @@ func (a *adapter) Start(s conversation.Start) error {
 	}
 	maps.Copy(r.modes, a.modes)
 	go r.listen()
+	context.AfterFunc(ctx, func() { r.close(a.patience) })
 	if err := r.open(s, resumed, a.loading); err != nil {
 		r.close(a.patience)
 		if r.reason != "" {

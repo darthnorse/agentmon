@@ -88,7 +88,7 @@ func Open(t *testing.T, c *conversation.Conversation, adapter conversation.Adapt
 	if s.Folder == "" {
 		s.Folder = t.TempDir()
 	}
-	if err := adapter.Start(s); err != nil {
+	if err := adapter.Start(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(adapter.Close)
@@ -117,16 +117,16 @@ func Serve(t *testing.T, c *conversation.Conversation, adapter conversation.Adap
 			t.Errorf("Serve: %v", err)
 		}
 	})
-	return connect(t, socket)
+	return Connect(t, socket)
 }
 
 // Another is a second app with the same conversation.
 func (a *App) Another() *App {
 	a.T.Helper()
-	return connect(a.T, a.socket)
+	return Connect(a.T, a.socket)
 }
 
-func connect(t *testing.T, socket string) *App {
+func Connect(t *testing.T, socket string) *App {
 	t.Helper()
 	a := &App{T: t, socket: socket, Tasks: map[string][]string{}}
 	Eventually(t, "a connection", func() bool {

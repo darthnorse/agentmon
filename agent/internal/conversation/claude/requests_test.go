@@ -626,7 +626,7 @@ func TestAsRoot(t *testing.T) {
 		a := New(conversation.New("claude", time.Now), conversationtest.Script(t, `echo "$IS_SANDBOX" >sandbox; exec cat >/dev/null`)).(*adapter)
 		a.root = c.root
 		folder := t.TempDir()
-		if err := a.Start(conversation.Start{Folder: folder}); err != nil {
+		if err := a.Start(t.Context(), conversation.Start{Folder: folder}); err != nil {
 			t.Fatal(err)
 		}
 		if got := strings.TrimSpace(conversationtest.Contents(t, filepath.Join(folder, "sandbox"))); got != c.want {

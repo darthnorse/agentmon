@@ -3,6 +3,7 @@ package claude
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,7 +34,7 @@ func New(c *conversation.Conversation, command string) conversation.Adapter {
 	return &adapter{c: c, command: command, patience: 5 * time.Second, root: os.Geteuid() == 0}
 }
 
-func (a *adapter) Start(s conversation.Start) error {
+func (a *adapter) Start(ctx context.Context, s conversation.Start) error {
 	a.run = nil
 	if s.ID == "" {
 		s.ID = conversation.NewID()
@@ -62,6 +63,7 @@ func (a *adapter) Start(s conversation.Start) error {
 	}
 	r.modes = modes
 	a.run = r
+	context.AfterFunc(ctx, func() { r.close(a.patience) })
 	a.c.SetStatus(conversation.StatusIdle)
 	go r.listen()
 	r.initialize(a.patience)

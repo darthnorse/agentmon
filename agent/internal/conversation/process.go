@@ -3,6 +3,7 @@ package conversation
 import (
 	"bufio"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -45,6 +46,9 @@ func StartProcess(name, folder string, env []string, command string, args ...str
 	p.cmd.WaitDelay = time.Second
 	if err := p.cmd.Start(); err != nil {
 		stdin.Close()
+		if errors.Is(err, exec.ErrNotFound) {
+			return nil, fmt.Errorf("%s was not found on this host", command)
+		}
 		return nil, err
 	}
 	p.Pid = p.cmd.Process.Pid

@@ -57,7 +57,7 @@ func (f *fakeAdapter) ended() bool {
 	return f.hasEnded
 }
 
-func (f *fakeAdapter) Start(s Start) error {
+func (f *fakeAdapter) Start(_ context.Context, s Start) error {
 	if err := f.note("start %s %s %s %s", s.ID, s.Folder, s.Model, s.Mode); err != nil {
 		return err
 	}
@@ -486,17 +486,10 @@ func TestQuitAnswersOnceTheProgramHasGone(t *testing.T) {
 				t.Errorf("state = %+v, was %+v", s, before)
 			}
 
-			say(t, conn, FromApp{T: "send", ID: "m1", Text: "hello"})
-			if m := next(t, conn); m.T != "refused" || m.ID != "m1" {
-				t.Errorf("a later send gave %+v", m)
-			}
-			other := connect(t, path)
-			for _, kind := range []string{"restart", "quit", "stop", "stopTask", "output", "model", "mode"} {
-				say(t, other, FromApp{T: kind})
-				if m := next(t, other); m.T != "refused" {
-					t.Errorf("a later %s gave %+v", kind, m)
-				}
-			}
+			eventually(t, "Serve to end by itself", func() bool {
+				_, err := os.Stat(path)
+				return os.IsNotExist(err)
+			})
 			wantCalls(t, a, "close")
 		})
 	}

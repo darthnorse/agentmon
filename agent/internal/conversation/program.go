@@ -1,0 +1,64 @@
+package conversation
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"os/signal"
+	"syscall"
+	"time"
+)
+
+// Program is a conversation that runs in a terminal of its own.
+type Program struct {
+	Conversation *Conversation
+	Adapter      Adapter
+	Socket       string
+	Start        Start
+	After        []int // processes that may have the same conversation open
+}
+
+// Run returns once the terminal has closed, the program was told to end, or the
+// agent told it to quit, and then nothing that it started is left.
+func (p Program) Run(stdout io.Writer) error {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGHUP, syscall.SIGTERM)
+	defer stop()
+	// Caught instead of ignored: what this starts would ignore them as well.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGINT, syscall.SIGQUIT, syscall.SIGTSTP)
+
+	// On macOS, Ctrl+O would stop all output without -iexten.
+	quiet := exec.Command("stty", "-echo", "-icanon", "-isig", "-ixon", "-iexten")
+	quiet.Stdin = os.Stdin
+	if out, err := quiet.CombinedOutput(); err != nil {
+		return fmt.Errorf("stty: %w: %s", err, out)
+	}
+	go io.Copy(io.Discard, os.Stdin)
+	go Print(stdout, p.Conversation)
+
+	defer p.Adapter.Close()
+	s := &server{c: p.Conversation, a: p.Adapter}
+	return s.serve(ctx, p.Socket, func() {
+		waitFor(ctx, p.After)
+		s.start(p.Start)
+	})
+}
+
+// waitFor kills the processes that still run after 10 s.
+func waitFor(ctx context.Context, processes []int) {
+	patience := time.After(10 * time.Second)
+	for _, pid := range processes {
+		for syscall.Kill(pid, 0) == nil {
+			select {
+			case <-ctx.Done():
+				return
+			case <-patience:
+				for _, pid := range processes {
+					syscall.Kill(pid, syscall.SIGKILL)
+				}
+			case <-time.After(20 * time.Millisecond):
+			}
+		}
+	}
+}

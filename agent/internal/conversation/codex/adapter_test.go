@@ -141,7 +141,7 @@ func TestAStartThatFails(t *testing.T) {
 		c := conversation.New("codex", time.Now)
 		a := New(c, conversationtest.Script(t, script))
 		start := conversation.Start{ID: "t9", Folder: t.TempDir(), Model: "big", Mode: "plan"}
-		if err := a.Start(start); err == nil || err.Error() != want {
+		if err := a.Start(t.Context(), start); err == nil || err.Error() != want {
 			t.Errorf("error %v, want %s", err, want)
 		}
 		if s := c.State(); (conversation.Start{ID: s.ID, Folder: s.Folder, Model: s.Model, Mode: s.Mode}) != start {
@@ -160,12 +160,12 @@ func TestStartAgainAfterAStartThatFailed(t *testing.T) {
 	a := New(c, filepath.Join(t.TempDir(), "codex")).(*adapter)
 	defer a.Close()
 	folder := t.TempDir()
-	if err := a.Start(conversation.Start{Folder: folder, Mode: "on-request/read-only"}); err == nil {
+	if err := a.Start(t.Context(), conversation.Start{Folder: folder, Mode: "on-request/read-only"}); err == nil {
 		t.Error("it started")
 	}
 	a.command = conversationtest.Codex
 	now := c.State()
-	if err := a.Start(conversation.Start{ID: now.ID, Folder: now.Folder, Model: now.Model, Mode: now.Mode}); err != nil {
+	if err := a.Start(t.Context(), conversation.Start{ID: now.ID, Folder: now.Folder, Model: now.Model, Mode: now.Mode}); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Send("m1", "hello"); err != nil {

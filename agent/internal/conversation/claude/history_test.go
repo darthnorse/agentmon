@@ -189,7 +189,7 @@ func TestStartingAgainKeepsTheOrderOfTheHistory(t *testing.T) {
 	}
 	a := New(c, conversationtest.Script(t, "exec cat >/dev/null"))
 	defer a.Close()
-	if err := a.Start(conversation.Start{ID: "s1"}); err != nil {
+	if err := a.Start(t.Context(), conversation.Start{ID: "s1"}); err != nil {
 		t.Fatal(err)
 	}
 	seen := conversationtest.Serve(t, c, a)
@@ -243,7 +243,7 @@ exit 1`), conversation.Start{})
 func TestNoSuchConversation(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
-	err := New(conversation.New("claude", time.Now), conversationtest.Claude).Start(conversation.Start{ID: "abc", Folder: t.TempDir()})
+	err := New(conversation.New("claude", time.Now), conversationtest.Claude).Start(t.Context(), conversation.Start{ID: "abc", Folder: t.TempDir()})
 	if err == nil || err.Error() != "Claude has no conversation abc on this host" {
 		t.Errorf("error %v", err)
 	}

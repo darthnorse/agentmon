@@ -48,6 +48,7 @@ var subcommands = map[string]func([]string, io.Writer) error{
 	"import-epics":   importEpicsMain,
 	"doctor":         doctorMain,
 	"install-skills": installSkillsMain,
+	"conversation":   conversationMain,
 }
 
 func main() {

@@ -180,7 +180,7 @@ func TestHowClaudeIsStarted(t *testing.T) {
 func TestStartFailsInAFolderThatIsGone(t *testing.T) {
 	c := conversation.New("claude", time.Now)
 	a := New(c, conversationtest.Claude)
-	if err := a.Start(conversation.Start{Folder: filepath.Join(t.TempDir(), "gone")}); err == nil {
+	if err := a.Start(t.Context(), conversation.Start{Folder: filepath.Join(t.TempDir(), "gone")}); err == nil {
 		t.Error("it started")
 	}
 	a.Close()
@@ -195,19 +195,19 @@ func TestStartAgainAfterAStartThatFailed(t *testing.T) {
 
 	resumed := conversation.Start{ID: "abc", Folder: t.TempDir(), Model: "opus", Mode: "plan"}
 	store(t, filepath.Join(os.Getenv("HOME"), ".claude"), "abc", fmt.Sprintf(`{"type":"mode","cwd":%q}`, resumed.Folder))
-	if err := a.Start(resumed); err == nil {
+	if err := a.Start(t.Context(), resumed); err == nil {
 		t.Error("it started")
 	}
 	if s := c.State(); (conversation.Start{ID: s.ID, Folder: s.Folder, Model: s.Model, Mode: s.Mode}) != resumed {
 		t.Errorf("state %+v", s)
 	}
 
-	if err := a.Start(conversation.Start{Folder: resumed.Folder}); err == nil {
+	if err := a.Start(t.Context(), conversation.Start{Folder: resumed.Folder}); err == nil {
 		t.Error("it started")
 	}
 	before := c.State()
 	a.command = conversationtest.Claude
-	if err := a.Start(conversation.Start{ID: before.ID, Folder: before.Folder}); err != nil {
+	if err := a.Start(t.Context(), conversation.Start{ID: before.ID, Folder: before.Folder}); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Send("m1", "hello"); err != nil {

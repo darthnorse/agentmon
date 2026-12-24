@@ -28,8 +28,9 @@ type Adapter interface {
 	// history to Restore, its items under the ids they had, and sets the status.
 	// User's items that are unread after that are given to Send again. The list
 	// of tasks is empty, and those in the history are not put in it: they ended
-	// with their program.
-	Start(Start) error
+	// with their program. When ctx ends the program is closed as by Close, at
+	// any time, so that a method that waits for it returns.
+	Start(ctx context.Context, s Start) error
 	// Send puts the user's item under this id, unread, and then writes to the
 	// program: the other way round, the item could replace the one that a quick
 	// report has just marked as read. If the write fails, Send takes the item
@@ -84,12 +85,21 @@ type server struct {
 	// adapter has acted on it, across all connections.
 	acting sync.Mutex
 	over   bool // guarded by acting: the adapter must not be called again
+
+	ctx context.Context // of the programs, and of serve
+	end func()
 }
 
-// Serve accepts connections on a unix socket until ctx ends, and then removes
-// the socket. Every request is upgraded to a WebSocket. Once Serve returns it
-// makes no more calls to the adapter; closing it is left to the caller.
+// Serve accepts connections on a unix socket until ctx ends or the answer to a
+// quit has been sent, and then removes the socket. Every request is upgraded to
+// a WebSocket. Once Serve returns it makes no more calls to the adapter;
+// closing it is left to the caller.
 func Serve(ctx context.Context, path string, c *Conversation, a Adapter) error {
+	return (&server{c: c, a: a}).serve(ctx, path, func() {})
+}
+
+// serve accepts connections while begin runs, and lets them act after it.
+func (s *server) serve(ctx context.Context, path string, begin func()) error {
 	if len(path) > maxSocketPath {
 		return fmt.Errorf("socket path is longer than %d bytes: %s", maxSocketPath, path)
 	}
@@ -107,7 +117,13 @@ func Serve(ctx context.Context, path string, c *Conversation, a Adapter) error {
 		socket.Close()
 		return err
 	}
-	s := &server{c: c, a: a}
+	s.ctx, s.end = context.WithCancel(ctx)
+	defer s.end()
+	s.acting.Lock()
+	go func() {
+		defer s.acting.Unlock()
+		begin()
+	}()
 	defer func() {
 		s.acting.Lock()
 		defer s.acting.Unlock()
@@ -115,10 +131,10 @@ func Serve(ctx context.Context, path string, c *Conversation, a Adapter) error {
 	}()
 	web := &http.Server{
 		Handler:     http.HandlerFunc(s.connect),
-		BaseContext: func(net.Listener) context.Context { return ctx },
+		BaseContext: func(net.Listener) context.Context { return s.ctx },
 	}
-	defer context.AfterFunc(ctx, func() { web.Close() })()
-	if err := web.Serve(socket); ctx.Err() == nil {
+	defer context.AfterFunc(s.ctx, func() { web.Close() })()
+	if err := web.Serve(socket); s.ctx.Err() == nil {
 		return err
 	}
 	return nil
@@ -137,7 +153,11 @@ func (s *server) connect(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	l := s.c.listen()
 	defer s.c.leave(l)
-	go s.write(ctx, conn, l)
+	written := make(chan struct{})
+	go func() {
+		defer close(written)
+		s.write(ctx, conn, l)
+	}()
 
 	for {
 		_, data, err := conn.ReadMessage()
@@ -145,20 +165,24 @@ func (s *server) connect(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var m FromApp
-		if json.Unmarshal(data, &m) == nil {
-			s.handle(l, m)
+		if json.Unmarshal(data, &m) == nil && s.handle(l, m) {
+			cancel()
+			<-written
+			s.end()
+			return
 		}
 	}
 }
 
 // write gives a connection everything that waits for it under one deadline, so
-// one that stops reading, or cannot keep up, is closed and its queue freed.
+// one that stops reading, or cannot keep up, is closed and its queue freed. It
+// still writes what waits when ctx ends.
 func (s *server) write(ctx context.Context, conn *websocket.Conn, l *listener) {
 	defer conn.Close()
-	for {
+	for open := true; open; {
 		select {
 		case <-ctx.Done():
-			return
+			open = false
 		case <-l.wake:
 		}
 		conn.SetWriteDeadline(time.Now().Add(s.c.patience))
@@ -170,7 +194,8 @@ func (s *server) write(ctx context.Context, conn *websocket.Conn, l *listener) {
 	}
 }
 
-func (s *server) handle(l *listener, m FromApp) {
+// handle returns true once the program has quit.
+func (s *server) handle(l *listener, m FromApp) (quit bool) {
 	switch m.T {
 	case "older":
 		s.c.older(l, m.Before)
@@ -179,10 +204,13 @@ func (s *server) handle(l *listener, m FromApp) {
 	case "send", "answer", "stop", "restart", "stopTask", "output", "model", "mode", "quit":
 		s.acting.Lock()
 		defer s.acting.Unlock()
-		if err := s.act(l, m); err != nil {
+		err := s.act(l, m)
+		if err != nil {
 			s.refuse(l, m.ID, err)
 		}
+		return m.T == "quit" && err == nil
 	}
+	return false
 }
 
 func (s *server) act(l *listener, m FromApp) error {
@@ -282,12 +310,19 @@ func (s *server) restart(stop bool) error {
 	s.a.Close()
 	s.c.Update(func(state *State) { state.Tasks = nil })
 	now := s.c.State()
-	if err := s.a.Start(Start{ID: now.ID, Folder: now.Folder, Model: now.Model, Mode: now.Mode}); err != nil {
-		s.c.Update(func(state *State) { state.EndedBecause = err.Error() })
-		s.c.SetStatus(StatusEnded)
+	if !s.start(Start{ID: now.ID, Folder: now.Folder, Model: now.Model, Mode: now.Mode}) {
 		return nil
 	}
 	return s.sendUnread()
+}
+
+func (s *server) start(first Start) (started bool) {
+	if err := s.a.Start(s.ctx, first); err != nil {
+		s.c.Update(func(state *State) { state.EndedBecause = err.Error() })
+		s.c.SetStatus(StatusEnded)
+		return false
+	}
+	return true
 }
 
 // sendUnread sends what the program had not read when it ended. A message that
