@@ -47,13 +47,14 @@ import XCTest
         app.typeKey("g", modifierFlags: .command)
         XCTAssertTrue(app.buttons["Back to the grid"].waitForNonExistence(timeout: 5))
         app.openSession(Hub.others[0])
-        XCTAssertEqual(app.message.label, "Message \(Hub.others[0])")
+        expectTyping("a", in: Hub.others[0])
         app.typeKey("1", modifierFlags: .option)
-        XCTAssertTrue(waitUntil { app.message.label == "Message \(Hub.session)" }, app.message.label)
+        expectTyping("b", in: Hub.session)
         app.typeKey("2", modifierFlags: .option)
-        XCTAssertTrue(waitUntil { app.message.label == "Message \(Hub.others[0])" }, app.message.label)
+        expectTyping("c", in: Hub.others[0])
         app.typeKey("w", modifierFlags: .command)
-        XCTAssertTrue(waitUntil { app.message.label == "Message \(Hub.session)" }, app.message.label)
+        XCTAssertTrue(app.buttons["Close \(Hub.others[0])"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Close \(Hub.session)"].exists)
         app.typeKey("n", modifierFlags: .command)
         XCTAssertTrue(app.textFields["name"].waitForExistence(timeout: 5))
         app.buttons["Cancel"].tap()
@@ -63,6 +64,11 @@ import XCTest
         search.tap()
         app.typeKey("1", modifierFlags: .option)
         XCTAssertTrue(waitUntil { search.value as? String == "¡" }, "\(search.value ?? "")")
+    }
+
+    private func expectTyping(_ key: String, in session: String) {
+        app.typeKey(key, modifierFlags: [])
+        XCTAssertTrue(waitUntil { Hub.received(by: session).last == key.utf8.first }, "\(key) in \(session)")
     }
 
     /// Sizes are checked by eye: the grid limits them on purpose.

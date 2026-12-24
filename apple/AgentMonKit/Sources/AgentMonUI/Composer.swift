@@ -78,7 +78,7 @@ struct Composer: View {
         session.phase == .live ? session.refusal : draft.isEmpty ? nil : "Not connected"
     }
 
-    private func attach(_ files: [IncomingFile]) { workspace.attach(files, to: ref, typed: false) }
+    private func attach(_ files: [IncomingFile]) { workspace.attach(files, to: ref) }
 }
 
 /// The + button, the text, the mode and the send button in one row. Where that leaves
@@ -121,7 +121,7 @@ private struct MessageRows: Layout {
     }
 }
 
-// MARK: Parts of every message box
+// MARK: Parts
 
 /// The round button at its end.
 struct MessageButton: View {

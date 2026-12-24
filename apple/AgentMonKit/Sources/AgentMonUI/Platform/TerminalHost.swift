@@ -157,16 +157,6 @@ extension TerminalContainer {
         }
     }
 
-    /// Whether what is written goes straight into the terminal. The Mac has no
-    /// message box.
-    var takesTyping: Bool {
-        #if os(macOS)
-            true
-        #else
-            SessionTerminalView.typing === view
-        #endif
-    }
-
     /// Takes the keyboard from the terminal that has it, in the window of this router.
     static func releaseKeyboard(of router: InputRouter) {
         #if os(macOS)
@@ -413,7 +403,3 @@ extension RGB {
     func clipboardCopy(source: TerminalView, content: Data) {}
     func clipboardRead(source: TerminalView) -> Data? { nil }
 }
-
-#if os(iOS)
-    extension SessionTerminalView: KeyRowField {}
-#endif

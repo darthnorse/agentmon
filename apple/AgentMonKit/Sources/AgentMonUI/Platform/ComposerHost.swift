@@ -355,18 +355,12 @@ extension MessageTextView {
         }
     }
 
-    /// Also the field of a terminal's message box.
-    final class MessageTextView: UITextView, UITextViewDelegate, KeyRowField {
+    final class MessageTextView: UITextView, UITextViewDelegate {
         var onChange: (() -> Void)?
         var onSend: (() -> Void)?
         var onEscape: (() -> Void)?
         var onFiles: (([IncomingFile]) -> Void)?
         var onFocus: (() -> Void)?
-        /// With Shift or without. If there is nothing to do, the key types a tab.
-        var onTab: ((Bool) -> Void)?
-        /// If there is nothing to do, the keys type a character.
-        var onSelectTile: ((Int) -> Void)?
-        var keyRow: KeyboardBar?
 
         init() {
             super.init(frame: .zero, textContainer: nil)
@@ -438,10 +432,7 @@ extension MessageTextView {
             let isPlain = key.modifierFlags.isDisjoint(with: [.control, .alternate, .command])
             switch key.appCommand {
             case .esc: onEscape?()
-            case .selectTile(let number) where onSelectTile != nil: onSelectTile?(number)
             case nil where key.keyCode == .keyboardEscape: onEscape?()
-            case nil where key.keyCode == .keyboardTab && isPlain && onTab != nil:
-                onTab?(key.modifierFlags.contains(.shift))
             case nil where key.charactersIgnoringModifiers == "\r" && isPlain: onSend?()
             default: super.pressesBegan(presses, with: event)
             }

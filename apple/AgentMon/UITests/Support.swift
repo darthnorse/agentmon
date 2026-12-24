@@ -33,7 +33,6 @@ import XCTest
 
 @MainActor extension XCUIApplication {
     var terminal: XCUIElement { descendants(matching: .any)["terminal"].firstMatch }
-    var message: XCUIElement { textViews["message"] }
     /// On screen in every layout once signed in.
     var moreButton: XCUIElement { buttons["More"].firstMatch }
     var escapeKey: XCUIElement { buttons["Escape"].firstMatch }
@@ -95,6 +94,27 @@ import XCTest
         tapRow(name)
         XCTAssertTrue(messageBox(of: name).waitForExistence(timeout: 10))
     }
+
+    /// The terminal in this session's tile, in the wide layout.
+    func terminal(of session: String) -> XCUIElement {
+        otherElements[session].descendants(matching: .any)["terminal"].firstMatch
+    }
+
+    /// The header of a session's window: its tab, or the top of its tile. The first
+    /// in the wide layout is the one in the sidebar.
+    func header(of session: String) -> XCUIElement {
+        buttons.matching(NSPredicate(format: "label BEGINSWITH %@", session + ",")).element(boundBy: isWide ? 1 : 0)
+    }
+
+    /// Whether there is a window for a session whose name starts so.
+    func isOpen(_ start: String) -> Bool {
+        let windows = isWide
+            ? buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Close " + start))
+            : descendants(matching: .any)["Open sessions"].buttons.matching(NSPredicate(format: "label BEGINSWITH %@", start))
+        return windows.firstMatch.exists
+    }
+
+    var isWide: Bool { buttons["Grid"].exists }
 
     func messageBox(of conversation: String) -> XCUIElement { textViews["message-" + conversation] }
 

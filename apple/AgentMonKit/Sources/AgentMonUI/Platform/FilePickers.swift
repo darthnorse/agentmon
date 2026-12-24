@@ -1,57 +1,94 @@
 import AgentMonCore
 import SwiftUI
 
-#if os(macOS)
-    /// The + button.
-    struct AttachButton: View {
-        let onPick: ([IncomingFile]) -> Void
-        @State private var isPickingFiles = false
+enum FileSource { case photos, camera, files }
 
-        var body: some View {
-            Button { isPickingFiles = true } label: { PlusSign() }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Add a file")
-                .picksFiles(isPresented: $isPickingFiles, onPick)
+/// The + button.
+struct AttachButton: View {
+    let onPick: ([IncomingFile]) -> Void
+    @State private var source: FileSource?
+
+    var body: some View {
+        FileMenu { source = $0 } label: { PlusSign() }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Add a file")
+            .picksFiles(from: $source, onPick)
+    }
+}
+
+extension View {
+    /// Not part of `FileMenu`: what a menu holds is gone once something is chosen.
+    func picksFiles(from source: Binding<FileSource?>, _ onPick: @escaping ([IncomingFile]) -> Void) -> some View {
+        fileImporter(isPresented: source.isAt(.files), allowedContentTypes: [.item], allowsMultipleSelection: true) {
+            if let urls = try? $0.get() { onPick(urls.map(IncomingFile.init(url:))) }
         }
+        .modifier(PicksPictures(source: source, onPick: onPick))
+    }
+}
+
+extension Binding<FileSource?> {
+    @MainActor fileprivate func isAt(_ place: FileSource) -> Binding<Bool> {
+        Binding<Bool> { wrappedValue == place } set: { if !$0, wrappedValue == place { wrappedValue = nil } }
+    }
+}
+
+#if os(macOS)
+    /// Where a file can come from: here only the file picker.
+    struct FileMenu<Label: View>: View {
+        let onChoose: (FileSource) -> Void
+        @ViewBuilder let label: Label
+
+        var body: some View { Button { onChoose(.files) } label: { label } }
+    }
+
+    private struct PicksPictures: ViewModifier {
+        @Binding var source: FileSource?
+        let onPick: ([IncomingFile]) -> Void
+
+        func body(content: Content) -> some View { content }
     }
 #else
     import PhotosUI
     import UniformTypeIdentifiers
 
-    /// The + button: photos, the camera and files.
-    struct AttachButton: View {
-        let onPick: ([IncomingFile]) -> Void
-        @State private var isPickingPhotos = false
-        @State private var isPickingFiles = false
-        @State private var isTakingPicture = false
-        @State private var photos: [PhotosPickerItem] = []
+    /// Where a file can come from: photos, the camera and files.
+    struct FileMenu<Label: View>: View {
+        let onChoose: (FileSource) -> Void
+        @ViewBuilder let label: Label
 
         var body: some View {
             Menu {
-                Button("Photos", systemImage: "photo.on.rectangle") { isPickingPhotos = true }
+                Button("Photos", systemImage: "photo.on.rectangle") { onChoose(.photos) }
                 if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                    Button("Camera", systemImage: "camera") { isTakingPicture = true }
+                    Button("Camera", systemImage: "camera") { onChoose(.camera) }
                 }
-                Button("Files", systemImage: "folder") { isPickingFiles = true }
+                Button("Files", systemImage: "folder") { onChoose(.files) }
             } label: {
-                PlusSign()
+                label
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Add a file")
-            .photosPicker(isPresented: $isPickingPhotos, selection: $photos, matching: .images)
-            .onChange(of: photos) {
-                guard !photos.isEmpty else { return }
-                onPick(photos.map(IncomingFile.init(photo:)))
-                photos = []
-            }
-            .picksFiles(isPresented: $isPickingFiles, onPick)
-            .fullScreenCover(isPresented: $isTakingPicture) {
-                Camera { picture in
-                    isTakingPicture = false
-                    if let picture { onPick([IncomingFile(data: picture, name: "photo.jpg")]) }
+        }
+    }
+
+    private struct PicksPictures: ViewModifier {
+        @Binding var source: FileSource?
+        let onPick: ([IncomingFile]) -> Void
+        @State private var photos: [PhotosPickerItem] = []
+
+        func body(content: Content) -> some View {
+            content
+                .photosPicker(isPresented: $source.isAt(.photos), selection: $photos, matching: .images)
+                .onChange(of: photos) {
+                    guard !photos.isEmpty else { return }
+                    onPick(photos.map(IncomingFile.init(photo:)))
+                    photos = []
                 }
-                .ignoresSafeArea()
-            }
+                .fullScreenCover(isPresented: $source.isAt(.camera)) {
+                    Camera { picture in
+                        source = nil
+                        if let picture { onPick([IncomingFile(data: picture, name: "photo.jpg")]) }
+                    }
+                    .ignoresSafeArea()
+                }
         }
     }
 
@@ -112,13 +149,5 @@ private struct PlusSign: View {
             .foregroundStyle(Palette.text)
             .frame(width: 44, height: 44)
             .contentShape(.rect)
-    }
-}
-
-extension View {
-    fileprivate func picksFiles(isPresented: Binding<Bool>, _ onPick: @escaping ([IncomingFile]) -> Void) -> some View {
-        fileImporter(isPresented: isPresented, allowedContentTypes: [.item], allowsMultipleSelection: true) {
-            if let urls = try? $0.get() { onPick(urls.map(IncomingFile.init(url:))) }
-        }
     }
 }

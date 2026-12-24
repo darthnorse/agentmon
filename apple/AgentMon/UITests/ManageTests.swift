@@ -23,7 +23,7 @@ import XCTest
         app.textFields["folder"].typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 15))
         app.buttons["Create"].tap()
         XCTAssertTrue(app.terminal.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.textViews["Message \(name)"].exists)
+        XCTAssertTrue(app.isOpen(name))
 
         app.goHome()
         choose("Rename", for: name, expecting: app.staticTexts["Rename \(name)"])
@@ -51,9 +51,9 @@ import XCTest
         // It may tell of a session that another device's test finished just now.
         app.buttons["alert"].tap()
         // The tap is lost if that banner is just making way for another.
-        if !app.message.waitForExistence(timeout: 2) { app.buttons["alert"].tap() }
-        XCTAssertTrue(app.message.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.message.label.hasPrefix("Message device"), app.message.label)
+        if !app.terminal.waitForExistence(timeout: 2) { app.buttons["alert"].tap() }
+        XCTAssertTrue(app.terminal.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.isOpen("device"))
     }
 
     private func choose(_ action: String, for name: String, expecting result: XCUIElement) {

@@ -35,14 +35,10 @@ import XCTest
     private var terminals: XCUIElementQuery { app.descendants(matching: .any).matching(identifier: "terminal") }
 
     private func type(_ text: String, into session: String) {
-        app.message.tap()
-        app.message.typeText(text)
-        app.buttons["Send"].tap()
-        XCTAssertTrue(waitUntil { Hub.received(by: session).ends(with: (text + "\r").utf8) }, "\(text) in \(session)")
+        app.terminal(of: session).tap()
+        XCTAssertTrue(waitUntil { app.escapeKey.isHittable })
+        app.typeText(text)
+        XCTAssertTrue(waitUntil { Hub.received(by: session).last == text.utf8.last }, "\(text) in \(session)")
         app.hideKeyboard()
     }
-}
-
-extension Collection where Element: Equatable {
-    fileprivate func ends(with other: some Collection<Element>) -> Bool { suffix(other.count).elementsEqual(other) }
 }

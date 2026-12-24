@@ -122,7 +122,7 @@ func webLink(_ link: String) -> URL? {
             if needsPasteConfirmation(text) {
                 pendingPaste = PendingPaste(text: text, session: terminal)
             } else {
-                terminal.sendText(text, submit: false)
+                terminal.sendText(text)
             }
         }
     }
@@ -134,7 +134,7 @@ func webLink(_ link: String) -> URL? {
     func confirmPaste() {
         guard let paste = pendingPaste else { return }
         pendingPaste = nil
-        paste.session.sendText(paste.text, submit: false)
+        paste.session.sendText(paste.text)
     }
 }
 

@@ -233,20 +233,21 @@ extension ConversationSession: PaneSession {
 
     // MARK: Writing to a session
 
-    /// - Parameter typed: Whether the paths go straight into the terminal instead of
-    ///   into the message being written.
-    public func attach(_ files: [IncomingFile], to ref: PaneRef, typed: Bool) {
+    /// Files go with the message being written to a conversation. A terminal has their
+    /// paths typed into it.
+    public func attach(_ files: [IncomingFile], to ref: PaneRef) {
+        let isTerminal = terminal(for: ref) != nil
         for file in files {
             let upload: Attachment.Upload = { [client] file, progress in
                 try await client.upload(file: file, serverID: ref.serverID, progress: progress).path
             }
-            if typed {
+            if isTerminal {
                 // One after the other, so their paths are typed in this order.
                 let previous = typedFiles[ref]?.last
                 typedFiles[ref, default: []].append(Attachment(file, after: previous, upload: upload) { [weak self] attachment, path in
                     guard let self else { return }
                     guard let session = terminal(for: ref), session.takesText else { throw AttachmentError.notConnected }
-                    session.sendText(path + " ", submit: false)
+                    session.sendText(path + " ")
                     remove(attachment, from: ref)
                 })
             } else {
@@ -264,28 +265,18 @@ extension ConversationSession: PaneSession {
 
     /// Whether `sendDraft` would send anything.
     public func canSend(_ ref: PaneRef) -> Bool {
-        guard let draft = drafts[ref], draft.message != nil else { return false }
-        return switch session(for: ref) {
-        case .terminal(let session): session.takesText
-        case .conversation(let session): session.takesText && !draft.isBlank
-        }
+        guard let draft = drafts[ref], draft.message != nil, !draft.isBlank else { return false }
+        return conversation(for: ref)?.takesText == true
     }
 
-    /// Sends the message being written, which stays if it can't be sent now. To a
-    /// conversation it stays until the host has it.
+    /// Sends the message being written, which stays until the host has it.
     public func sendDraft(_ ref: PaneRef) {
         guard canSend(ref), let sent = drafts[ref], let message = sent.message else { return }
-        switch session(for: ref) {
-        case .terminal(let session):
-            session.sendText(message, submit: true)
-            drafts[ref] = nil
-        case .conversation(let session):
-            session.send(message) { [weak self] in
-                self?.drafts[ref]?.takeAway(sent)
-                if self?.drafts[ref]?.isEmpty == true { self?.drafts[ref] = nil }
-            } takenBack: { [weak self] in
-                self?.drafts[ref, default: Draft()].putBack(sent)
-            }
+        conversation(for: ref)?.send(message) { [weak self] in
+            self?.drafts[ref]?.takeAway(sent)
+            if self?.drafts[ref]?.isEmpty == true { self?.drafts[ref] = nil }
+        } takenBack: { [weak self] in
+            self?.drafts[ref, default: Draft()].putBack(sent)
         }
     }
 

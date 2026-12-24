@@ -18,7 +18,7 @@ struct ConversationView: View {
                 // The text view is in one place only.
                 if !isPreview { Composer(app: app, workspace: workspace, ref: ref) }
             }
-            .onFileDrop { workspace.attach($0, to: ref, typed: false) }
+            .onFileDrop { workspace.attach($0, to: ref) }
         }
     }
 

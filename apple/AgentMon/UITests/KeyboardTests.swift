@@ -16,11 +16,9 @@ import XCTest
         start()
         for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
             XCUIDevice.shared.orientation = orientation
-            for field in [app.terminal, app.message] {
-                field.tap()
-                XCTAssertTrue(waitUntil { app.escapeKey.isHittable }, "\(field) \(orientation.rawValue)")
-                app.hideKeyboard()
-            }
+            app.terminal.tap()
+            XCTAssertTrue(waitUntil { app.escapeKey.isHittable }, "\(orientation.rawValue)")
+            app.hideKeyboard()
         }
     }
 
@@ -29,8 +27,9 @@ import XCTest
         XCTAssertTrue(waitUntil { app.terminal.isHittable })
         let start = app.terminal.frame
         for round in 1...20 {
-            (round.isMultiple(of: 2) ? app.terminal : app.message).tap()
+            app.terminal.tap()
             XCTAssertTrue(waitUntil { app.escapeKey.isHittable }, "round \(round)")
+            XCTAssertEqual(app.terminal.frame.size, start.size, "round \(round)")
             app.hideKeyboard()
             XCTAssertTrue(waitUntil { app.terminal.frame == start }, "round \(round): \(app.terminal.frame), not \(start)")
         }
@@ -66,64 +65,48 @@ import XCTest
         expect([0x1b, 0x5b, 0x41], "Up") { app.typeKey(XCUIKeyboardKey.upArrow, modifierFlags: []) }
     }
 
-    /// Escape should too, but the one XCTest sends arrives nowhere.
-    func testTabReachesTheSessionFromTheMessageBox() throws {
-        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
-        start()
-        app.message.tap()
-        XCTAssertTrue(waitUntil { app.escapeKey.isHittable })
-        expect([0x09], "Tab") { app.typeKey(XCUIKeyboardKey.tab, modifierFlags: []) }
-        expect([0x1b, 0x5b, 0x5a], "Shift Tab") { app.typeKey(XCUIKeyboardKey.tab, modifierFlags: .shift) }
-    }
-
     /// The on-screen keyboard still comes up in the simulator, and shows that the
     /// field has focus.
     func testAHardwareKeyboardNeedsNoKeyRow() {
         start()
         app.start(hardwareKeyboard: true)
         app.openSession()
-        for field in [app.terminal, app.message] {
-            field.tap()
-            XCTAssertTrue(waitUntil { app.keyboards.firstMatch.isHittable }, "\(field)")
-            XCTAssertFalse(app.escapeKey.exists, "\(field)")
-        }
-        XCTAssertLessThanOrEqual(app.message.frame.maxY, app.keyboards.firstMatch.frame.minY)
+        app.terminal.tap()
+        XCTAssertTrue(waitUntil { app.keyboards.firstMatch.isHittable })
+        XCTAssertFalse(app.escapeKey.exists)
+        XCTAssertTrue(waitUntil { app.terminal.frame.maxY <= app.keyboards.firstMatch.frame.minY })
     }
 
-    func testTurningTheDeviceAfterTheKeyboardLeavesTheMessageBoxAtTheBottom() {
+    func testTurningTheDeviceAfterTheKeyboardLeavesTheTerminalInPlace() {
         start()
-        let atBottom = app.message.frame
+        let start = app.terminal.frame
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue(waitUntil(timeout: 10) { app.frame.width > app.frame.height })
-        app.message.tap()
+        app.terminal.tap()
         XCTAssertTrue(waitUntil { app.escapeKey.isHittable })
         app.hideKeyboard()
         XCUIDevice.shared.orientation = .portrait
         XCTAssertTrue(waitUntil(timeout: 10) { app.frame.height > app.frame.width })
         RunLoop.current.run(until: .now + 1)
-        XCTAssertEqual(app.message.frame, atBottom)
+        XCTAssertEqual(app.terminal.frame, start)
     }
 
-    func testALongMessageLeavesTheTerminalItsSize() {
+    func testALongMessageLeavesTheTerminalItsSize() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
         start()
-        app.message.tap()
-        XCTAssertTrue(waitUntil { app.escapeKey.isHittable })
+        app.openConversation(Hub.conversation)
+        let box = app.messageBox(of: Hub.conversation)
+        box.tap()
+        XCTAssertTrue(waitUntil { app.keyboards.firstMatch.isHittable })
         let terminal = app.terminal.frame.size
-        let line = app.message.frame.height
-        app.message.typeText("one\ntwo\nthree\nfour")
-        XCTAssertTrue(waitUntil { app.message.frame.height > line * 1.5 })
+        let line = box.frame.height
+        box.typeText("one\ntwo\nthree\nfour")
+        XCTAssertTrue(waitUntil { box.frame.height > line * 1.5 })
         RunLoop.current.run(until: .now + 2)
         XCTAssertEqual(app.terminal.frame.size, terminal)
-        app.buttons["Send"].tap()
-        XCTAssertTrue(waitUntil { Hub.received.last == 13 })
+        app.buttons["Send to \(Hub.conversation)"].tap()
+        XCTAssertTrue(waitUntil { box.frame.height == line })
         XCTAssertEqual(app.terminal.frame.size, terminal)
-    }
-
-    func testAMessageArrivesWithReturn() {
-        start()
-        app.message.tap()
-        app.message.typeText("hello")
-        expect(Array("hello\r".utf8), "message") { app.buttons["Send"].tap() }
     }
 
     private func expect(_ bytes: [UInt8], _ name: String, when act: () -> Void) {

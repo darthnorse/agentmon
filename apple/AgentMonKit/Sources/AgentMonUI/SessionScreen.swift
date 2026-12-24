@@ -20,15 +20,10 @@ struct SessionScreen: View {
             .zIndex(1)
 
             KeyboardLifted { lift in
-                VStack(spacing: 0) {
-                    SessionWindow(app: app, workspace: workspace, ref: ref, isActive: true) {
-                        workspace.close(ref)
-                    }
-                    .id(ref)
-                    if workspace.terminal(for: ref) != nil {
-                        MessageBox(app: app, workspace: workspace, ref: ref)
-                    }
+                SessionWindow(app: app, workspace: workspace, ref: ref, isActive: true) {
+                    workspace.close(ref)
                 }
+                .id(ref)
                 .offset(y: -lift)
             }
         }

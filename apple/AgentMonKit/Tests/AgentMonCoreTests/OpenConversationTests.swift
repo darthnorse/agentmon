@@ -123,13 +123,13 @@ extension WorkspaceTests {
             let gate = holdUploads(it)
             it.open(1, 2, 3)
             it.workspace.activate(ref(2))
-            await list(it, as: nil)
+            await list(it, as: "claude")
             it.workspace.drafts[ref(2)] = Draft(text: "half")
-            it.workspace.attach([file], to: ref(2), typed: false)
+            it.workspace.attach([file], to: ref(2))
             let attachment = try #require(it.workspace.drafts[ref(2)]?.attachments.first)
             try await uploadHasBegun(it)
 
-            for program in ["claude", nil, "codex"] {
+            for program in [nil, "codex"] {
                 let changes = countChanges { _ = it.workspace.session(for: ref(2)) }
                 await list(it, as: program)
                 #expect(changes() == 1, "announced to the views")
@@ -166,7 +166,7 @@ extension WorkspaceTests {
             await list(it, as: nil)
             it.open(1)
             it.connections[ref(1)]?.onEvent?(.open)
-            it.workspace.attach([file], to: ref(1), typed: true)
+            it.workspace.attach([file], to: ref(1))
             let attachment = try #require(it.workspace.typedFiles[ref(1)]?.first)
             try await uploadHasBegun(it)
             await list(it, as: "claude")
@@ -213,7 +213,7 @@ extension WorkspaceTests {
         @Test func aDraftStaysUntilTheHostHasIt() async throws {
             let it = try await conversations(open: 1)
             it.workspace.drafts[ref(1)] = Draft(text: "look")
-            it.workspace.attach([file], to: ref(1), typed: false)
+            it.workspace.attach([file], to: ref(1))
             it.workspace.sendDraft(ref(1))
             #expect(it.conversations[ref(1)]?.sent == [], "the file is not there yet")
             try await eventually { it.workspace.drafts[ref(1)]?.message != nil }
@@ -230,7 +230,7 @@ extension WorkspaceTests {
             #expect(!it.workspace.canSend(ref(1)))
             it.workspace.sendDraft(ref(1))
             #expect(it.conversations[ref(1)]?.sent == [])
-            it.workspace.attach([file], to: ref(1), typed: false)
+            it.workspace.attach([file], to: ref(1))
             try await eventually { it.workspace.canSend(ref(1)) }
         }
 
@@ -249,10 +249,10 @@ extension WorkspaceTests {
 
         @Test func aFileAddedMeanwhileStays() async throws {
             let it = try await conversations(open: 1)
-            it.workspace.attach([file], to: ref(1), typed: false)
+            it.workspace.attach([file], to: ref(1))
             try await eventually { it.workspace.drafts[ref(1)]?.message != nil }
             it.workspace.sendDraft(ref(1))
-            it.workspace.attach([file], to: ref(1), typed: false)
+            it.workspace.attach([file], to: ref(1))
             let added = try #require(it.workspace.drafts[ref(1)]?.attachments.last)
             try confirm(it, 1)
             #expect(it.workspace.drafts[ref(1)]?.attachments.map(\.id) == [added.id])
@@ -285,13 +285,13 @@ extension WorkspaceTests {
         func aMessageRefusedAfterAllComesBack(typed: String, expected: String) async throws {
             let it = try await conversations(open: 1)
             it.workspace.drafts[ref(1)] = Draft(text: "look")
-            it.workspace.attach([file], to: ref(1), typed: false)
+            it.workspace.attach([file], to: ref(1))
             try await eventually { it.workspace.drafts[ref(1)]?.message != nil }
             let sent = try #require(it.workspace.drafts[ref(1)]?.attachments.first)
             it.workspace.sendDraft(ref(1))
             try confirm(it, 1)
             it.workspace.drafts[ref(1)] = Draft(text: typed)
-            it.workspace.attach([file], to: ref(1), typed: false)
+            it.workspace.attach([file], to: ref(1))
             let added = try #require(it.workspace.drafts[ref(1)]?.attachments.first)
             try refuse(it, 1)
             #expect(it.workspace.drafts[ref(1)]?.text == expected)
@@ -316,8 +316,10 @@ extension WorkspaceTests {
             it.workspace.drafts[ref(1)] = Draft(text: "look")
             it.workspace.sendDraft(ref(1))
             await list(it, as: nil)
+            it.connections[ref(1)]?.onEvent?(.open)
+            it.workspace.sendDraft(ref(1))
             #expect(it.workspace.drafts[ref(1)]?.text == "look")
-            #expect(it.connections[ref(1)]?.sent == [])
+            #expect(it.connections[ref(1)]?.sent == [], "a terminal has no message box")
         }
 
         @Test func aConversationHasNoCodeToCopyFromItsScreen() async throws {

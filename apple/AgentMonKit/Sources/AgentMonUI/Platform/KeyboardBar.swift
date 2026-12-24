@@ -3,10 +3,6 @@
     import SwiftUI
     import UIKit
 
-    @MainActor protocol KeyRowField: UIResponder {
-        var inputAccessoryView: UIView? { get set }
-    }
-
     /// The key row as an input accessory: attached to the keyboard, it shows
     /// whenever the keyboard does. A hardware keyboard has these keys, and with one
     /// connected there is no row.
@@ -14,12 +10,12 @@
         private(set) static weak var onScreen: KeyboardBar?
 
         private let row: UIHostingController<KeyRow>
-        private weak var field: KeyRowField?
+        private weak var field: SessionTerminalView?
 
         /// - Parameter field: The view whose keyboard this is. Asking the first
         ///   responder through UIKit instead passes SwiftTerm by, which declines
         ///   actions it doesn't know.
-        init(router: InputRouter, field: KeyRowField) {
+        init(router: InputRouter, field: SessionTerminalView) {
             row = UIHostingController(rootView: KeyRow(router: router) { [weak field] in
                 _ = field?.resignFirstResponder()
             })

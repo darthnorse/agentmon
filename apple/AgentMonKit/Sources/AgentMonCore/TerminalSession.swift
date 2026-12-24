@@ -129,8 +129,8 @@ import Observation
         }
     }
 
-    public func sendText(_ text: String, submit: Bool) {
-        send(textFrames(text, bracketedPaste: surface?.bracketedPaste ?? false, submit: submit))
+    public func sendText(_ text: String) {
+        send(textFrames(text, bracketedPaste: surface?.bracketedPaste ?? false))
     }
 
     /// The one input a watched session takes.

@@ -487,9 +487,6 @@ import TestSupport
         @Test func itHasNoKeyRow() {
             showGrid()
             #expect(box(one).inputAccessoryView == nil)
-            let view = MessageTextView()
-            view.keyRow = KeyboardBar(router: InputRouter(), field: view)
-            #expect(view.inputAccessoryView is KeyboardBar, "a terminal's")
         }
     #endif
 

@@ -53,8 +53,10 @@ import TestSupport
         let (host, _, keys) = open()
         let window = NSWindow(contentRect: host.view.frame, styleMask: [], backing: .buffered, defer: false)
         window.contentView!.addSubview(host.view)
-        let wheel = NSEvent(cgEvent: CGEvent(
-            scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: 3, wheel2: 0, wheel3: 0)!)!
+        let event = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: 3, wheel2: 0, wheel3: 0)!
+        // It starts with the keys held down on this Mac, and Shift and Option scroll here.
+        event.flags = []
+        let wheel = NSEvent(cgEvent: event)!
         host.view.scrollWheel(with: wheel)
         try await Task.sleep(for: .milliseconds(100))
         #expect(keys.sent == [])

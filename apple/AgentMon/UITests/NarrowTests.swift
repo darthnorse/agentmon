@@ -37,10 +37,10 @@ import XCTest
         // Each step brings the next tab into view.
         for (index, session) in Hub.others.enumerated() {
             app.buttons["\(session), Unknown, devhost"].tap()
-            app.message.tap()
-            app.message.typeText("\(index)")
-            app.buttons["Send"].tap()
-            XCTAssertTrue(waitUntil { Hub.received(by: session).suffix(2) == Array("\(index)\r".utf8) }, session)
+            app.terminal.tap()
+            XCTAssertTrue(waitUntil { app.escapeKey.isHittable })
+            app.typeText("\(index)")
+            XCTAssertTrue(waitUntil { Hub.received(by: session).last == "\(index)".utf8.first }, session)
         }
         app.hideKeyboard()
         app.buttons["\(Hub.others[4]), Unknown, devhost"].swipeRight()
@@ -51,18 +51,20 @@ import XCTest
         try start()
         guard let hinge = XCUIDevice.shared.hinge else { throw XCTSkip("no hinge") }
         addTeardownBlock { @MainActor in hinge.angle = 0 }
-        app.openSession(Hub.others[1])
-        app.message.tap()
-        app.message.typeText("half")
+        let talk = Hub.conversation
+        app.openConversation(talk)
+        let box = app.messageBox(of: talk)
+        box.tap()
+        box.typeText("half")
         for round in 1...5 {
             hinge.angle = .pi
             XCTAssertTrue(app.buttons["Focus"].waitForExistence(timeout: 5), "round \(round)")
-            XCTAssertEqual(app.message.value as? String, "half")
+            XCTAssertEqual(box.value as? String, "half")
             hinge.angle = 0
             XCTAssertTrue(app.buttons["All sessions"].waitForExistence(timeout: 5), "round \(round)")
-            XCTAssertEqual(app.message.value as? String, "half")
+            XCTAssertEqual(box.value as? String, "half")
         }
-        app.buttons["Send"].tap()
-        XCTAssertTrue(waitUntil { Hub.received(by: Hub.others[1]).suffix(5) == Array("half\r".utf8) })
+        app.buttons["Send to \(talk)"].tap()
+        XCTAssertTrue(app.staticTexts["You: half"].firstMatch.waitForExistence(timeout: 10))
     }
 }

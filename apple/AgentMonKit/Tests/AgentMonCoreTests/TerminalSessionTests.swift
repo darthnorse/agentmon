@@ -233,10 +233,10 @@ private let small = GridSize(cols: 50, rows: 40)
         it.surface.applicationCursor = true
         it.session.press(.up)
         it.surface.bracketedPaste = true
-        it.session.sendText("a", submit: true)
+        it.session.sendText("a")
         #expect(it.connection.log == [
             "send [99]", "send [3]", "send [27, 91, 65]", "send [27, 79, 65]",
-            "send [27, 91, 50, 48, 48, 126, 97, 27, 91, 50, 48, 49, 126]", "send [13]",
+            "send [27, 91, 50, 48, 48, 126, 97, 27, 91, 50, 48, 49, 126]",
         ])
     }
 
@@ -245,7 +245,7 @@ private let small = GridSize(cols: 50, rows: 40)
         it.connection.log = []
         it.session.press(.enter)
         it.session.type("a")
-        it.session.sendText("a", submit: true)
+        it.session.sendText("a")
         #expect(it.connection.log == [])
     }
 

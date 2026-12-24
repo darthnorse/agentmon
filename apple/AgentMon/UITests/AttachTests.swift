@@ -14,11 +14,7 @@ import XCTest
         text.split(whereSeparator: \.isWhitespace).last { $0.contains("/.agentmon/uploads/") }.map(String.init)
     }
 
-    func testAPhotoGoesWithTheMessage() throws {
-        app.message.tap()
-        app.typeText("look")
-        let before = Hub.received.count
-        app.buttons["Add a file"].tap()
+    private func pickAPhoto() {
         app.buttons["Photos"].tap()
         let photo = app.scrollViews.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'")).firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: 15))
@@ -26,17 +22,37 @@ import XCTest
         let add = app.buttons.matching(NSPredicate(format: "label IN {'Add', 'Done'}")).firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         add.tap()
+    }
+
+    func testAPhotoGoesWithTheMessage() throws {
+        let talk = Hub.conversation
+        app.goHome()
+        app.openConversation(talk)
+        app.messageBox(of: talk).tap()
+        app.messageBox(of: talk).typeText("look")
+        app.buttons["Add a file"].tap()
+        pickAPhoto()
         let ready = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'On devhost, ready to send'")).firstMatch
         XCTAssertTrue(ready.waitForExistence(timeout: 20))
         // The system's introduction to its keyboard, on a new simulator.
         if app.buttons["Continue"].exists { app.buttons["Continue"].tap() }
-        app.buttons["Send"].tap()
-        XCTAssertTrue(waitUntil { Hub.received.last == 13 })
-        let sent = String(decoding: Hub.received[before...], as: UTF8.self)
-        XCTAssertTrue(sent.hasPrefix("look /"), sent)
-        let file = try XCTUnwrap(FileManager.default.contents(atPath: XCTUnwrap(path(in: sent))))
+        app.buttons["Send to \(talk)"].tap()
+        let sent = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'You: look /'")).firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: 10))
+        let file = try XCTUnwrap(FileManager.default.contents(atPath: XCTUnwrap(path(in: sent.label))))
         XCTAssertNotNil(UIImage(data: file))
         XCTAssertFalse(ready.exists)
+    }
+
+    func testAFileSentToATerminalIsTypedAsItsPath() throws {
+        let before = Hub.received.count
+        app.header(of: Hub.session).press(forDuration: 1)
+        app.buttons["Send a file"].firstMatch.tap()
+        pickAPhoto()
+        XCTAssertTrue(waitUntil(timeout: 20) { Hub.received.count > before && Hub.received.last == 32 })
+        let typed = String(decoding: Hub.received[before...], as: UTF8.self)
+        let file = try XCTUnwrap(FileManager.default.contents(atPath: XCTUnwrap(path(in: typed))))
+        XCTAssertNotNil(UIImage(data: file))
     }
 
     func testAnImagePastedIntoTheTerminalIsTypedAsItsPath() throws {

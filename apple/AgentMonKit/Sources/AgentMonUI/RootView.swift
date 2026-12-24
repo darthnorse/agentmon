@@ -58,12 +58,7 @@ struct RootView: View {
                 .onAppear {
                     router.onActivate = { workspace.activate($0) }
                     router.onSelectTile = { workspace.selectTile($0) }
-                    router.onFiles = { files, session in
-                        let isTyped = TerminalHost.host(for: session).takesTyping
-                        workspace.attach(files, to: session.ref, typed: isTyped)
-                        // Its message box shows them.
-                        if !isTyped { workspace.activate(session.ref) }
-                    }
+                    router.onFiles = { workspace.attach($0, to: $1.ref) }
                 }
             }
         }
