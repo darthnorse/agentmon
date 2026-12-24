@@ -482,7 +482,7 @@ func TestWhatCanBeChosen(t *testing.T) {
 	a := open(t, conversationtest.Claude, conversation.Start{})
 	a.Until("the answer to initialize", func() bool { return len(a.State.Models) > 0 && a.State.Mode != "" })
 	want := conversation.State{
-		Mode: "default",
+		Start: conversation.Start{Mode: "default"},
 		Models: []conversation.Model{
 			{ID: "default", Name: "Default", Detail: "The recommended model"},
 			{ID: "opus", Name: "Opus", Detail: "For hard work"},
@@ -494,7 +494,7 @@ func TestWhatCanBeChosen(t *testing.T) {
 		},
 	}
 	now := a.Now()
-	if got := (conversation.State{Mode: now.Mode, Models: now.Models, Commands: now.Commands}); !reflect.DeepEqual(got, want) {
+	if got := (conversation.State{Start: conversation.Start{Mode: now.Mode}, Models: now.Models, Commands: now.Commands}); !reflect.DeepEqual(got, want) {
 		t.Errorf("state\n%+v\nwant\n%+v", got, want)
 	}
 	a.UntilStatus("idle")

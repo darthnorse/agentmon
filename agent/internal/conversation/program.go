@@ -45,7 +45,8 @@ func (p Program) Run(stdout io.Writer) error {
 
 func (s *server) startAfter(processes []int, first Start) {
 	waitFor(s.ctx, processes, syscall.Kill)
-	if s.ctx.Err() == nil {
+	s.over = s.ctx.Err() != nil
+	if !s.over {
 		s.start(first)
 	}
 }

@@ -13,34 +13,26 @@ const (
 	skipsChecks = "never/danger-full-access"
 )
 
-var modeNames = map[string]string{
-	"on-request/workspace-write": "Works in this folder",
-	skipsChecks:                  "Skips all checks",
-	plansOnly:                    "Plans only",
+var usualModes = []conversation.Mode{
+	{ID: "on-request/workspace-write", Name: "Works in this folder"},
+	{ID: skipsChecks, Name: "Skips all checks", Unsafe: true},
+	{ID: plansOnly, Name: "Plans only"},
 }
 
-// ModeName is what the user reads for a mode, which is the id itself for one
-// that only the host's own settings give.
-func ModeName(id string) string {
-	if name := modeNames[id]; name != "" {
-		return name
-	}
-	return id
-}
-
-// offered lists the modes to choose from. Those in use are always among them.
+// offered lists the modes to choose from. Those in use are always among them,
+// under their id if only the host's own settings give them.
 func offered(inUse ...string) []conversation.Mode {
-	ids := []string{"on-request/workspace-write", skipsChecks, plansOnly}
+	modes := slices.Clone(usualModes)
 	for _, id := range inUse {
-		if id != "" && !slices.Contains(ids, id) {
-			ids = append(ids, id)
+		if id != "" && !offers(modes, id) {
+			modes = append(modes, conversation.Mode{ID: id, Name: id, Unsafe: strings.HasSuffix(id, "/danger-full-access")})
 		}
 	}
-	modes := make([]conversation.Mode, len(ids))
-	for i, id := range ids {
-		modes[i] = conversation.Mode{ID: id, Name: ModeName(id), Unsafe: strings.HasSuffix(id, "/danger-full-access")}
-	}
 	return modes
+}
+
+func offers(modes []conversation.Mode, id string) bool {
+	return slices.ContainsFunc(modes, func(m conversation.Mode) bool { return m.ID == id })
 }
 
 // permissions are what a mode other than plan stands for. Codex takes back what
@@ -150,7 +142,7 @@ func (r *run) setModel(id string) {
 func (r *run) setMode(id string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !slices.ContainsFunc(r.c.State().Modes, func(m conversation.Mode) bool { return m.ID == id }) {
+	if !offers(r.c.State().Modes, id) {
 		return conversation.ErrNoChoice
 	}
 	r.choose(id)

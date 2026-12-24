@@ -16,11 +16,14 @@ import (
 )
 
 // Adapter speaks to one program. It calls the Conversation as things happen,
-// and the status follows what the program reports, not what was sent to it.
+// and the status follows what the program reports, not what was sent to it. It
+// cancels the requests that wait when the turn is stopped or the program ends.
 //
 // Its methods are called one at a time, so they must not wait for a turn to
 // end, and writing to the program must have a time limit: while one blocks,
-// nobody can stop or quit. The text of an error is shown to the user.
+// nobody can stop or quit. Before a Start has succeeded, and after one that
+// failed, only Start and Close are called. The text of an error is shown to the
+// user.
 type Adapter interface {
 	// Start starts the program: a new conversation, or a resumed one when
 	// Start.ID is set. It is called again on the same Adapter after Close,
@@ -42,8 +45,7 @@ type Adapter interface {
 	// "refuse" means that the user sent a message instead; the program has been
 	// given that message already.
 	Answer(id string, a Answer) error
-	// Stop interrupts the turn, and leaves the tasks. The caller cancels the
-	// waiting requests.
+	// Stop interrupts the turn, and leaves the tasks.
 	Stop() error
 	// StopTask ends one task that is listed as running, and leaves the others. It
 	// returns once the program has confirmed that. The task gets its end with
@@ -63,8 +65,6 @@ type Adapter interface {
 type Refusal string
 
 func (r Refusal) Error() string { return string(r) }
-
-type Start struct{ ID, Folder, Model, Mode string }
 
 type Answer struct {
 	Choice  string
@@ -190,51 +190,51 @@ func (s *server) write(ctx context.Context, conn *websocket.Conn, l *listener) {
 }
 
 func (s *server) handle(l *listener, m FromApp) {
+	var act func() error
 	switch m.T {
 	case "older":
 		s.c.older(l, m.Before)
 	case "open":
 		s.c.open(l, m.ID)
-	case "send", "answer", "stop", "restart", "stopTask", "output", "model", "mode", "quit":
-		s.acting.Lock()
-		defer s.acting.Unlock()
-		if err := s.act(l, m); err != nil {
-			s.refuse(l, m.ID, err)
-		}
+	case "send":
+		act = func() error { return s.send(l, m.ID, m.Text) }
+	case "answer":
+		act = func() error { return s.answer(m.ID, Answer{Choice: m.Choice, Answers: m.Answers}) }
+	case "stop":
+		act = s.unlessEnded(s.a.Stop)
+	case "restart":
+		act = func() error { return s.restart(m.Stop) }
+	case "stopTask":
+		act = func() error { return s.stopTask(m.ID) }
+	case "output":
+		act = func() error { return s.output(l, m.ID) }
+	case "model":
+		act = s.unlessEnded(func() error { return s.a.SetModel(m.Value) })
+	case "mode":
+		act = s.unlessEnded(func() error { return s.a.SetMode(m.Value) })
+	case "quit":
+		act = func() error { return s.quit(l, m.Stop) }
+	}
+	if act == nil {
+		return
+	}
+	s.acting.Lock()
+	defer s.acting.Unlock()
+	err := errEnded
+	if !s.over || m.T == "quit" {
+		err = act()
+	}
+	if err != nil {
+		s.refuse(l, m.ID, err)
 	}
 }
 
-func (s *server) act(l *listener, m FromApp) error {
-	if s.over && m.T != "quit" {
-		return errEnded
-	}
-	switch m.T {
-	case "send":
-		return s.send(l, m.ID, m.Text)
-	case "answer":
-		return s.answer(m.ID, Answer{Choice: m.Choice, Answers: m.Answers})
-	case "restart":
-		return s.restart(m.Stop)
-	case "quit":
-		return s.quit(l, m.Stop)
-	case "stopTask":
-		if t, _ := s.c.Task(m.ID); t.State != TaskRunning {
-			return errNoTask
+func (s *server) unlessEnded(act func() error) func() error {
+	return func() error {
+		if s.c.State().Status == StatusEnded {
+			return errEnded
 		}
-		return s.a.StopTask(m.ID)
-	case "output":
-		return s.output(l, m.ID)
-	}
-	if s.c.State().Status == StatusEnded {
-		return errEnded
-	}
-	switch m.T {
-	case "stop":
-		return s.stop()
-	case "model":
-		return s.a.SetModel(m.Value)
-	default:
-		return s.a.SetMode(m.Value)
+		return act()
 	}
 }
 
@@ -268,15 +268,11 @@ func (s *server) answer(id string, a Answer) error {
 	return s.a.Answer(id, a)
 }
 
-func (s *server) stop() error {
-	waiting := s.c.Waiting()
-	if err := s.a.Stop(); err != nil {
-		return err
+func (s *server) stopTask(id string) error {
+	if t, _ := s.c.Task(id); t.State != TaskRunning {
+		return errNoTask
 	}
-	for _, request := range waiting {
-		s.c.Resolve(request.ID, "cancelled")
-	}
-	return nil
+	return s.a.StopTask(id)
 }
 
 func (s *server) output(l *listener, id string) error {
@@ -296,8 +292,7 @@ func (s *server) restart(stop bool) error {
 		return err
 	}
 	s.c.Update(func(state *State) { state.Tasks = nil })
-	now := s.c.State()
-	if !s.start(Start{ID: now.ID, Folder: now.Folder, Model: now.Model, Mode: now.Mode}) {
+	if !s.start(s.c.State().Start) {
 		return nil
 	}
 	return s.sendUnread()
@@ -352,7 +347,6 @@ func (s *server) quit(l *listener, stop bool) error {
 		s.over = true
 		s.c.SetStatus(StatusEnded)
 	}
-	now := s.c.State()
-	s.c.reply(l, QuitMessage{T: "quit", ID: now.ID, Folder: now.Folder, Model: now.Model, Mode: now.Mode})
+	s.c.reply(l, QuitMessage{T: "quit", Start: s.c.State().Start})
 	return nil
 }

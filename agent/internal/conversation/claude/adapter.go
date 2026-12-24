@@ -45,7 +45,7 @@ func (a *adapter) Start(ctx context.Context, s conversation.Start) error {
 	modes := availableModes(settingsFiles(claudeHome(), s.Folder, managedSettings()))
 	// Also when it fails: these are what the next start is given.
 	a.c.Update(func(state *conversation.State) {
-		state.ID, state.Folder, state.Model, state.Mode = s.ID, s.Folder, s.Model, s.Mode
+		state.Start = s
 		state.Modes = offered(modes, s.Mode)
 	})
 	stored := err == nil
@@ -63,65 +63,43 @@ func (a *adapter) Start(ctx context.Context, s conversation.Start) error {
 	}
 	r.modes = modes
 	a.run = r
-	context.AfterFunc(ctx, func() { r.close(a.patience) })
 	a.c.SetStatus(conversation.StatusIdle)
-	go r.listen()
+	conversation.Listen(ctx, r.Run, a.patience, r.handle, r.ended)
 	r.initialize(a.patience)
 	return nil
 }
 
 func (a *adapter) Send(id, text string) error {
-	if a.run == nil {
-		return errNotRunning
-	}
 	return a.run.send(id, text, a.patience)
 }
 
 func (a *adapter) Stop() error {
-	if a.run == nil {
-		return errNotRunning
-	}
 	return a.run.stop(a.patience)
 }
 
 func (a *adapter) Answer(id string, answer conversation.Answer) error {
-	if a.run == nil {
-		return errNotRunning
-	}
 	return a.run.answer(id, answer, a.patience)
 }
 
 func (a *adapter) StopTask(id string) error {
-	if a.run == nil {
-		return errNotRunning
-	}
 	return a.run.stopTask(id, a.patience)
 }
 
 func (a *adapter) Output(id string) (string, error) {
-	if a.run == nil {
-		return "", errNotRunning
-	}
 	return a.run.output(id)
 }
 
 func (a *adapter) SetModel(value string) error {
-	if a.run == nil {
-		return errNotRunning
-	}
 	return a.run.setModel(value, a.patience)
 }
 
 func (a *adapter) SetMode(value string) error {
-	if a.run == nil {
-		return errNotRunning
-	}
 	return a.run.setMode(value, a.patience)
 }
 
 func (a *adapter) Close() {
 	if a.run != nil {
-		a.run.close(a.patience)
+		a.run.Close(a.patience)
 	}
 }
 
@@ -129,15 +107,14 @@ func (a *adapter) Close() {
 type run struct {
 	c       *conversation.Conversation
 	process *conversation.Process
-	gone    chan struct{} // closed once it says nothing more to the conversation
 
-	mu      sync.Mutex
-	unread  map[string]string // texts of the user's messages, by id
-	asked   conversation.Asked[request]
-	sent    map[string]func(response) // our requests that Claude has not answered
-	modes   []string
-	model   string // as Claude last named it
-	closing bool
+	mu sync.Mutex
+	*conversation.Run
+	unread map[string]string // texts of the user's messages, by id
+	asked  conversation.Asked[request]
+	sent   map[string]func(response) // our requests that Claude has not answered
+	modes  []string
+	model  string // as Claude last named it
 	tasks
 	replies
 }
@@ -169,18 +146,14 @@ func (a *adapter) start(s conversation.Start, stored bool) (*run, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &run{
-		c: a.c, process: process, gone: make(chan struct{}),
+	r := &run{
+		c: a.c, process: process,
 		unread: map[string]string{}, asked: conversation.NewAsked[request](a.c), sent: map[string]func(response){},
 		tasks: tasks{commands: map[string]string{}, shells: map[string]string{}, outputs: map[string]string{}}, replies: newReplies(a.c.Put),
-	}, nil
-}
-
-func (r *run) close(patience time.Duration) {
-	r.mu.Lock()
-	r.closing = true
-	r.mu.Unlock()
-	r.process.Close(patience, r.gone)
+	}
+	r.Run = conversation.NewRun(a.c, process, &r.mu)
+	r.Opened = true
+	return r, nil
 }
 
 func (r *run) send(id, text string, patience time.Duration) error {
@@ -200,42 +173,9 @@ func (r *run) send(id, text string, patience time.Duration) error {
 	return err
 }
 
-func (r *run) interrupt(patience time.Duration) error {
-	return r.process.Write(patience, map[string]any{
-		"type":       "control_request",
-		"request_id": conversation.NewID(),
-		"request":    map[string]any{"subtype": "interrupt"},
-	})
-}
-
-func (r *run) listen() {
-	defer close(r.gone)
-	reason := r.process.Read(func(line []byte) {
-		// An error is ignored: a field of an unexpected type stays empty while
-		// the others are read, and what is not JSON gives an empty message.
-		var m message
-		json.Unmarshal(line, &m)
-		r.unlessClosing(func() { r.handle(m) })
-	})
-	r.mu.Lock()
+func (r *run) ended() {
 	r.steps.EndAll()
 	r.asked.End()
-	r.mu.Unlock()
-	r.unlessClosing(func() { r.ended(reason) })
-}
-
-func (r *run) unlessClosing(do func()) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if !r.closing {
-		do()
-	}
-}
-
-func (r *run) ended(reason string) {
-	r.notice(conversation.NewID(), fmt.Sprintf("Claude ended: %s", reason), "restart")
-	r.c.Update(func(state *conversation.State) { state.EndedBecause = reason })
-	r.c.SetStatus(conversation.StatusEnded)
 }
 
 // message is any message from Claude; Type and Subtype say which fields count.

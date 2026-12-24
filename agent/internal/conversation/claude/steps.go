@@ -134,12 +134,8 @@ func changes(detail json.RawMessage) []conversation.Change {
 			diff.WriteString(line + "\n")
 		}
 	}
-	if d.Type == "create" && d.Content != "" {
-		lines := strings.Split(strings.TrimSuffix(d.Content, "\n"), "\n")
-		fmt.Fprintf(&diff, "@@ -0,0 +1,%d @@\n", len(lines))
-		for _, line := range lines {
-			diff.WriteString("+" + line + "\n")
-		}
+	if d.Type == "create" {
+		diff.WriteString(conversation.WholeFile("+", d.Content))
 	}
 	return []conversation.Change{{Path: d.FilePath, Diff: diff.String()}}
 }

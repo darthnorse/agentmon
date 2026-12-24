@@ -13,28 +13,11 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"agentmon/agent/internal/conversation/conversationtest"
 )
 
-var programs string // the folder with claude and codex
-
-func TestMain(m *testing.M) {
-	os.Exit(func() int {
-		dir, err := os.MkdirTemp("", "standin")
-		if err != nil {
-			panic(err)
-		}
-		defer os.RemoveAll(dir)
-		programs = dir
-		if out, err := exec.Command("go", "build", "-o", filepath.Join(dir, "claude"), ".").CombinedOutput(); err != nil {
-			fmt.Fprintf(os.Stderr, "go build: %v\n%s", err, out)
-			return 1
-		}
-		if err := os.Symlink("claude", filepath.Join(dir, "codex")); err != nil {
-			panic(err)
-		}
-		return m.Run()
-	}())
-}
+func TestMain(m *testing.M) { conversationtest.Main(m) }
 
 type program struct {
 	t      *testing.T
@@ -51,7 +34,7 @@ func start(t *testing.T, home, name string, args ...string) *program {
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	p := &program{t: t, cmd: exec.Command(filepath.Join(programs, name), args...)}
+	p := &program{t: t, cmd: exec.Command(filepath.Join(filepath.Dir(conversationtest.Claude), name), args...)}
 	p.cmd.Dir = folder
 	p.cmd.Env = append(p.cmd.Environ(), "HOME="+home, "CLAUDE_CONFIG_DIR=", "CODEX_HOME=", "STANDIN_LOG="+filepath.Join(home, "log"))
 	p.cmd.Stderr = &p.errors

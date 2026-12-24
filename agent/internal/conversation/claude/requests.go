@@ -109,7 +109,7 @@ func (r *run) answer(item string, a conversation.Answer, patience time.Duration)
 // background was not tried. If it does not, that helper would wait for ever with
 // one that is shown as cancelled.
 func (r *run) stop(patience time.Duration) error {
-	if err := r.interrupt(patience); err != nil {
+	if err := r.post(patience, map[string]any{"subtype": "interrupt"}, func(response) {}); err != nil {
 		return err
 	}
 	r.mu.Lock()
@@ -137,12 +137,20 @@ func (r *run) respond(q request, answer map[string]any, patience time.Duration) 
 	return r.process.Write(patience, map[string]any{"type": "control_response", "response": response})
 }
 
+// post sends a request, and answered gets the answer.
+func (r *run) post(patience time.Duration, request map[string]any, answered func(response)) error {
+	id := conversation.NewID()
+	r.mu.Lock()
+	r.sent[id] = answered
+	r.mu.Unlock()
+	return r.process.Write(patience, map[string]any{"type": "control_request", "request_id": id, "request": request})
+}
+
 // change asks Claude for something, and waits until it has confirmed or refused
 // it. What it confirms later than that still counts.
 func (r *run) change(patience time.Duration, request map[string]any, confirmed func(json.RawMessage)) error {
-	id, answered := conversation.NewID(), make(chan error, 1)
-	r.mu.Lock()
-	r.sent[id] = func(answer response) {
+	answered := make(chan error, 1)
+	err := r.post(patience, request, func(answer response) {
 		if answer.Subtype == "success" {
 			confirmed(answer.Response)
 			answered <- nil
@@ -151,15 +159,14 @@ func (r *run) change(patience time.Duration, request map[string]any, confirmed f
 		} else {
 			answered <- errRefused
 		}
-	}
-	r.mu.Unlock()
-	if err := r.process.Write(patience, map[string]any{"type": "control_request", "request_id": id, "request": request}); err != nil {
+	})
+	if err != nil {
 		return err
 	}
 	select {
 	case err := <-answered:
 		return err
-	case <-r.gone:
+	case <-r.Gone:
 		return errNotRunning
 	case <-time.After(patience):
 		return errNoAnswer
@@ -208,9 +215,8 @@ func (r *run) withModel(name string) {
 // initialize asks for what can be chosen. The answer also has the user's account,
 // of which nothing may be kept.
 func (r *run) initialize(patience time.Duration) {
-	id := conversation.NewID()
-	r.mu.Lock()
-	r.sent[id] = func(answer response) {
+	// If this fails Claude has ended, and the user is told why.
+	r.post(patience, map[string]any{"subtype": "initialize"}, func(answer response) {
 		var can struct {
 			Models []struct {
 				ID     string `json:"value"`
@@ -235,10 +241,7 @@ func (r *run) initialize(patience time.Duration) {
 			}
 		})
 		r.inMode(can.Mode)
-	}
-	r.mu.Unlock()
-	// If this fails Claude has ended, and listen says why.
-	r.process.Write(patience, map[string]any{"type": "control_request", "request_id": id, "request": map[string]any{"subtype": "initialize"}})
+	})
 }
 
 // dangerous is true for what Claude warns about. A command of several parts has

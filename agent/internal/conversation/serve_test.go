@@ -85,7 +85,20 @@ func (f *fakeAdapter) Answer(id string, a Answer) error {
 	return nil
 }
 
-func (f *fakeAdapter) Stop() error              { return f.note("stop") }
+func (f *fakeAdapter) Stop() error {
+	if err := f.note("stop"); err != nil {
+		return err
+	}
+	f.cancel()
+	return nil
+}
+
+func (f *fakeAdapter) cancel() {
+	for _, request := range f.c.Waiting() {
+		f.c.Resolve(request.ID, "cancelled")
+	}
+}
+
 func (f *fakeAdapter) StopTask(id string) error { return f.note("stop task %s", id) }
 func (f *fakeAdapter) Output(id string) (string, error) {
 	return "output of " + id, f.note("output %s", id)
@@ -96,6 +109,7 @@ func (f *fakeAdapter) SetMode(v string) error  { return f.note("mode %s", v) }
 func (f *fakeAdapter) Close() {
 	f.note("close")
 	time.Sleep(f.closing)
+	f.cancel()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.hasEnded = true

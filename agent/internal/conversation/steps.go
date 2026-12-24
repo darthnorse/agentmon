@@ -1,6 +1,9 @@
 package conversation
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 const (
 	StepRunning = "running"
@@ -25,6 +28,19 @@ type helper struct {
 type group struct {
 	id      string
 	helpers []*helper
+}
+
+// Collect returns what takes the place of Put for a history, and fills a list.
+func Collect(items *[]Item) (put func(Item)) {
+	at := map[string]int{}
+	return func(item Item) {
+		if i, known := at[item.ID]; known {
+			(*items)[i] = item
+			return
+		}
+		at[item.ID] = len(*items)
+		*items = append(*items, item)
+	}
 }
 
 func NewSteps(put func(Item)) *Steps {
@@ -111,4 +127,18 @@ func (s *Steps) showGroup(g *group) {
 		}
 	}
 	s.show(g.id, step)
+}
+
+// WholeFile is the diff of a file that is new, with the mark "+", or deleted,
+// with "-".
+func WholeFile(mark, text string) string {
+	if text == "" {
+		return ""
+	}
+	header := "@@ -0,0 +1,%d @@\n"
+	if mark == "-" {
+		header = "@@ -1,%d +0,0 @@\n"
+	}
+	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	return fmt.Sprintf(header, len(lines)) + mark + strings.Join(lines, "\n"+mark) + "\n"
 }

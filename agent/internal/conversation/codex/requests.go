@@ -325,12 +325,10 @@ func commandCard(in map[string]json.RawMessage, folder string) *conversation.Req
 	command, _ := conversation.Text(in["command"])
 	if command != "" && (kind == "command" || in["kind"] == nil) {
 		where := ""
-		if in["cwd"] != nil {
-			if cwd, ok := conversation.Text(in["cwd"]); ok {
-				shown = append(shown, "cwd")
-				if cwd != folder {
-					where = "In " + cwd
-				}
+		if cwd, ok := conversation.Text(in["cwd"]); ok {
+			shown = append(shown, "cwd")
+			if cwd != folder {
+				where = "In " + cwd
 			}
 		}
 		card.Ask, card.Title, card.Command = "command", "Codex wants to run a command", unwrapped(command)

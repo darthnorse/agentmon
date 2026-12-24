@@ -2,7 +2,6 @@ package codex
 
 import (
 	"cmp"
-	"fmt"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -282,18 +281,14 @@ func textOf(parts []content) string {
 // shown makes a diff of what Codex gives for a new or a deleted file, which is
 // the file's text.
 func (c change) shown() conversation.Change {
-	mark, header := "", ""
-	lines := strings.Split(strings.TrimSuffix(c.Diff, "\n"), "\n")
+	diff := c.Diff
 	switch c.Kind.Type {
 	case "add":
-		mark, header = "+", fmt.Sprintf("@@ -0,0 +1,%d @@\n", len(lines))
+		diff = conversation.WholeFile("+", diff)
 	case "delete":
-		mark, header = "-", fmt.Sprintf("@@ -1,%d +0,0 @@\n", len(lines))
+		diff = conversation.WholeFile("-", diff)
 	}
-	if mark == "" || c.Diff == "" {
-		return conversation.Change{Path: c.Path, Diff: c.Diff}
-	}
-	return conversation.Change{Path: c.Path, Diff: header + mark + strings.Join(lines, "\n"+mark) + "\n"}
+	return conversation.Change{Path: c.Path, Diff: diff}
 }
 
 // note says in words what a diff cannot show.

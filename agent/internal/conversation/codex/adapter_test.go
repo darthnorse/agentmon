@@ -147,9 +147,6 @@ func TestAStartThatFails(t *testing.T) {
 		if s := c.State(); (conversation.Start{ID: s.ID, Folder: s.Folder, Model: s.Model, Mode: s.Mode}) != start {
 			t.Errorf("state %+v", s)
 		}
-		if err := a.Send("m1", "hello"); err != errNotRunning {
-			t.Errorf("error %v", err)
-		}
 		a.Close()
 	}
 }

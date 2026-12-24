@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"maps"
 	"sync"
 	"time"
@@ -51,7 +50,7 @@ func (a *adapter) Start(ctx context.Context, s conversation.Start) error {
 	a.run = nil
 	// Also when it fails: these are what the next start is given.
 	a.c.Update(func(state *conversation.State) {
-		state.ID, state.Folder, state.Model, state.Mode = s.ID, s.Folder, s.Model, s.Mode
+		state.Start = s
 		state.Modes = offered(s.Mode)
 	})
 	resumed := s.ID != "" && s.ID != a.empty
@@ -60,19 +59,19 @@ func (a *adapter) Start(ctx context.Context, s conversation.Start) error {
 		return err
 	}
 	r := &run{
-		c: a.c, process: process, gone: make(chan struct{}), sent: map[string]func(message){}, asked: conversation.NewAsked[*request](a.c),
+		c: a.c, process: process, sent: map[string]func(message){}, asked: conversation.NewAsked[*request](a.c),
 		items: newItems(a.c.Put), files: map[[2]string][]change{}, settings: settings{modes: map[string]permissions{}, unplanned: a.unplanned}, skills: map[string]string{}, shown: a.shown,
 		tasks: tasks{outputs: map[string]string{}, stopping: map[string]bool{}},
 	}
 	maps.Copy(r.modes, a.modes)
-	go r.listen()
-	context.AfterFunc(ctx, func() { r.close(a.patience) })
+	r.Run = conversation.NewRun(a.c, process, &r.mu)
+	conversation.Listen(ctx, r.Run, a.patience, r.handle, r.ended)
 	err = r.open(s, resumed, a.loading)
 	a.shown = r.shown
 	if err != nil {
-		r.close(a.patience)
-		if r.reason != "" {
-			return errors.New(r.reason)
+		r.Close(a.patience)
+		if r.Reason != "" {
+			return errors.New(r.Reason)
 		}
 		return err
 	}
@@ -85,58 +84,37 @@ func (a *adapter) Start(ctx context.Context, s conversation.Start) error {
 }
 
 func (a *adapter) Send(id, text string) error {
-	if a.run == nil {
-		return errNotRunning
-	}
 	return a.run.send(id, text, a.patience)
 }
 
 func (a *adapter) Stop() error {
-	if a.run == nil {
-		return errNotRunning
-	}
 	return a.run.stop(a.patience)
 }
 
 func (a *adapter) Answer(id string, answer conversation.Answer) error {
-	if a.run == nil {
-		return errNotRunning
-	}
 	return a.run.answer(id, answer, a.patience)
 }
 
 func (a *adapter) StopTask(id string) error {
-	if a.run == nil {
-		return errNotRunning
-	}
 	return a.run.stopTask(id, a.patience)
 }
 
 func (a *adapter) Output(id string) (string, error) {
-	if a.run == nil {
-		return "", errNotRunning
-	}
 	return a.run.output(id), nil
 }
 
 func (a *adapter) SetModel(value string) error {
-	if a.run == nil {
-		return errNotRunning
-	}
 	a.run.setModel(value)
 	return nil
 }
 
 func (a *adapter) SetMode(value string) error {
-	if a.run == nil {
-		return errNotRunning
-	}
 	return a.run.setMode(value)
 }
 
 func (a *adapter) Close() {
 	if a.run != nil {
-		a.run.close(a.patience)
+		a.run.Close(a.patience)
 	}
 }
 
@@ -144,11 +122,11 @@ func (a *adapter) Close() {
 type run struct {
 	c       *conversation.Conversation
 	process *conversation.Process
-	gone    chan struct{} // closed once it says nothing more to the conversation
 
 	delivering sync.Mutex // held while a message is brought to a turn
 
-	mu       sync.Mutex
+	mu sync.Mutex
+	*conversation.Run
 	thread   string
 	turn     string // id of the one that runs, or empty
 	stopped  string // id of the turn that the user stopped last
@@ -161,47 +139,14 @@ type run struct {
 	files    map[[2]string][]change // of the fileChange items that run, by thread and item
 	plan     *item                  // of the running turn
 	skills   map[string]string      // paths, by name
-	opened   bool                   // the start has succeeded
-	closing  bool
-	reason   string // why it ended by itself
 	tasks
 	settings
 	items
 }
 
-func (r *run) close(patience time.Duration) {
-	r.mu.Lock()
-	r.closing = true
-	r.mu.Unlock()
-	r.process.Close(patience, r.gone)
-}
-
-func (r *run) listen() {
-	defer close(r.gone)
-	reason := r.process.Read(func(line []byte) {
-		// An error is ignored: a field of an unexpected type stays empty while
-		// the others are read, and what is not JSON gives an empty message.
-		var m message
-		json.Unmarshal(line, &m)
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		if !r.closing {
-			r.handle(m)
-		}
-	})
-	r.mu.Lock()
-	defer r.mu.Unlock()
+func (r *run) ended() {
 	r.steps.EndAll()
 	r.asked.End()
-	if r.closing {
-		return
-	}
-	r.reason = reason
-	if r.opened {
-		r.notice(conversation.NewID(), fmt.Sprintf("Codex ended: %s", reason), "restart")
-		r.c.Update(func(state *conversation.State) { state.EndedBecause = reason })
-		r.c.SetStatus(conversation.StatusEnded)
-	}
 }
 
 // message is any message from Codex: a notification, a request if it also has an

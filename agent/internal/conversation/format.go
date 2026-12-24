@@ -98,19 +98,24 @@ type Task struct {
 	State    string `json:"state"` // running, done, failed, stopped
 }
 
+// Start is what a program is started with, and again after it has ended.
+type Start struct {
+	ID     string `json:"id"`
+	Folder string `json:"folder"`
+	Model  string `json:"model"`
+	Mode   string `json:"mode"`
+}
+
 // State is everything about a conversation except its items.
 type State struct {
-	Version      int       `json:"version"`
-	Agent        string    `json:"agent"`
-	ID           string    `json:"id"`
-	Folder       string    `json:"folder"`
+	Version int    `json:"version"`
+	Agent   string `json:"agent"`
+	Start
 	Status       string    `json:"status"`
 	Since        int64     `json:"since"` // unix seconds
 	Turns        uint64    `json:"turns"`
 	Changes      uint64    `json:"changes"`
 	EndedBecause string    `json:"endedBecause"`
-	Model        string    `json:"model"`
-	Mode         string    `json:"mode"`
 	Models       []Model   `json:"models"`
 	Modes        []Mode    `json:"modes"`
 	Commands     []Command `json:"commands"`
@@ -154,11 +159,8 @@ type RefusedMessage struct {
 }
 
 type QuitMessage struct {
-	T      string `json:"t"`
-	ID     string `json:"id"`
-	Folder string `json:"folder"`
-	Model  string `json:"model"`
-	Mode   string `json:"mode"`
+	T string `json:"t"`
+	Start
 }
 
 // FromApp is any message from the app; T says which fields count.

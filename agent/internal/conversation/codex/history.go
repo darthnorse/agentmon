@@ -85,11 +85,11 @@ func (r *run) open(s conversation.Start, resume bool, patience time.Duration) er
 	r.shown = true
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.reason != "" {
+	if r.Reason != "" {
 		return errNotRunning
 	}
 	r.recorded = resume
-	r.opened = true
+	r.Opened = true
 	if r.turn == "" {
 		r.c.SetStatus(conversation.StatusIdle)
 	}
@@ -97,7 +97,7 @@ func (r *run) open(s conversation.Start, resume bool, patience time.Duration) er
 }
 
 // askWhatCanBeChosen does not wait for the answers. If it fails Codex has ended,
-// and listen says why.
+// and the user is told why.
 func (r *run) askWhatCanBeChosen(folder string, patience time.Duration) {
 	r.post(patience, "model/list", map[string]any{}, func(result json.RawMessage, _ error) {
 		var list struct {
@@ -217,16 +217,7 @@ func pages[T any](r *run, method string, params map[string]any, patience time.Du
 
 // past puts turns into items, in the way that run does with a running one.
 func past(turns []pastTurn) (out []conversation.Item) {
-	at := map[string]int{}
-	s := newItems(func(item conversation.Item) {
-		i, known := at[item.ID]
-		if !known {
-			i = len(out)
-			at[item.ID] = i
-			out = append(out, conversation.Item{})
-		}
-		out[i] = item
-	})
+	s := newItems(conversation.Collect(&out))
 	for _, t := range turns {
 		for _, i := range t.Items {
 			switch {

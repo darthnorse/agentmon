@@ -398,10 +398,11 @@ func TestEndingWhileWorkingCountsATurn(t *testing.T) {
 
 func TestEndingCancelsWhatWaits(t *testing.T) {
 	c := New("claude", time.Now)
-	c.Put(command("a"))
-	c.Put(command("b"))
-	c.Resolve("a", "allow")
-	c.SetStatus(StatusEnded)
+	asked := NewAsked[string](c)
+	asked.Ask(command("a"), "")
+	asked.Ask(command("b"), "")
+	asked.Settle("a", "allow")
+	asked.End()
 	if w := c.Waiting(); len(w) != 0 {
 		t.Errorf("still waiting: %+v", w)
 	}

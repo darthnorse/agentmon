@@ -33,16 +33,7 @@ func history(home, id string) (items []conversation.Item, folder string, err err
 		return nil, "", err
 	}
 
-	at := map[string]int{}
-	p := past{newReplies(func(item conversation.Item) {
-		i, known := at[item.ID]
-		if !known {
-			i = len(items)
-			at[item.ID] = i
-			items = append(items, conversation.Item{})
-		}
-		items[i] = item
-	})}
+	p := past{newReplies(conversation.Collect(&items))}
 	for _, l := range current(links) {
 		line := make([]byte, l.length)
 		if _, err := file.ReadAt(line, l.offset); err != nil {
@@ -103,7 +94,7 @@ func index(file io.Reader) (links []link, folder string, err error) {
 	offset := int64(0)
 	for {
 		line, err := lines.ReadBytes('\n')
-		// As in listen, an error only leaves fields empty. The last line may be
+		// As in Listen, an error only leaves fields empty. The last line may be
 		// half of one.
 		l := link{offset: offset, length: len(line)}
 		json.Unmarshal(line, &l)
