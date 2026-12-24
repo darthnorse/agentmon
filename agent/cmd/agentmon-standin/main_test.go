@@ -79,6 +79,20 @@ func (p *program) until(kind string) []message {
 	}
 }
 
+// untilRuns waits for a command, of which the messages only tell that it is about
+// to run.
+func (p *program) untilRuns(command string) {
+	p.t.Helper()
+	conversationtest.Eventually(p.t, command, func() bool {
+		for _, running := range conversationtest.Descendants(p.t, p.cmd.Process.Pid) {
+			if strings.Contains(running, command) {
+				return true
+			}
+		}
+		return false
+	})
+}
+
 func last(ms []message) message { return ms[len(ms)-1] }
 
 func read(t *testing.T, path string) string {
@@ -134,7 +148,7 @@ func TestClaudeStopsOnAnInterrupt(t *testing.T) {
 		t.Errorf("result %v", result)
 	}
 	p.say("m1", "runs")
-	p.until("assistant")
+	p.untilRuns("sleep 600")
 	p.write(`{"type":"control_request","request_id":"r2","request":{"subtype":"interrupt"}}`)
 	if result := last(p.until("result")); result["terminal_reason"] != "aborted_tools" {
 		t.Errorf("result %v", result)

@@ -167,6 +167,7 @@ func TestAnInterruptOfCodexLeavesItsCommand(t *testing.T) {
 	c.untilMethod("item/started")
 	_, params := c.untilMethod("item/started")
 	process := params["item"].(message)["processId"]
+	c.untilRuns("sleep 600")
 	c.write(fmt.Sprintf(`{"id":4,"method":"turn/interrupt","params":{"threadId":%q,"turnId":%q}}`, c.id, turn))
 	kinds, params := c.untilMethod("turn/completed")
 	if status := params["turn"].(message)["status"]; status != "interrupted" || slices.Contains(kinds, "item/completed commandExecution") {
