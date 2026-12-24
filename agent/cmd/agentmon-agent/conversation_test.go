@@ -13,6 +13,7 @@ import (
 
 	"agentmon/agent/internal/conversation"
 	"agentmon/agent/internal/conversation/conversationtest"
+	"agentmon/agent/internal/programtest"
 	"agentmon/shared"
 )
 
@@ -25,7 +26,9 @@ type pane struct {
 }
 
 // inPane finds claude and codex only in the folder programs. The shell around
-// the program is interactive, as it will be for real.
+// the program is interactive, as it will be for real. The exec is for a shell of
+// tmux, such as dash, that would stay: its command line names the program too, so
+// that a signal for the program could end the pane.
 func inPane(t *testing.T, programs string, args ...string) *pane {
 	t.Helper()
 	return inPaneWithHome(t, conversationtest.ShortDir(t), programs, args...)
@@ -44,7 +47,7 @@ func inPaneWithHome(t *testing.T, home, programs string, args ...string) *pane {
 
 	command := fmt.Sprintf("%s conversation --socket %s %s", agent, p.socket, strings.Join(args, " "))
 	start := p.command("-f", "/dev/null", "new-session", "-d", "-s", "s", "-x", "200", "-y", "50", "-c", home,
-		fmt.Sprintf("bash -ic '%s'", command))
+		fmt.Sprintf("exec bash -ic '%s'", command))
 	start.Env = []string{
 		"TMUX_TMPDIR=" + home, "HOME=" + home, "PATH=" + programs + ":/usr/bin:/bin", "SHELL=/bin/sh", "TERM=xterm", "LANG=en_US.UTF-8",
 		"BASH_SILENCE_DEPRECATION_WARNING=1",
@@ -209,10 +212,7 @@ func TestKillingTheSessionLeavesNothing(t *testing.T) {
 	t.Run("while Codex hangs at its start", func(t *testing.T) {
 		t.Parallel()
 		programs := t.TempDir()
-		hangs := "#!/bin/sh\ntrap '' TERM\nwhile :; do sleep 1; done\n"
-		if err := os.WriteFile(filepath.Join(programs, "codex"), []byte(hangs), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		programtest.Write(t, filepath.Join(programs, "codex"), "#!/bin/sh\ntrap '' TERM\nwhile :; do sleep 1; done\n")
 		p := inPane(t, programs, "--agent", "codex")
 		p.connect()
 		p.process("sleep 1")
