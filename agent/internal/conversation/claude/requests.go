@@ -319,7 +319,7 @@ func (q *request) describeTool() *conversation.Request {
 		notes = conversation.Paragraphs(notes, conversation.Others(in, shown...))
 	case q.Tool == "Write" && write != nil && write[0] != "":
 		card.Ask, card.Title = "edit", "Claude wants to write a file"
-		card.Changes = []conversation.Change{{Path: write[0], Diff: replacement("", write[1])}}
+		card.Changes = []conversation.Change{{Path: write[0], Diff: conversation.WholeFile("+", write[1])}}
 		if write[1] == "" {
 			notes = "The file will be empty."
 		}

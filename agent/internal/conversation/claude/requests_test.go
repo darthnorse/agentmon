@@ -282,7 +282,7 @@ func TestWhatARequestShows(t *testing.T) {
 		{"Write", `{"file_path":"/work/a.md","content":"one\ntwo"}`,
 			"edit|Claude wants to write a file|||/work/a.md @@ -0,0 +1,2 @@\n+one\n+two\n"},
 		{"Write", `{"file_path":"/work/a.md","content":""}`,
-			"edit|Claude wants to write a file||The file will be empty.|/work/a.md @@ -0,0 +0,0 @@\n"},
+			"edit|Claude wants to write a file||The file will be empty.|/work/a.md "},
 		{"Edit", `{"file_path":"/work/a.md","old_string":"1","new_string":"2","replace_all":"yes","New_string":"3"}`,
 			"edit|Claude wants to change a file||" + `{"New_string":"3","replace_all":"yes"}` + "|/work/a.md @@ -1,1 +1,1 @@\n-1\n+2\n"},
 		{"Edit", `{"file_path":"/work/a.md","old_string":"1","new_string":"2","replace_all":false}`,
