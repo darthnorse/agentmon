@@ -13,9 +13,9 @@ struct RootView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Palette.background)
             .focusedSceneValue(\.appCommands, AppCommands(app: app, router: router, manager: manager))
+            .managesSessions(manager, in: app)
             .environment(router)
             .environment(manager)
-            .managesSessions(manager, in: app)
             .confirmations(router)
             .alerts(of: app)
             .modifier(HardwareKeys(router: router))
@@ -26,11 +26,6 @@ struct RootView: View {
                 for await key in Notifications.shared.opened { await app.open(key) }
             }
             .onChange(of: app.phase) { if app.phase == .signedOut { Notifications.shared.removeAll() } }
-            .onChange(of: activeSession?.id, initial: true) { router.session = activeSession }
-    }
-
-    private var activeSession: OpenSession? {
-        app.workspace.flatMap { workspace in workspace.active.map(workspace.session) }
     }
 
     @ViewBuilder private var content: some View {

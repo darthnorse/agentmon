@@ -131,6 +131,7 @@ private struct JumpButton: View {
 struct AppMenu: View {
     let app: AppModel
     @State private var showsSettings = false
+    @Environment(InputRouter.self) private var router
 
     var body: some View {
         Menu {
@@ -142,6 +143,6 @@ struct AppMenu: View {
         .menuIndicator(.hidden)
         .buttonStyle(.plain)
         .accessibilityLabel("More")
-        .sheet(isPresented: $showsSettings) { SettingsSheet(app: app) }
+        .sheet(isPresented: $showsSettings, onDismiss: { router.focusActive() }) { SettingsSheet(app: app) }
     }
 }

@@ -27,10 +27,11 @@ extension View {
 private struct ManagesSessions: ViewModifier {
     @Bindable var manager: SessionManager
     let app: AppModel
+    @Environment(InputRouter.self) private var router
 
     func body(content: Content) -> some View {
         content
-            .sheet(item: $manager.editing, onDismiss: openCreated) { SessionForm(app: app, manager: manager, editing: $0) }
+            .sheet(item: $manager.editing, onDismiss: formClosed) { SessionForm(app: app, manager: manager, editing: $0) }
             .alert(
                 "Kill \(manager.killing?.session.name ?? "")?",
                 isPresented: Binding(showing: $manager.killing),
@@ -54,8 +55,8 @@ private struct ManagesSessions: ViewModifier {
 
     /// Not while the form is still in front: a window can't get the keyboard then, and
     /// the system gives it back to the one that had it.
-    private func openCreated() {
-        guard let key = manager.created else { return }
+    private func formClosed() {
+        guard let key = manager.created else { return router.focusActive() }
         manager.created = nil
         Task { await app.open(key) }
     }

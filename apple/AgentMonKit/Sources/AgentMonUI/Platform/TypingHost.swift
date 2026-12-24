@@ -32,6 +32,8 @@ extension TypingHost {
         var isCovered: Bool { false }
         /// Does nothing while it is in no window.
         func focus() { field.window?.makeFirstResponder(field) }
+        /// Takes the keyboard from whatever has it in the same window.
+        func clearKeyboard() { field.window?.makeFirstResponder(nil) }
     #else
         var isFocused: Bool { field.isFirstResponder }
         var isKeyboardFree: Bool { field.window.map { !$0.holdsKeyboard } ?? false }
@@ -43,6 +45,8 @@ extension TypingHost {
 
         /// Does nothing while it is in no window.
         func focus() { _ = field.becomeFirstResponder() }
+        /// Takes the keyboard from whatever has it in the same window, but for a sheet.
+        func clearKeyboard() { if !isCovered { field.window?.endEditing(true) } }
     #endif
 }
 

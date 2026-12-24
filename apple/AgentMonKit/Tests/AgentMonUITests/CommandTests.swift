@@ -30,11 +30,12 @@ import TestSupport
         }
     }
 
-    @Test func theTextOfTheActiveKindOfWindowChanges() {
+    @Test func theTextOfTheActiveKindOfWindowChanges() throws {
         let commands = signedOut()
         let settings = commands.app.settings
-        commands.router.session = .conversation(
-            ConversationSession(ref: testRef, connection: RecordingConversation(), refresh: {}))
+        let workspace = try Workspace.holding(
+            .conversation(ConversationSession(ref: testRef, connection: RecordingConversation(), refresh: {})))
+        commands.router.serve(workspace)
         commands.perform(.biggerText)
         #expect(settings.conversationFontSize == 16)
         #expect(settings.fontSize == 13)
@@ -42,6 +43,7 @@ import TestSupport
         #expect(settings.conversationFontSize == Settings.conversationFontSizes.lowerBound)
         #expect(!commands.isEnabled(.smallerText) && commands.isEnabled(.biggerText))
         #expect(settings.fontSize == 13)
+        withExtendedLifetime(workspace) {}
     }
 
     private func signedOut() -> AppCommands {

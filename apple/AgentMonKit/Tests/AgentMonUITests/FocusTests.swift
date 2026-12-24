@@ -152,6 +152,79 @@
             }
         }
 
+        private func type(_ key: String) {
+            window.sendEvent(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                    context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: 7)!)
+        }
+
+        @Test func whatIsTypedBeforeTheWindowIsThereGoesNowhere() async throws {
+            try await show(size: CGSize(width: 700, height: 700))
+            for ref in later { workspace.openSession(ref) }
+            let last = later.last!
+            try await settled()
+            type("a")
+            #expect(connections.shells[last]?.sent == Array("a".utf8))
+            for ref in [shell, talk] {
+                workspace.openSession(ref)
+                type("b")
+                #expect(!hasKeyboard(last))
+                try await settled()
+                #expect(hasKeyboard(ref))
+                workspace.openSession(last)
+                try await settled()
+                #expect(hasKeyboard(last))
+            }
+            #expect(connections.shells[last]?.sent == Array("a".utf8))
+        }
+
+        @Test func backInTheGridTheActiveWindowIsInSightAndHasTheKeyboard() async throws {
+            try await show(size: CGSize(width: 700, height: 700))
+            for ref in later { workspace.openSession(ref) }
+            let large = later.last!
+            for ref in [shell, talk] {
+                workspace.activate(ref)
+                try await settled()
+                workspace.show(large, as: .maximized)
+                try await settled()
+                #expect(hasKeyboard(large))
+                workspace.showGrid()
+                type("b")
+                try await settled()
+                #expect(workspace.active == ref && hasKeyboard(ref))
+                workspace.openSession(large)
+                try await settled()
+            }
+            #expect(connections.shells[large]?.sent == [])
+        }
+
+        @Test func aSessionThatChangesItsKindKeepsTheKeyboard() async throws {
+            try await show()
+            try await eventually { hasKeyboard(talk) }
+            for conversations in [[talk2], [talk, talk2]] {
+                let old = view(talk)
+                app.settings.conversationPanes = conversations
+                fleet.onListed?("s1")
+                try await settled()
+                #expect(view(talk) !== old && hasKeyboard(talk))
+            }
+            window.makeFirstResponder(search)
+            app.settings.conversationPanes = [talk2]
+            fleet.onListed?("s1")
+            try await settled()
+            #expect(!hasKeyboard(talk), "the search field keeps it")
+        }
+
+        @Test func closingAWindowShowsTheNextOne() async throws {
+            try await show(size: CGSize(width: 700, height: 700))
+            for ref in later { workspace.openSession(ref) }
+            workspace.activate(talk)
+            workspace.close(talk)
+            try await settled()
+            #expect(workspace.active == talk2 && hasKeyboard(talk2))
+        }
+
         @Test func theLastOneSelectedHasTheKeyboard() async throws {
             try await show(size: CGSize(width: 700, height: 700))
             for ref in later { workspace.openSession(ref) }
@@ -307,14 +380,12 @@
         let workspace: Workspace
         let router: InputRouter
         let size: CGSize
-        private var active: OpenSession? { workspace.active.map(workspace.session) }
 
         var body: some View {
             WideLayout(app: app, fleet: fleet, workspace: workspace, size: size)
                 .environment(router)
                 .environment(SessionManager())
                 .modifier(HardwareKeys(router: router))
-                .onChange(of: active?.id, initial: true) { router.session = active }
                 .onAppear { router.serve(workspace) }
         }
     }

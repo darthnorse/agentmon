@@ -69,57 +69,57 @@ func webLink(_ link: String) -> URL? {
         }
     }
 
-    var session: OpenSession?
-    /// Gets the keyboard once it is in a window, as a new tile is not at first.
-    @ObservationIgnored private weak var awaited: (any TypingHost)?
+    private(set) weak var workspace: Workspace?
+    var session: OpenSession? { workspace?.activeSession }
+    /// The active session gets the keyboard once it is in a window, as a new tile is not
+    /// at first.
+    @ObservationIgnored private var isAwaited = false
     var terminal: TerminalSession? { session?.terminal }
     var pendingPaste: PendingPaste?
     /// What a link says on screen needn't be where it leads.
     var pendingLink: URL?
-    @ObservationIgnored var onSelectTile: ((Int) -> Void)?
-    /// A terminal took the keyboard.
-    @ObservationIgnored var onActivate: ((PaneRef) -> Void)?
-    @ObservationIgnored var onFiles: (([IncomingFile], TerminalSession) -> Void)?
 
     func serve(_ workspace: Workspace) {
-        workspace.onSelect = { [weak self, weak workspace] ref, takesKeyboard in
-            guard let self, let workspace else { return }
+        self.workspace = workspace
+        workspace.onSelect = { [weak self] old, takesKeyboard in
+            let isTyping = old?.host.isFocused == true
+            guard let self, takesKeyboard || isTyping else { return }
             // An open on-screen keyboard moves along.
-            let isTyping = session?.host.isFocused == true
-            session = workspace.session(for: ref)
-            if takesKeyboard { focusActive(evenOnScreen: isTyping) }
+            focusActive(evenOnScreen: isTyping)
+            // Or what is typed until then would go to a window that is not the active one.
+            if isAwaited { old?.host.clearKeyboard() }
         }
-        session = workspace.active.map(workspace.session)
         focusActive()
-        onActivate = { if workspace.active != $0 { workspace.activate($0) } }
-        onSelectTile = { workspace.selectTile($0) }
-        onFiles = { workspace.attach($0, to: $1.ref) }
     }
 
-    /// The one place that decides who has the keyboard: the active window. With only the
-    /// on-screen keyboard that would open it, so there a window has to be tapped where
-    /// one types.
+    /// Whoever is not the active window never has the keyboard. Called when a window is
+    /// picked, and when a sheet has closed, as nobody can have it under one. With only the
+    /// on-screen keyboard this would open it, so there a window has to be tapped where one
+    /// types, which gives it the keyboard directly.
     func focusActive(evenOnScreen: Bool = false) {
+        isAwaited = false
         guard let host = session?.host, evenOnScreen || hasHardwareKeyboard else { return }
-        awaited = host.isInWindow ? nil : host
+        isAwaited = !host.isInWindow
         if !host.isFocused, !host.isCovered { host.focus() }
     }
 
     /// For a view that has come into a window, new or scrolled back into sight. It
     /// leaves the keyboard with a field, or with text that is selected.
     func arrived(_ host: any TypingHost) {
-        if host === awaited {
-            focusActive(evenOnScreen: true)
-        } else if host === session?.host, host.isKeyboardFree {
-            focusActive()
-        }
+        guard host === session?.host, isAwaited || host.isKeyboardFree else { return }
+        focusActive(evenOnScreen: isAwaited)
+    }
+
+    /// A terminal or a message box got the keyboard.
+    func entered(_ ref: PaneRef) {
+        if workspace?.active != ref { workspace?.activate(ref) }
     }
 
     func perform(_ command: AppCommand) {
         switch command {
         case .esc: terminal?.press(.esc)
         case .newline: terminal?.press(.newline)
-        case .selectTile(let number): onSelectTile?(number)
+        case .selectTile(let number): workspace?.selectTile(number)
         case .copy: copy()
         case .paste: pasteClipboard()
         default: break
@@ -134,7 +134,7 @@ func webLink(_ link: String) -> URL? {
     func pasteClipboard() { Clipboard.read(onFiles: attach, onText: pasteText()) }
 
     func attach(_ files: [IncomingFile]) {
-        if let terminal { onFiles?(files, terminal) }
+        if let terminal { workspace?.attach(files, to: terminal.ref) }
     }
 
     /// Text can take a while to arrive, and another session may be active by then.

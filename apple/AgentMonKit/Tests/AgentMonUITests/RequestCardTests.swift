@@ -272,8 +272,29 @@ import TestSupport
             try await eventually { self.works(button) }
         }
 
+        private func serve() throws -> Workspace {
+            let workspace = try Workspace.holding(.conversation(session))
+            router.serve(workspace)
+            return workspace
+        }
+
+        @Test func commandReturnAllowsOnlyWhatIsOnScreen() async throws {
+            let workspace = try serve()
+            defer { withExtendedLifetime(workspace) {} }
+            arming.above = 2000
+            try await show([command("r")])
+            try await eventually { self.works("Allow r") }
+            _ = screen.pressCommandReturn()
+            #expect(choices == [], "it is below the edge")
+            arming.position.scrollTo(edge: .bottom)
+            try await screen.rests()
+            #expect(screen.pressCommandReturn())
+            #expect(choices == ["r allow"])
+        }
+
         @Test func commandReturnAllowsTheFirstOnceItWorks() async throws {
-            router.session = .conversation(session)
+            let workspace = try serve()
+            defer { withExtendedLifetime(workspace) {} }
             try await show([command("one"), command("two")], armedAfter: .seconds(60))
             _ = screen.pressCommandReturn()
             #expect(choices == [])
@@ -288,11 +309,12 @@ import TestSupport
         }
 
         @Test func commandReturnAllowsNothingDangerousOrInAnotherWindow() async throws {
-            router.session = .conversation(session)
+            let workspace = try serve()
             try await show([dangerous])
             try await eventually { self.works("Allow") }
             _ = screen.pressCommandReturn()
-            router.session = nil
+            workspace.close(testRef)
+            #expect(router.session == nil)
             try await show([command("r")])
             try await eventually { self.works("Allow r") }
             _ = screen.pressCommandReturn()
@@ -363,15 +385,19 @@ import TestSupport
 @MainActor @Observable private final class Arming {
     var delay = Duration.zero
     var width: CGFloat?
+    /// What there is to read before the cards.
+    var above: CGFloat = 0
+    var position = ScrollPosition()
 }
 
 private struct Cards: View {
     let session: ConversationSession
-    let arming: Arming
+    @Bindable var arming: Arming
 
     var body: some View {
         ScrollView {
             VStack {
+                Color.clear.frame(height: arming.above)
                 ForEach(session.waiting) { item in
                     RequestCard(
                         session: session, id: item.id, request: item.request!, look: TextLook(size: 15), armedAfter: arming.delay)
@@ -379,5 +405,6 @@ private struct Cards: View {
             }
             .frame(width: arming.width)
         }
+        .scrollPosition($arming.position)
     }
 }

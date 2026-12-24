@@ -164,7 +164,7 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
         it.workspace.showGrid()
         #expect(it.workspace.open == [ref(1), ref(2), ref(3)])
         #expect(it.workspace.active == ref(1))
-        #expect(it.workspace.gridPosition == ref(2))
+        #expect(it.workspace.gridPosition == ref(1), "the active one is in sight")
         #expect(it.roles == [.active, .visible, .visible])
     }
 

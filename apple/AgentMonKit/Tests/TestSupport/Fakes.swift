@@ -72,3 +72,20 @@ public struct TimedOut: Error {
         try await Task.sleep(for: .milliseconds(5))
     }
 }
+
+extension Workspace {
+    /// With these open, and the first one active.
+    public static func holding(_ sessions: OpenSession...) throws -> Workspace {
+        let settings = Settings(UserDefaults(suiteName: UUID().uuidString)!)
+        settings.openPanes = sessions.map(\.base.ref)
+        settings.conversationPanes = sessions.compactMap(\.conversation?.ref)
+        let client = HubClient(
+            address: try HubAddress(userInput: "http://localhost:1", allowLocalHTTP: true), tokens: MemoryTokenStore())
+        let workspace = Workspace(
+            client: client, fleet: Fleet(client: client), states: SessionStates(), settings: settings,
+            makeTerminal: { ref in sessions.compactMap(\.terminal).first { $0.ref == ref }! },
+            makeConversation: { ref in sessions.compactMap(\.conversation).first { $0.ref == ref }! }, onSeen: { _ in })
+        workspace.presentation = .wide
+        return workspace
+    }
+}

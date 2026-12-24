@@ -34,7 +34,8 @@
             addSubview(scroller)
 
             // SwiftTerm gives the tap to a program that tracks the mouse and then
-            // never shows the keyboard, so take the focus here as well.
+            // never shows the keyboard, so take the focus here as well. `focusActive`
+            // does not open an on-screen one.
             let tap = UITapGestureRecognizer(target: self, action: #selector(focusTerminal))
             tap.cancelsTouchesInView = false
             tap.delegate = self

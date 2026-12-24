@@ -110,7 +110,7 @@ extension TerminalContainer {
             view.accessibilityLabel = "Terminal"
         #endif
         view.onFocus = { [weak self] in
-            if let self, let session = self.session { router?.onActivate?(session.ref) }
+            if let self, let session = self.session { router?.entered(session.ref) }
         }
         view.onSelection = { [weak self] in self?.placeCode() }
         delegate.onScroll = { [weak self] in self?.codeMoved() }

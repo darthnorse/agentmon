@@ -16,6 +16,7 @@ struct RequestCard: View {
     @State private var armed: [Item.ID]?
     /// The command or the changes are taller than their box.
     @State private var isCut = false
+    @State private var showsChoices = false
 
     private var waiting: [Item.ID] { session.waiting.map(\.id) }
     private var takesAnswer: Bool { session.phase == .live && !session.answering.contains(id) }
@@ -116,10 +117,14 @@ struct RequestCard: View {
             EqualColumns(spacing: 8) { buttons }
             VStack(spacing: 8) { buttons }
         }
+        .onScrollVisibilityChange(threshold: 0.9) { showsChoices = $0 }
     }
 
-    /// The one that is allowed by keyboard: here, so that it waits as the button does.
-    private var isNext: Bool { session.allowable?.id == id && router.session?.conversation === session }
+    /// The one that is allowed by keyboard: here, so that it waits as the button does, and
+    /// only where it can be read.
+    private var isNext: Bool {
+        showsChoices && session.allowable?.id == id && router.session?.conversation === session
+    }
 
     func isLight(_ choice: Item.Choice) -> Bool { choice.isAllow && request.warning == nil }
 

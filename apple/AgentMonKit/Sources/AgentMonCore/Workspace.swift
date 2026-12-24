@@ -64,6 +64,8 @@ extension ConversationSession: PaneSession {
 @MainActor @Observable public final class Workspace {
     public private(set) var open: [PaneRef]
     public private(set) var active: PaneRef?
+    /// Another object once the active session is opened again or changes its kind.
+    public private(set) var activeSession: OpenSession?
     public private(set) var arrangement = Arrangement.grid
     /// The tile the grid is scrolled to.
     public var gridPosition: PaneRef?
@@ -102,8 +104,9 @@ extension ConversationSession: PaneSession {
     @ObservationIgnored private let makeTerminal: (PaneRef) -> TerminalSession
     @ObservationIgnored private let makeConversation: (PaneRef) -> ConversationSession
     @ObservationIgnored private let onSeen: (SessionKey) -> Void
-    /// The user picked this window, which may be the active one already.
-    @ObservationIgnored public var onSelect: ((PaneRef, _ takesKeyboard: Bool) -> Void)?
+    /// The user picked a window, which may be the active one already, or the session in it
+    /// was replaced.
+    @ObservationIgnored public var onSelect: ((_ old: OpenSession?, _ takesKeyboard: Bool) -> Void)?
 
     private static let connectedWhenNarrow = 4
 
@@ -184,11 +187,12 @@ extension ConversationSession: PaneSession {
     /// - Parameter takesKeyboard: Not if text was selected there, which is to be copied.
     public func activate(_ ref: PaneRef, takesKeyboard: Bool = true) {
         guard open.contains(ref) else { return }
+        let old = activeSession
         active = ref
         recent.removeAll { $0 == ref }
         recent.insert(ref, at: 0)
         update()
-        onSelect?(ref, takesKeyboard)
+        onSelect?(old, takesKeyboard)
     }
 
     public func close(_ ref: PaneRef) {
@@ -199,7 +203,10 @@ extension ConversationSession: PaneSession {
         discard(ref)
         if active == ref {
             active = open.indices.contains(index) ? open[index] : open.last
-            if let active { return activate(active) }
+            if let active {
+                gridPosition = active
+                return activate(active)
+            }
             arrangement = .grid
             if presentation == .narrowSession { presentation = .narrowHome }
         }
@@ -301,15 +308,18 @@ extension ConversationSession: PaneSession {
         activate(ref)
     }
 
-    /// Back to the grid exactly as it was.
+    /// Back to the grid as it was, with the active tile in sight.
     public func showGrid() {
         guard arrangement != .grid else { return }
         arrangement = .grid
         if let activeInGrid, open.contains(activeInGrid) { activate(activeInGrid) } else { update() }
+        gridPosition = active
     }
 
     private func update() {
         for ref in open { session(for: ref).base.role = role(of: ref) }
+        let current = active.map(session)
+        if current?.id != activeSession?.id { activeSession = current }
         if let preview, !open.contains(preview) {
             if presentation == .narrowHome { session(for: preview).base.role = .watching } else { discard(preview) }
         }
@@ -339,7 +349,10 @@ extension ConversationSession: PaneSession {
         }
         for ref in switched.keys { discard(ref) }
         // Status goes by session name, so a rename moves the focus along.
-        if switched.isEmpty { updateFocus() } else { update() }
+        guard !switched.isEmpty else { return updateFocus() }
+        let old = activeSession
+        update()
+        if activeSession?.id != old?.id { onSelect?(old, false) }
     }
 
     private func updateFocus() {
