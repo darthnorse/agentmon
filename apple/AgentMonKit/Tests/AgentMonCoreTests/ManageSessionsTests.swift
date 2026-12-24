@@ -14,11 +14,13 @@ extension AppModelTests {
 
         private let created = #"{"name":"new","server":"s1","target":"default","cwd":"/","command":"bash","windows":[]}"#
 
-        @Test func aCreatedSessionOpens() async throws {
+        @Test func aCreatedSessionCanBeOpened() async throws {
             let it = try await ready()
             it.hub.set("servers/s1/sessions", listing([("api", "%1"), ("new", "%7")]))
             it.hub.set("POST servers/s1/sessions", .json(created))
-            try await it.app.createSession(serverID: "s1", name: "new", folder: " /srv/new ", command: "")
+            let key = try await it.app.createSession(serverID: "s1", name: "new", folder: " /srv/new ", command: "")
+            #expect(it.app.workspace?.open == [])
+            await it.app.open(key)
             #expect(it.app.workspace?.active == PaneRef(serverID: "s1", target: "default", paneID: "%7"))
             let post = try #require(it.hub.received.first { $0.method == "POST" && $0.url.hasSuffix("/sessions") })
             let body = try JSONDecoder().decode([String: String].self, from: Data(post.body.utf8))
@@ -82,7 +84,7 @@ extension AppModelTests {
             let it = try await ready()
             it.hub.set("POST servers/s1/sessions", .json(#"{"name":"api","server":"s1","target":"default","cwd":"/","command":"bash","windows":[]}"#, status: 201))
             it.hub.set("servers/s1/sessions", listing([("api", "%8")]))
-            try await it.app.createSession(serverID: "s1", name: "api", folder: "", command: "")
+            await it.app.open(try await it.app.createSession(serverID: "s1", name: "api", folder: "", command: ""))
             #expect(it.app.workspace?.active?.paneID == "%8")
         }
 

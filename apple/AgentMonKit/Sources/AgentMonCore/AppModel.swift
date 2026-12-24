@@ -226,7 +226,10 @@ import Observation
         if let row = row(for: key) { workspace?.openSession(row.ref) }
     }
 
-    public func createSession(serverID: String, name: String, folder: String, command: String) async throws {
+    /// - Returns: What to open.
+    public func createSession(
+        serverID: String, name: String, folder: String, command: String
+    ) async throws -> SessionKey {
         func given(_ text: String) -> String? {
             let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
             return text.isEmpty ? nil : text
@@ -236,7 +239,7 @@ import Observation
         }
         // The list may still hold an ended session of the same name.
         await fleet?.refresh(serverID: serverID)
-        await open(SessionKey(serverID: serverID, target: session.target, session: session.name))
+        return SessionKey(serverID: serverID, target: session.target, session: session.name)
     }
 
     public func rename(_ key: SessionKey, to name: String) async throws {

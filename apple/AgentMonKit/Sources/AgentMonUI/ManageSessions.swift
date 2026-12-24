@@ -13,6 +13,7 @@ import SwiftUI
     }
 
     var editing: Editing?
+    var created: SessionKey?
     var killing: SessionRow?
     var failure: String?
 }
@@ -29,7 +30,7 @@ private struct ManagesSessions: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .sheet(item: $manager.editing) { SessionForm(app: app, editing: $0) }
+            .sheet(item: $manager.editing, onDismiss: openCreated) { SessionForm(app: app, manager: manager, editing: $0) }
             .alert(
                 "Kill \(manager.killing?.session.name ?? "")?",
                 isPresented: Binding(showing: $manager.killing),
@@ -49,6 +50,14 @@ private struct ManagesSessions: ViewModifier {
             } message: {
                 Text($0)
             }
+    }
+
+    /// Not while the form is still in front: a window can't get the keyboard then, and
+    /// the system gives it back to the one that had it.
+    private func openCreated() {
+        guard let key = manager.created else { return }
+        manager.created = nil
+        Task { await app.open(key) }
     }
 
     private func kill(_ row: SessionRow) {
@@ -80,6 +89,7 @@ struct NewSessionButton: View {
 
 private struct SessionForm: View {
     let app: AppModel
+    let manager: SessionManager
     let editing: SessionManager.Editing
     @State private var serverID = ""
     @State private var name = ""
@@ -119,6 +129,7 @@ private struct SessionForm: View {
             serverID = app.fleet?.servers.first?.id ?? ""
             if case .rename(let row) = editing { name = row.session.name }
         }
+        .interactiveDismissDisabled(form.isBusy)
         .sheetSize()
         .preferredColorScheme(.dark)
     }
@@ -137,7 +148,9 @@ private struct SessionForm: View {
         guard isComplete else { return }
         form.run {
             switch editing {
-            case .new: try await app.createSession(serverID: serverID, name: name, folder: folder, command: command)
+            case .new:
+                manager.created = try await app.createSession(
+                    serverID: serverID, name: name, folder: folder, command: command)
             case .rename(let row): try await app.rename(row.key, to: name)
             }
             dismiss()
