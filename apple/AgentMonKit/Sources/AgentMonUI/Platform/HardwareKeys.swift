@@ -52,19 +52,13 @@ func digit(macKeyCode: Int) -> Int? {
         }
     }
 #else
-    import GameController
     import UIKit
 
     /// On iPhone and iPad the terminal view and the message box catch these
-    /// themselves. A keyboard that wakes after the app finds none of them focused.
+    /// themselves.
     struct HardwareKeys: ViewModifier {
         let router: InputRouter
-
-        func body(content: Content) -> some View {
-            content.onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidConnect)) { _ in
-                router.focusUnlessTaken()
-            }
-        }
+        func body(content: Content) -> some View { content }
     }
 
     extension UIKey {

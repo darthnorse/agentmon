@@ -105,18 +105,14 @@ func webLink(_ link: String) -> URL? {
         if !host.isFocused, !host.isCovered { host.focus() }
     }
 
-    /// For a view that has come into a window, new or scrolled back into sight.
+    /// For a view that has come into a window, new or scrolled back into sight. It
+    /// leaves the keyboard with a field, or with text that is selected.
     func arrived(_ host: any TypingHost) {
         if host === awaited {
             focusActive(evenOnScreen: true)
-        } else if host === session?.host {
-            focusUnlessTaken()
+        } else if host === session?.host, host.isKeyboardFree {
+            focusActive()
         }
-    }
-
-    /// Leaves the keyboard with a field, or with text that is selected.
-    func focusUnlessTaken() {
-        if session?.host.isKeyboardFree == true { focusActive() }
     }
 
     func perform(_ command: AppCommand) {
