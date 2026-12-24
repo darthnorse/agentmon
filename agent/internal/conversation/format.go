@@ -116,6 +116,7 @@ type State struct {
 	Turns        uint64    `json:"turns"`
 	Changes      uint64    `json:"changes"`
 	EndedBecause string    `json:"endedBecause"`
+	EndedWorking bool      `json:"endedWorking,omitempty"` // the program ended while the agent worked
 	Models       []Model   `json:"models"`
 	Modes        []Mode    `json:"modes"`
 	Commands     []Command `json:"commands"`

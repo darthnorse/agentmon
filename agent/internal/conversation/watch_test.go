@@ -98,46 +98,21 @@ func TestStatusBecomesThePanesState(t *testing.T) {
 	}
 }
 
-func TestAConversationThatEndedWhileWorkingStaysDone(t *testing.T) {
-	c := New("claude", time.Now)
-	path := socketPath(t)
-	stop := serveUntil(t, path, c)
-	m := state.New(nil)
-	w := NewWatcher(m)
-	w.Sync("dev", marks(path))
-	c.SetStatus(StatusWorking)
-	untilState(t, m, "%1", shared.StateWorking)
-	c.SetStatus(StatusEnded)
-	untilState(t, m, "%1", shared.StateDone)
-
-	untilID := func(id string) {
-		t.Helper()
-		c.Update(func(s *State) { s.ID = id })
-		eventually(t, "the id "+id, func() bool {
-			w.Sync("dev", marks(path))
-			return paneOf(t, m).ClaudeSessionID == id
-		})
-		if got := paneOf(t, m).State; got != shared.StateDone {
-			t.Errorf("with id %s it is %s", id, got)
-		}
-	}
-	untilID("the same connection")
-	stop()
-	defer serveUntil(t, path, c)()
-	untilID("another connection")
-}
-
 func TestANewWatcherReportsTheSame(t *testing.T) {
 	for _, statuses := range [][]string{
 		{},
 		{StatusWorking},
 		{StatusWorking, StatusWaiting},
 		{StatusWorking, StatusDone},
+		{StatusEnded},
 		{StatusWorking, StatusDone, StatusEnded},
+		{StatusWorking, StatusEnded},
 	} {
 		t.Run(fmt.Sprint(statuses), func(t *testing.T) {
 			t.Parallel()
-			c := New("claude", func() time.Time { return time.Unix(1000, 0) })
+			seconds := int64(1000)
+			c := New("claude", func() time.Time { seconds++; return time.Unix(seconds, 0) })
+			c.Update(func(s *State) { s.ID = "one" })
 			_, path := serve(t, c)
 			before := state.New(nil)
 			NewWatcher(before).Sync("dev", marks(path))
@@ -157,6 +132,29 @@ func TestANewWatcherReportsTheSame(t *testing.T) {
 				t.Errorf("reported %+v, was %+v", got, want)
 			}
 		})
+	}
+}
+
+func TestATurnAndAnIdleEndWithoutAConnection(t *testing.T) {
+	c := New("claude", time.Now)
+	path := socketPath(t)
+	stop := serveUntil(t, path, c)
+	m := state.New(nil)
+	w := NewWatcher(m)
+	w.Sync("dev", marks(path))
+	c.SetStatus(StatusWorking)
+	untilState(t, m, "%1", shared.StateWorking)
+	stop()
+
+	c.SetStatus(StatusDone)
+	c.SetStatus(StatusEnded)
+	defer serveUntil(t, path, c)()
+	eventually(t, "the last change", func() bool {
+		w.Sync("dev", marks(path))
+		return paneOf(t, m).TransitionSeq == 3
+	})
+	if got := paneOf(t, m); got.State != shared.StateIdle || got.DoneSeq != 1 {
+		t.Errorf("reported %+v", got)
 	}
 }
 

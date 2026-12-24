@@ -396,6 +396,26 @@ func TestEndingWhileWorkingCountsATurn(t *testing.T) {
 	}
 }
 
+func TestEndedWorkingIsOnlyAboutTheLastEnd(t *testing.T) {
+	c := New("claude", time.Now)
+	for i, step := range []struct {
+		status string
+		want   bool
+	}{
+		{StatusEnded, false},
+		{StatusIdle, false},
+		{StatusWorking, false},
+		{StatusEnded, true},
+		{StatusIdle, false},
+		{StatusEnded, false},
+	} {
+		c.SetStatus(step.status)
+		if got := c.State().EndedWorking; got != step.want {
+			t.Errorf("step %d, %s: %v", i, step.status, got)
+		}
+	}
+}
+
 func TestEndingCancelsWhatWaits(t *testing.T) {
 	c := New("claude", time.Now)
 	asked := NewAsked[string](c)

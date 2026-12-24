@@ -27,8 +27,7 @@ type watched struct {
 	mark      tmux.Mark
 	ctx       context.Context // until the pane is no longer this conversation
 	drop      context.CancelFunc
-	connected bool           // or connecting
-	last      state.Reported // over all connections
+	connected bool // or connecting
 }
 
 func NewWatcher(m *state.Machine) *Watcher {
@@ -113,38 +112,30 @@ func (w *Watcher) report(p paneKey, c *watched, m statusMessage) {
 	if c.ctx.Err() != nil {
 		return
 	}
-	c.last = m.after(c.last)
-	w.machine.Report(p.target, p.id, c.last)
+	w.machine.Report(p.target, p.id, state.Reported{
+		State: m.paneState(), Turns: m.Turns, Changes: m.Changes, ID: m.ID, Since: time.Unix(m.Since, 0),
+	})
 }
 
 // statusMessage is what counts here of a StateMessage.
 type statusMessage struct {
-	T       string `json:"t"`
-	ID      string `json:"id"`
-	Status  string `json:"status"`
-	Since   int64  `json:"since"`
-	Turns   uint64 `json:"turns"`
-	Changes uint64 `json:"changes"`
+	T            string `json:"t"`
+	ID           string `json:"id"`
+	Status       string `json:"status"`
+	Since        int64  `json:"since"`
+	Turns        uint64 `json:"turns"`
+	Changes      uint64 `json:"changes"`
+	EndedWorking bool   `json:"endedWorking"`
 }
 
-// after needs what was reported last, as the message does not say whether the
-// conversation ended while working: only a turn that was counted since tells.
-// One that had already ended when it was first seen is therefore idle.
-func (m statusMessage) after(last state.Reported) state.Reported {
-	now := state.Reported{State: shared.StateIdle, Turns: m.Turns, Changes: m.Changes, ID: m.ID, Since: time.Unix(m.Since, 0)}
-	switch m.Status {
-	case StatusWorking:
-		now.State = shared.StateWorking
-	case StatusWaiting:
-		now.State = shared.StateBlocked
-	case StatusDone:
-		now.State = shared.StateDone
-	case StatusEnded:
-		seen := last.State != ""
-		unchanged := last.State == shared.StateDone && m.Changes == last.Changes
-		if seen && m.Turns > last.Turns || unchanged {
-			now.State = shared.StateDone
-		}
+func (m statusMessage) paneState() shared.State {
+	switch {
+	case m.Status == StatusWorking:
+		return shared.StateWorking
+	case m.Status == StatusWaiting:
+		return shared.StateBlocked
+	case m.Status == StatusDone, m.EndedWorking:
+		return shared.StateDone
 	}
-	return now
+	return shared.StateIdle
 }

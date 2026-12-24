@@ -163,7 +163,8 @@ func (c *Conversation) SetStatus(status string) {
 	if status == before {
 		return
 	}
-	if status == StatusDone || status == StatusEnded && before == StatusWorking {
+	c.state.EndedWorking = status == StatusEnded && before == StatusWorking
+	if status == StatusDone || c.state.EndedWorking {
 		c.state.Turns++
 	}
 	if status == StatusEnded {
