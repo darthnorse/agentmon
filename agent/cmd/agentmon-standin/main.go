@@ -3,11 +3,13 @@
 // link or a copy.
 //
 // Everything it is sent is added to $STANDIN_LOG/<name of the folder>. A message
-// that starts with the name of a recording plays that recording.
+// that starts with the name of a recording plays that recording, except in a
+// terminal, where each line is a message with the usual reply.
 package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -36,9 +38,10 @@ func main() {
 		runClaude(args)
 	case name == "codex" && slices.Contains(args, "app-server"):
 		runCodex()
-	case name == "claude" || name == "codex":
-		fmt.Println(strings.Join(args, " "))
-		eachLine(func(line []byte) { fmt.Printf("%s\n", line) })
+	case name == "claude":
+		claudeInTerminal(args)
+	case name == "codex":
+		codexInTerminal(args)
 	default:
 		fail("run this as claude or codex")
 	}
@@ -243,7 +246,7 @@ type claude struct {
 
 type userMessage struct{ id, text string }
 
-func runClaude(args []string) {
+func newClaude(args []string) *claude {
 	c := &claude{
 		folder: workingFolder(), session: value(args, "--session-id"), replay: slices.Contains(args, "--replay-user-messages"),
 		model: value(args, "--model"), mode: value(args, "--permission-mode"), asked: map[string]bool{},
@@ -256,6 +259,18 @@ func runClaude(args []string) {
 		c.mode = "default"
 	}
 	c.openHistory(value(args, "--resume"))
+	return c
+}
+
+func runClaude(args []string) {
+	c := newClaude(args)
+	_, err := os.Stat(c.history)
+	switch resume := value(args, "--resume"); {
+	case resume != "" && err != nil:
+		fail("No conversation found with session ID: " + resume)
+	case resume == "" && err == nil:
+		fail("Error: Session ID " + c.session + " is already in use.")
+	}
 
 	terminated := make(chan os.Signal, 1)
 	signal.Notify(terminated, syscall.SIGTERM)
@@ -595,37 +610,39 @@ func (c *claude) write(m message) {
 	os.Stdout.Write(append(data, '\n'))
 }
 
+func claudeHome() string {
+	return cmp.Or(os.Getenv("CLAUDE_CONFIG_DIR"), filepath.Join(os.Getenv("HOME"), ".claude"))
+}
+
 var notInFolderNames = regexp.MustCompile(`[^a-zA-Z0-9]`)
 
-// openHistory finds a conversation only from the folder it was started in, and
-// starts none under an id that is taken, as Claude does.
+// openHistory finds a conversation only from the folder it was started in, as
+// Claude does.
 func (c *claude) openHistory(resume string) {
-	home := os.Getenv("CLAUDE_CONFIG_DIR")
-	if home == "" {
-		home = filepath.Join(os.Getenv("HOME"), ".claude")
-	}
-	project := filepath.Join(home, "projects", notInFolderNames.ReplaceAllString(c.folder, "-"))
+	project := filepath.Join(claudeHome(), "projects", notInFolderNames.ReplaceAllString(c.folder, "-"))
 	if resume != "" {
 		c.session = resume
 	} else if c.session == "" {
 		c.session = conversation.NewID()
 	}
 	c.history = filepath.Join(project, c.session+".jsonl")
-	data, err := os.ReadFile(c.history)
-	switch {
-	case resume != "" && err != nil:
-		fail("No conversation found with session ID: " + resume)
-	case resume == "" && err == nil:
-		fail("Error: Session ID " + c.session + " is already in use.")
-	}
 	if err := os.MkdirAll(project, 0o700); err != nil {
 		fail(err.Error())
 	}
+	for _, record := range records(c.history) {
+		c.parent = record["uuid"]
+	}
+}
+
+// records are the lines of a history, none if there is no such file.
+func records(path string) (out []message) {
+	data, _ := os.ReadFile(path)
 	for text := range strings.Lines(string(data)) {
 		var record message
 		json.Unmarshal([]byte(text), &record)
-		c.parent = record["uuid"]
+		out = append(out, record)
 	}
+	return out
 }
 
 // keep adds a message to the history, where some fields have other names.

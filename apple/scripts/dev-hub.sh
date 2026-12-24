@@ -3,6 +3,8 @@
 # Everything lives in a temporary folder and is removed on exit.
 #   AGENTMON_PASSWORD=... apple/scripts/dev-hub.sh
 # Sign in at http://localhost:18378 as "dev".
+# AGENTMON_CONVERSATIONS="talk:claude other:codex" also creates these
+# conversations, with stand-ins for the programs.
 set -euo pipefail
 : "${AGENTMON_PASSWORD:?set AGENTMON_PASSWORD to the password to sign in with}"
 cd "$(dirname "$0")/../.."
@@ -77,12 +79,40 @@ scrollback_lines = 5000
   label = "default"
 EOF
 
+if [ -n "${AGENTMON_CONVERSATIONS:-}" ]; then
+  unset CLAUDE_CONFIG_DIR CODEX_HOME
+  mkdir -p "$root/programs" "$HOME/.claude" "$HOME/.codex"
+  go build -o "$root/programs/claude" ./agent/cmd/agentmon-standin
+  # tmux names a process after what a symlink leads to.
+  ln "$root/programs/claude" "$root/programs/codex"
+  echo "PATH='$root/programs':\$PATH" | tee "$HOME/.zprofile" > "$HOME/.bash_profile"
+  for settings in claude:.claude/settings.json codex:.codex/hooks.json; do
+    "$root/agentmon-agent" hooks install --config "$root/agent.toml" --provider "${settings%%:*}" --settings "$HOME/${settings#*:}" >/dev/null
+  done
+fi
+
 for name in ${AGENTMON_SESSIONS:-one two three four}; do
   tmux -L "$socket" -f /dev/null new-session -d -s "$name" -x 120 -y 40 -c "$root/home" "${AGENTMON_SHELL:-/bin/bash --norc}"
 done
 "$root/agentmon-agent" --config "$root/agent.toml" >"$root/agent.log" 2>&1 & pids+=($!)
 await http://127.0.0.1:8377/healthz
 "$root/hubd" server approve --config "$root/hub.yaml" devhost >/dev/null
+
+if [ -n "${AGENTMON_CONVERSATIONS:-}" ]; then
+  for _ in $(seq 100); do
+    if curl -fsS http://127.0.0.1:8377/healthz | grep -q '"claude","codex"'; then break; fi
+    sleep 0.1
+  done
+  ask() {
+    curl -fsS -b "$root/cookies" -c "$root/cookies" -H 'Content-Type: application/json' -H "X-CSRF-Token: ${csrf:-}" -d "$2" "$hub/api/v1/$1"
+  }
+  password=$(sed 's/[\\"]/\\&/g' <<<"$AGENTMON_PASSWORD")
+  reply=$(ask auth/login '{"username":"dev","password":"'"$password"'"}')
+  csrf=$(field csrfToken)
+  for conversation in $AGENTMON_CONVERSATIONS; do
+    ask servers/devhost/sessions '{"name":"'"${conversation%%:*}"'","agent":"'"${conversation#*:}"'"}' >/dev/null
+  done
+fi
 
 cat > "$root/status" <<EOF
 #!/bin/sh

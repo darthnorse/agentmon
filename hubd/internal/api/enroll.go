@@ -14,7 +14,8 @@ import (
 	"agentmon/hubd/internal/db"
 )
 
-const agentPort = "8377"
+// agentPort is a var so that a test can link a hub for an agent on another port.
+var agentPort = "8377"
 
 var hostnameRe = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9._-]{0,251}[A-Za-z0-9])?$`)
 

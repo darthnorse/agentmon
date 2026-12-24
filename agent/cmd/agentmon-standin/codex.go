@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -45,11 +44,15 @@ type process struct {
 	item message
 }
 
-func runCodex() {
-	c := &codex{
+func newCodex() *codex {
+	return &codex{
 		folder: workingFolder(), arrived: make(chan string, 100), asked: map[string]string{}, declined: map[string]bool{}, running: map[string]process{},
 		settings: message{"model": "codex-standin", "approvalPolicy": "on-request", "sandbox": message{"type": "workspaceWrite", "networkAccess": false}, "reasoningEffort": "medium"},
 	}
+}
+
+func runCodex() {
+	c := newCodex()
 	terminated := make(chan os.Signal, 1)
 	signal.Notify(terminated, syscall.SIGTERM)
 	go func() {
@@ -133,18 +136,13 @@ func (c *codex) request(method string, p message) (any, error) {
 			message{"name": "off", "description": "Turned off", "path": "/skills/off/SKILL.md", "scope": "user", "enabled": false},
 		}}}}, nil
 	case "thread/start":
-		c.thread = conversation.NewID()
-		c.history = filepath.Join(codexHome(), "standin", c.thread+".jsonl")
+		c.open(conversation.NewID())
 		c.settle(p)
 		return c.described(), nil
 	case "thread/resume":
-		c.thread = fmt.Sprint(p["threadId"])
-		c.history = filepath.Join(codexHome(), "standin", c.thread+".jsonl")
+		c.open(fmt.Sprint(p["threadId"]))
 		if _, err := os.Stat(c.history); err != nil {
 			return nil, fmt.Errorf("no rollout found for thread id %s", c.thread)
-		}
-		for _, record := range c.stored("settings") {
-			c.settings = record["settings"].(message)
 		}
 		c.settle(p)
 		return c.described(), nil
@@ -207,6 +205,14 @@ func (c *codex) request(method string, p message) (any, error) {
 		return message{"terminated": found}, nil
 	}
 	return nil, fmt.Errorf("unknown request %s", method)
+}
+
+// open takes the settings that the thread was used with last.
+func (c *codex) open(thread string) {
+	c.thread, c.history = thread, filepath.Join(codexHome(), "standin", thread+".jsonl")
+	for _, record := range c.stored("settings") {
+		c.settings = record["settings"].(message)
+	}
 }
 
 // after does what follows the answer to a request.
@@ -495,10 +501,7 @@ func (c *codex) keep(record message) {
 }
 
 func (c *codex) stored(kind string) (out []message) {
-	data, _ := os.ReadFile(c.history)
-	for text := range strings.Lines(string(data)) {
-		var record message
-		json.Unmarshal([]byte(text), &record)
+	for _, record := range records(c.history) {
 		if record[kind] != nil {
 			out = append(out, record)
 		}

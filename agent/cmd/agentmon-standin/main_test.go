@@ -271,18 +271,51 @@ func TestClaudeRefusesAnUnknownOrUsedID(t *testing.T) {
 	}
 }
 
-func TestTheInteractivePrograms(t *testing.T) {
-	for _, name := range []string{"claude", "codex"} {
-		home := t.TempDir()
-		p := start(t, home, name, "--resume", "abc", "--model", "opus")
-		p.write("first")
-		p.write("second")
-		p.in.Close()
-		if out, _ := io.ReadAll(p.out); string(out) != "--resume abc --model opus\nfirst\nsecond\n" {
-			t.Errorf("%s printed %q", name, out)
-		}
-		if log := read(t, filepath.Join(home, "log", "work")); log != "first\nsecond\n" {
-			t.Errorf("%s logged %q", name, log)
-		}
+func TestTheProgramsInATerminal(t *testing.T) {
+	for name, resume := range map[string]string{"claude": "--resume", "codex": "resume"} {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			settings := map[string]string{"claude": ".claude/settings.json", "codex": ".codex/hooks.json"}[name]
+			var hooks []string
+			for _, event := range []string{"SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"} {
+				hooks = append(hooks, fmt.Sprintf(`%q:[{"hooks":[{"type":"command","command":"cat >> events; echo >> events"}]}]`, event))
+			}
+			path := filepath.Join(home, settings)
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(`{"hooks":{`+strings.Join(hooks, ",")+`}}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			talk := func(lines, want string) {
+				t.Helper()
+				p := start(t, home, name, resume, session, "--model", "opus")
+				p.write(lines)
+				p.in.Close()
+				if out, _ := io.ReadAll(p.out); string(out) != resume+" "+session+" --model opus\n"+want {
+					t.Errorf("printed %q", out)
+				}
+			}
+			talk("first", "You wrote: first\n")
+			talk("second", "> first\nYou wrote: first\nYou wrote: second\n")
+			if log := read(t, filepath.Join(home, "log", "work")); log != "first\nsecond\n" {
+				t.Errorf("logged %q", log)
+			}
+			var events []string
+			for line := range strings.Lines(read(t, filepath.Join(home, "work", "events"))) {
+				var about message
+				if err := json.Unmarshal([]byte(line), &about); err != nil || about["session_id"] != session {
+					t.Errorf("a hook was told %s", line)
+				}
+				events = append(events, fmt.Sprint(about["hook_event_name"]))
+			}
+			want := []string{"SessionStart", "UserPromptSubmit", "Stop"}
+			if name == "claude" {
+				want = append(want, "SessionEnd")
+			}
+			if !slices.Equal(events, slices.Repeat(want, 2)) {
+				t.Errorf("events %v", events)
+			}
+		})
 	}
 }

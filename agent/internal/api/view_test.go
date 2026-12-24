@@ -395,6 +395,8 @@ func TestATerminalBecomesAConversation(t *testing.T) {
 			id := talked(h.converse(c.agent, conversation.Start{})).Now().ID
 			h.switched(toTerminal)
 			h.untilShown("resume " + id)
+			h.tmux("send-keys", "-t", "=s:", "typed there", "Enter")
+			h.untilShown("You wrote: typed there")
 			c.event.Target, c.event.Pane, c.event.Name = "default", h.pane("pane_id"), "Stop"
 			for _, c.event.ClaudeSessionID = range []string{"another", id} { // the first makes it forget the conversation
 				h.machine.Apply(c.event)
@@ -410,9 +412,7 @@ func TestATerminalBecomesAConversation(t *testing.T) {
 			if now := a.Now(); now.ID != id || now.Folder != h.folder {
 				t.Errorf("started %+v", now.Start)
 			}
-			if shown := a.Shown(); !slices.Contains(shown, "user hello") {
-				t.Errorf("shows %q", shown)
-			}
+			a.Check("user hello", "text You wrote: hello", "user typed there", "text You wrote: typed there")
 			mark := h.mark()
 			want := h.conversations.Program + " conversation --agent " + c.agent + " --socket " + mark.Socket + " --id " + id + " --folder " + h.folder + c.want + " --after "
 			running, err := exec.Command("ps", "-axww", "-o", "command=").Output()

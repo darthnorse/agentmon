@@ -1,11 +1,7 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
-	"io"
-	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -109,24 +105,9 @@ func (p *pane) processes() map[int]string {
 	if err != nil {
 		return nil
 	}
-	list, err := exec.Command("ps", "-axo", "pid=,ppid=,command=").Output()
-	if err != nil {
-		p.t.Error(err)
-	}
 	var root int
 	fmt.Sscan(string(first), &root)
-	found := map[int]string{}
-	for more := true; more; {
-		more = false
-		for line := range strings.Lines(string(list)) {
-			var pid, parent int
-			fmt.Sscan(line, &pid, &parent)
-			if (pid == root || found[parent] != "") && found[pid] == "" {
-				found[pid], more = strings.Join(strings.Fields(line)[2:], " "), true
-			}
-		}
-	}
-	return found
+	return conversationtest.Descendants(p.t, root)
 }
 
 // process waits for one whose command has this text.
@@ -145,20 +126,7 @@ func (p *pane) process(text string) (pid int) {
 
 func (p *pane) untilGone(processes map[int]string) {
 	p.t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		left := []string{}
-		for pid, command := range processes {
-			if syscall.Kill(pid, 0) == nil {
-				left = append(left, command)
-			}
-		}
-		if len(left) == 0 {
-			return
-		}
-		if time.Now().After(deadline) {
-			p.t.Fatalf("still running after 10 s: %s", strings.Join(left, "\n"))
-		}
-	}
+	conversationtest.UntilGone(p.t, processes)
 }
 
 func (p *pane) quit(a *conversationtest.App) {
@@ -391,96 +359,43 @@ func TestAProgramThatIsNotThere(t *testing.T) {
 // the agent for that session, and view for another view of it.
 func createdSession(t *testing.T, request string) (p *pane, listed func() shared.Session, view func(string)) {
 	t.Helper()
-	tmuxPath, err := exec.LookPath("tmux")
-	if err != nil {
-		t.Skip("tmux not installed")
-	}
-	agent, err := conversationtest.Agent()
-	if err != nil {
-		t.Fatal(err)
-	}
 	home := conversationtest.ShortDir(t)
-	p = &pane{t: t, server: filepath.Base(home), home: home}
-	port, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
+	if err := os.WriteFile(filepath.Join(home, ".bash_profile"), []byte("PATH="+standIn()+":$PATH\necho Welcome\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	address := port.Addr().String()
-	port.Close()
-	config := filepath.Join(home, "agent.toml")
-	for path, text := range map[string]string{
-		config: fmt.Sprintf("listen = %q\nserver_id = \"test\"\nhub_token = \"env:TOKEN\"\ndirective_key = \"env:TOKEN\"\n[[targets]]\nlabel = \"default\"\nsocket_name = %q\n",
-			address, p.server),
-		filepath.Join(home, ".bash_profile"): "PATH=" + standIn() + ":$PATH\necho Welcome\n",
-	} {
-		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	programs := t.TempDir()
-	if err := os.Symlink(tmuxPath, filepath.Join(programs, "tmux")); err != nil {
-		t.Fatal(err)
-	}
-	running := exec.Command(agent, "--config", config)
-	running.Env = []string{"TMUX_TMPDIR=" + home, "HOME=" + home, "PATH=" + programs + ":/usr/bin:/bin", "SHELL=/bin/bash", "LANG=en_US.UTF-8", "TOKEN=secret"}
-	var log strings.Builder
-	running.Stderr = &log
-	if err := running.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		running.Process.Kill()
-		running.Wait()
-		if t.Failed() {
-			t.Logf("the agent's log:\n%s", &log)
-		}
-		started := p.processes()
-		p.command("kill-server").Run()
-		p.untilGone(started)
-	})
-
-	ask := func(method, path, body string, answer any) error {
-		r, err := http.NewRequest(method, "http://"+address+path, strings.NewReader(body))
-		if err != nil {
-			return err
-		}
-		r.Header.Set("Authorization", "Bearer secret")
-		response, err := http.DefaultClient.Do(r)
-		if err != nil {
-			return err
-		}
-		defer response.Body.Close()
-		if response.StatusCode != http.StatusOK {
-			text, _ := io.ReadAll(response.Body)
-			return fmt.Errorf("%s: %s", response.Status, text)
-		}
-		return json.NewDecoder(response.Body).Decode(answer)
-	}
-	conversationtest.Eventually(t, "both programs", func() bool {
-		var health shared.AgentHealth
-		err := ask("GET", "/healthz", "", &health)
-		return err == nil && health.Conversations != nil && slices.Equal(*health.Conversations, []string{"claude", "codex"})
-	})
+	h := &conversationtest.Host{Folder: home, Address: conversationtest.FreeAddress(t)}
+	h.Start(t)
+	p = &pane{t: t, server: h.Server(), home: home}
+	untilBothFound(t, h)
 	var name shared.CreateSessionResponse
-	if err := ask("POST", "/sessions", request, &name); err != nil {
+	if err := h.Ask("POST", "/sessions", request, &name); err != nil {
 		t.Fatal(err)
 	}
 	p.socket = strings.TrimSpace(p.tmux("show-options", "-pv", "-t", "s", "@agentmon_socket"))
 	listed = func() shared.Session {
 		t.Helper()
 		var list shared.SessionList
-		if err := ask("GET", "/sessions", "", &list); err != nil || len(list.Sessions) != 1 {
+		if err := h.Ask("GET", "/sessions", "", &list); err != nil || len(list.Sessions) != 1 {
 			t.Fatalf("sessions = %+v, %v", list, err)
 		}
 		return list.Sessions[0]
 	}
 	view = func(view string) {
 		t.Helper()
-		if err := ask("POST", "/sessions/view", `{"name":"s","view":"`+view+`"}`, &name); err != nil {
+		if err := h.Ask("POST", "/sessions/view", `{"name":"s","view":"`+view+`"}`, &name); err != nil {
 			t.Fatal(err)
 		}
 	}
 	return p, listed, view
+}
+
+func untilBothFound(t *testing.T, h *conversationtest.Host) {
+	t.Helper()
+	conversationtest.Eventually(t, "both programs", func() bool {
+		var health shared.AgentHealth
+		err := h.Ask("GET", "/healthz", "", &health)
+		return err == nil && health.Conversations != nil && slices.Equal(*health.Conversations, []string{"claude", "codex"})
+	})
 }
 
 func TestCreatedConversations(t *testing.T) {

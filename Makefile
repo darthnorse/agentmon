@@ -1,7 +1,11 @@
-.PHONY: test build build-web build-hub build-agent embed embed-agents docker clean
+.PHONY: test check-conversations build build-web build-hub build-agent embed embed-agents docker clean
 
 test:
 	go test ./shared/... ./agent/... ./hubd/...
+
+# With the installed claude and codex, on your own plan.
+check-conversations:
+	go test -tags real -count=1 -v ./agent/internal/conversation/realtest/
 
 build-web:
 	cd web && npm ci && npm run build

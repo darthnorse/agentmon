@@ -104,10 +104,8 @@ func (r *run) answer(item string, a conversation.Answer, patience time.Duration)
 	return nil
 }
 
-// stop also refuses what waits, and Claude ignores a refusal of what it has
-// withdrawn itself. Whether it withdraws the request of a helper in the
-// background was not tried. If it does not, that helper would wait for ever with
-// one that is shown as cancelled.
+// stop also refuses what waits. Claude withdraws it itself, that of a helper in
+// the background too, and ignores a refusal after that.
 func (r *run) stop(patience time.Duration) error {
 	if err := r.post(patience, map[string]any{"subtype": "interrupt"}, func(response) {}); err != nil {
 		return err

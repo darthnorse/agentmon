@@ -69,9 +69,12 @@ func ShortDir(t *testing.T) string {
 	return dir
 }
 
+// Patience is how long Eventually waits.
+var Patience = 15 * time.Second
+
 func Eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	for deadline := time.Now().Add(15 * time.Second); !ok(); time.Sleep(2 * time.Millisecond) {
+	for deadline := time.Now().Add(Patience); !ok(); time.Sleep(2 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s", what)
 		}
@@ -149,17 +152,28 @@ func (a *App) Another() *App {
 
 func Connect(t *testing.T, socket string) *App {
 	t.Helper()
-	a := &App{T: t, socket: socket, Tasks: map[string][]string{}}
+	a := ConnectBy(t, func() (*websocket.Conn, error) { return conversation.Dial(context.Background(), socket) })
+	a.socket = socket
+	return a
+}
+
+// ConnectBy is Connect for a conversation that is reached another way.
+func ConnectBy(t *testing.T, dial func() (*websocket.Conn, error)) *App {
+	t.Helper()
+	a := &App{T: t, Tasks: map[string][]string{}}
 	Eventually(t, "a connection", func() bool {
-		conn, err := conversation.Dial(context.Background(), socket)
+		conn, err := dial()
 		a.conn = conn
 		return err == nil
 	})
-	t.Cleanup(func() { a.conn.Close() })
+	t.Cleanup(a.Cut)
 	go a.listen()
 	a.Until("the first state", func() bool { return a.State.Version != 0 })
 	return a
 }
+
+// Cut closes the connection.
+func (a *App) Cut() { a.conn.Close() }
 
 func (a *App) listen() {
 	for {
