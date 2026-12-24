@@ -70,14 +70,13 @@ import XCTest
     }
 
     /// Both ways the system lets an app read the clipboard without asking.
-    func testPastingText() {
+    func testPastingText() throws {
+        // An iPhone simulator takes no letters from a hardware keyboard.
+        let takesKeys = app.frame.width > 700
+        if takesKeys { try connectHardwareKeyboard() }
         app.terminal.tap()
         XCTAssertTrue(app.escapeKey.waitForExistence(timeout: 5))
-        // An iPhone simulator takes no letters from a hardware keyboard.
-        if app.frame.width > 700 {
-            // Not the first hardware key, which may only put the on-screen keyboard away.
-            app.typeKey(".", modifierFlags: .command)
-            XCTAssertTrue(waitUntil { Hub.received.last == 0x1b })
+        if takesKeys {
             UIPasteboard.general.string = "command"
             app.typeKey("v", modifierFlags: .command)
             XCTAssertTrue(waitUntil { Hub.received.suffix(7) == Array("command".utf8)[...] })

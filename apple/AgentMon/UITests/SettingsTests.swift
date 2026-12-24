@@ -34,12 +34,9 @@ import XCTest
         // An iPhone simulator takes no letters from a hardware keyboard.
         try XCTSkipIf(app.frame.width < 700)
         app.openSession()
+        try connectHardwareKeyboard()
         app.terminal.tap()
         XCTAssertTrue(app.escapeKey.waitForExistence(timeout: 5))
-        // Not the first hardware key, which may only put the on-screen keyboard away.
-        let before = Hub.received.count
-        app.typeKey(".", modifierFlags: .command)
-        XCTAssertTrue(waitUntil { Hub.received.dropFirst(before) == [0x1b] })
         XCTAssertTrue(app.buttons["Hide the sidebar"].exists)
         app.typeKey("s", modifierFlags: [.command, .control])
         XCTAssertTrue(app.buttons["Show the sidebar"].waitForExistence(timeout: 5))

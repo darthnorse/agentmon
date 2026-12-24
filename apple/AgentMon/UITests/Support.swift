@@ -127,6 +127,16 @@ import XCTest
     }
 }
 
+/// Call before a view takes focus, for the system to learn the app's shortcuts then.
+/// XCTest connects a keyboard only while it types a key, sometimes too briefly for that,
+/// and what the system doesn't know as the app's, such as ⌘V, it can keep to itself.
+/// The next key typed disconnects this one. There is no public API for it.
+@MainActor func connectHardwareKeyboard() throws {
+    typealias SetAttached = @convention(c) (Bool, UInt8) -> Void
+    let symbol = dlsym(dlopen(nil, RTLD_NOW), "GSEventSetHardwareKeyboardAttached")
+    unsafeBitCast(try XCTUnwrap(symbol), to: SetAttached.self)(true, 0)
+}
+
 @MainActor func waitUntil(timeout: TimeInterval = 5, _ condition: () -> Bool) -> Bool {
     let end = Date.now + timeout
     while Date.now < end {
