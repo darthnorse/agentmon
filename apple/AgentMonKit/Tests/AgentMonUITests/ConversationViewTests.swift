@@ -495,6 +495,10 @@ private struct AboveABox: View {
             elements.first { $0.accessibilityRole?() == .button && $0.accessibilityLabel?() == label }
         }
 
+        func hasField(_ identifier: String) -> Bool {
+            elements.contains { $0.accessibilityRole?() == .textField && $0.accessibilityIdentifier?() == identifier }
+        }
+
         /// Whether something took it.
         func pressCommandReturn() -> Bool {
             window.performKeyEquivalent(

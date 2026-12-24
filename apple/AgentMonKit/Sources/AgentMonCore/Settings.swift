@@ -52,6 +52,16 @@ import Observation
         get { value("hubAddress") ?? "" }
         set { set(newValue, "hubAddress") }
     }
+    /// Claude, Codex or a terminal, as last created.
+    public var lastKind: String? {
+        get { value("lastKind") }
+        set { set(newValue, "lastKind") }
+    }
+    /// The programs whose sessions start with the permissions set on the host.
+    public var usesHostPermissions: [String] {
+        get { value("usesHostPermissions") ?? [] }
+        set { set(newValue, "usesHostPermissions") }
+    }
     public var openPanes: [PaneRef] {
         get { panes("openPanes") }
         set { setPanes(newValue, "openPanes") }

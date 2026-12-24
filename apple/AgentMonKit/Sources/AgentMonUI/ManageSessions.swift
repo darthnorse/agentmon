@@ -115,35 +115,69 @@ struct NewSessionButton: View {
     }
 }
 
-private struct SessionForm: View {
+struct SessionForm: View {
     let app: AppModel
     let manager: SessionManager
     let editing: SessionManager.Editing
-    @State private var serverID = ""
-    @State private var name = ""
-    @State private var folder = ""
-    @State private var command = ""
+    let servers: [ServerSummary]
+    @State private var name: String
+    @State private var new: NewSession
     @State private var form = FormState()
     @Environment(\.dismiss) private var dismiss
+
+    init(app: AppModel, manager: SessionManager, editing: SessionManager.Editing, servers: [ServerSummary]? = nil) {
+        let servers = servers ?? app.fleet?.servers ?? []
+        self.app = app
+        self.manager = manager
+        self.editing = editing
+        self.servers = servers
+        name = if case .rename(let row) = editing { row.session.name } else { "" }
+        new = NewSession(on: servers.first, settings: app.settings)
+    }
 
     var body: some View {
         FormPage(title: title, form: form) {
             if isNew {
-                Picker("Server", selection: $serverID) {
-                    ForEach(app.fleet?.servers ?? []) { Text($0.name).tag($0.id) }
+                Picker("Server", selection: server) {
+                    ForEach(servers) { Text($0.name).tag($0.id) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                if !new.programs.isEmpty {
+                    Picker("Kind", selection: $new.agent) {
+                        ForEach(new.programs, id: \.self) { Text($0.name).tag(Provider?.some($0)) }
+                        Text("Terminal").tag(Provider?.none)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if new.agent != nil {
+                    LabeledContent("Permissions") {
+                        Picker("Permissions", selection: $new.skipsChecks) {
+                            Text("Skips all checks").tag(true)
+                            Text("As set on the host").tag(false)
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             TextField("Name", text: $name).plainText().accessibilityIdentifier("name")
             if isNew {
-                TextField("Folder (optional)", text: $folder).plainText().accessibilityIdentifier("folder")
-                TextField("Command (optional)", text: $command).plainText().accessibilityIdentifier("command")
+                TextField("Folder (optional)", text: $new.folder).plainText().accessibilityIdentifier("folder")
+                if new.agent == nil {
+                    TextField("Command (optional)", text: $new.command).plainText().accessibilityIdentifier("command")
+                }
             }
         } action: {
             if !name.isEmpty, !isValidSessionName(name) {
                 Text("Letters, digits, “_” and “-” only; must start with a letter or digit (max 64).")
                     .font(.callout)
                     .foregroundStyle(Palette.secondaryText)
+            }
+            if isNew, let note = new.note {
+                Text(note).font(.callout).foregroundStyle(Palette.secondaryText)
             }
             Button(isNew ? "Create" : "Rename", action: submit).disabled(!isComplete)
             Button { dismiss() } label: {
@@ -153,12 +187,8 @@ private struct SessionForm: View {
             .keyboardShortcut(.cancelAction)
         }
         .onSubmit(submit)
-        .onAppear {
-            serverID = app.fleet?.servers.first?.id ?? ""
-            if case .rename(let row) = editing { name = row.session.name }
-        }
         .interactiveDismissDisabled(form.isBusy)
-        .sheetSize()
+        .sheetSize(macHeight: isNew ? 620 : 440)
         .preferredColorScheme(.dark)
     }
 
@@ -166,7 +196,10 @@ private struct SessionForm: View {
     private var isComplete: Bool {
         guard isValidSessionName(name) else { return false }
         if case .rename(let row) = editing { return name != row.session.name }
-        return !serverID.isEmpty
+        return new.server != nil
+    }
+    private var server: Binding<String> {
+        Binding { new.server?.id ?? "" } set: { id in new.server = servers.first { $0.id == id } }
     }
     private var title: String {
         if case .rename(let row) = editing { "Rename \(row.session.name)" } else { "New session" }
@@ -177,8 +210,7 @@ private struct SessionForm: View {
         form.run {
             switch editing {
             case .new:
-                manager.created = try await app.createSession(
-                    serverID: serverID, name: name, folder: folder, command: command)
+                manager.created = try await app.createSession(name: name, as: new)
             case .rename(let row): try await app.rename(row.key, to: name)
             }
             dismiss()

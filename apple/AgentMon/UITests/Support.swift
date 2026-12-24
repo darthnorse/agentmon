@@ -44,7 +44,7 @@ import XCTest
     /// cursor never does. Naming the hub keeps the tests off any other one this
     /// simulator is signed in to. No sessions are open from an earlier test.
     func start(alertsOnDone: Bool = false, hardwareKeyboard: Bool = false) {
-        launchArguments = ["-steadyCursor", "YES", "-hubAddress", Hub.address, "-openPanes", ""]
+        launchArguments = ["-steadyCursor", "YES", "-hubAddress", Hub.address, "-openPanes", "", "-lastKind", "terminal"]
         if hardwareKeyboard { launchArguments += ["-hardwareKeyboard", "YES"] }
         if alertsOnDone { launchArguments += ["-alertOnDone", "<true/>"] }
         launch()

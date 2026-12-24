@@ -19,6 +19,8 @@ import TestSupport
         #expect(settings.openPanes == [])
         #expect(settings.conversationPanes == [])
         #expect(settings.hubAddress == "")
+        #expect(settings.lastKind == nil)
+        #expect(settings.usesHostPermissions == [])
     }
 
     @Test func remembersEverything() {
@@ -34,6 +36,8 @@ import TestSupport
         settings.openPanes = [testRef]
         settings.conversationPanes = [testRef]
         settings.hubAddress = "https://hub.example"
+        settings.lastKind = "codex"
+        settings.usesHostPermissions = ["claude"]
 
         let later = Settings(defaults)
         #expect(later.fontSize == 16)
@@ -47,6 +51,8 @@ import TestSupport
         #expect(later.openPanes == [testRef])
         #expect(later.conversationPanes == [testRef])
         #expect(later.hubAddress == "https://hub.example")
+        #expect(later.lastKind == "codex")
+        #expect(later.usesHostPermissions == ["claude"])
     }
 
     @Test func changesAreObserved() async {

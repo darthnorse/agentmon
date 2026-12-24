@@ -31,9 +31,9 @@ extension View {
     }
 
     /// A Mac sheet is only as large as its content says.
-    func sheetSize() -> some View {
+    func sheetSize(macHeight: CGFloat) -> some View {
         #if os(macOS)
-            frame(width: 420, height: 440)
+            frame(width: 420, height: macHeight)
         #else
             presentationDetents([.medium, .large])
         #endif

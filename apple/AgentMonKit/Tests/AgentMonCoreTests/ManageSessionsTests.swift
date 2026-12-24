@@ -18,7 +18,7 @@ extension AppModelTests {
             let it = try await ready()
             it.hub.set("servers/s1/sessions", listing([("api", "%1"), ("new", "%7")]))
             it.hub.set("POST servers/s1/sessions", .json(created))
-            let key = try await it.app.createSession(serverID: "s1", name: "new", folder: " /srv/new ", command: "")
+            let key = try await it.app.createSession(name: "new", as: it.new(folder: " /srv/new "))
             #expect(it.app.workspace?.open == [])
             await it.app.open(key)
             #expect(it.app.workspace?.active == PaneRef(serverID: "s1", target: "default", paneID: "%7"))
@@ -31,7 +31,7 @@ extension AppModelTests {
             let it = try await ready()
             it.hub.set("POST servers/s1/sessions", .json(#"{"error":"no such directory: /srv/x"}"#, status: 400))
             await #expect(throws: HubError.rejected(status: 400, message: "no such directory: /srv/x")) {
-                try await it.app.createSession(serverID: "s1", name: "new", folder: "/srv/x", command: "")
+                try await it.app.createSession(name: "new", as: it.new(folder: "/srv/x"))
             }
             #expect(it.app.workspace?.open == [])
         }
@@ -84,7 +84,7 @@ extension AppModelTests {
             let it = try await ready()
             it.hub.set("POST servers/s1/sessions", .json(#"{"name":"api","server":"s1","target":"default","cwd":"/","command":"bash","windows":[]}"#, status: 201))
             it.hub.set("servers/s1/sessions", listing([("api", "%8")]))
-            await it.app.open(try await it.app.createSession(serverID: "s1", name: "api", folder: "", command: ""))
+            await it.app.open(try await it.app.createSession(name: "api", as: it.new()))
             #expect(it.app.workspace?.active?.paneID == "%8")
         }
 
@@ -98,5 +98,72 @@ extension AppModelTests {
             try await it.app.kill(row)
             #expect(it.app.workspace?.open == [])
         }
+
+        @Test func anAgentIsAskedForWithItsPermissions() async throws {
+            let it = try await ready()
+            it.hub.set("POST servers/s1/sessions", .json(created))
+            var new = it.new(folder: "/srv", programs: [.claude, .codex])
+            new.agent = nil
+            new.command = "htop"
+            _ = try await it.app.createSession(name: "new", as: new)
+            new.agent = .claude
+            _ = try await it.app.createSession(name: "new", as: new)
+            new.agent = .codex
+            new.skipsChecks = false
+            _ = try await it.app.createSession(name: "new", as: new)
+            let bodies = it.hub.received.filter { $0.method == "POST" && $0.url.hasSuffix("/sessions") }.map(\.body)
+            #expect(try bodies.map { try JSONDecoder().decode(Sent.self, from: Data($0.utf8)) } == [
+                Sent(cwd: "/srv", command: "htop"),
+                Sent(cwd: "/srv", agent: "claude", skipChecks: true),
+                Sent(cwd: "/srv", agent: "codex"),
+            ])
+        }
+
+        private struct Sent: Decodable, Equatable {
+            var cwd: String?
+            var command: String?
+            var agent: String?
+            var skipChecks: Bool?
+        }
+
+        @Test func aCreatedSessionsChoicesAreRemembered() async throws {
+            let it = try await ready()
+            var new = it.new(programs: [.claude, .codex])
+            new.skipsChecks = false
+            new.agent = .codex
+            new.skipsChecks = false
+            it.hub.set("POST servers/s1/sessions", .json("{}", status: 500))
+            await #expect(throws: HubError.self) { try await it.app.createSession(name: "new", as: new) }
+            #expect(it.app.settings.lastKind == nil)
+            #expect(it.app.settings.usesHostPermissions == [])
+
+            it.hub.set("POST servers/s1/sessions", .json(created))
+            _ = try await it.app.createSession(name: "new", as: new)
+            #expect(it.app.settings.lastKind == "codex")
+            #expect(it.app.settings.usesHostPermissions == ["codex"], "Claude's was changed, but not used")
+
+            new = it.new(programs: [.claude, .codex])
+            #expect(new.agent == .codex)
+            #expect(!new.skipsChecks)
+            new.skipsChecks = true
+            _ = try await it.app.createSession(name: "new", as: new)
+            #expect(it.app.settings.usesHostPermissions == [])
+        }
+
+        @Test func aServerWithOnlyTerminalsChangesNoChoice() async throws {
+            let it = try await ready()
+            it.hub.set("POST servers/s1/sessions", .json(created))
+            it.app.settings.lastKind = "codex"
+            _ = try await it.app.createSession(name: "new", as: it.new())
+            #expect(it.app.settings.lastKind == "codex")
+        }
+    }
+}
+
+extension AppModelTests.Fixture {
+    fileprivate func new(folder: String = "", programs: [Provider]? = nil) -> NewSession {
+        var new = NewSession(on: ServerSummary(id: "s1", name: "host", conversations: programs), settings: app.settings)
+        new.folder = folder
+        return new
     }
 }

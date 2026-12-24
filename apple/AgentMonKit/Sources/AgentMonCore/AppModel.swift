@@ -227,16 +227,18 @@ import Observation
     }
 
     /// - Returns: What to open.
-    public func createSession(
-        serverID: String, name: String, folder: String, command: String
-    ) async throws -> SessionKey {
+    public func createSession(name: String, as new: NewSession) async throws -> SessionKey {
         func given(_ text: String) -> String? {
             let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
             return text.isEmpty ? nil : text
         }
+        let serverID = new.server?.id ?? ""
         let session = try await manage {
-            try await $0.createSession(serverID: serverID, name: name, cwd: given(folder), command: given(command))
+            try await $0.createSession(
+                serverID: serverID, name: name, cwd: given(new.folder),
+                command: new.agent == nil ? given(new.command) : nil, agent: new.agent, skipChecks: new.skipsChecks)
         }
+        new.remember(in: settings)
         // The list may still hold an ended session of the same name.
         await fleet?.refresh(serverID: serverID)
         return SessionKey(serverID: serverID, target: session.target, session: session.name)
