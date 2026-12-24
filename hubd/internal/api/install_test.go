@@ -317,15 +317,31 @@ func TestMaybeInstallHooksAutoInstallsOnlyDetectedProvider(t *testing.T) {
 	}
 }
 
-func TestInstallScriptHookModesDryRun(t *testing.T) {
+// dryRun runs the installer where only these programs are found, each of which
+// prints its text.
+func dryRun(t *testing.T, programs map[string]string, arg string) (string, error) {
+	t.Helper()
 	d := InstallDeps{HubURL: "https://hub.example.lan"}
-	r := httptest.NewRequest("GET", "/install.sh", nil)
 	w := httptest.NewRecorder()
-	d.ScriptHandler()(w, r)
+	d.ScriptHandler()(w, httptest.NewRequest("GET", "/install.sh", nil))
 	path := filepath.Join(t.TempDir(), "install.sh")
 	if err := os.WriteFile(path, w.Body.Bytes(), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	folder := t.TempDir()
+	for name, prints := range programs {
+		if err := os.WriteFile(filepath.Join(folder, name), []byte("#!/bin/sh\necho '"+prints+"'\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("bash", path, arg, "--dry-run")
+	cmd.Env = append(os.Environ(), "PATH="+folder)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+func TestInstallScriptHookModesDryRun(t *testing.T) {
+	programs := map[string]string{"systemctl": "", "curl": "", "tmux": "", "uname": "x86_64", "hostname": "host", "id": "user"}
 	tests := []struct {
 		name string
 		arg  string
@@ -339,12 +355,11 @@ func TestInstallScriptHookModesDryRun(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			cmd := exec.Command("bash", path, tc.arg, "--dry-run")
-			out, err := cmd.CombinedOutput()
+			out, err := dryRun(t, programs, tc.arg)
 			if err != nil {
 				t.Fatalf("dry-run failed: %v\n%s", err, out)
 			}
-			if !strings.Contains(string(out), "hooks:    "+tc.want) {
+			if !strings.Contains(out, "hooks:    "+tc.want) {
 				t.Fatalf("dry-run output missing %q:\n%s", tc.want, out)
 			}
 		})
@@ -367,39 +382,14 @@ func TestInstallScriptRejectsUnknownHookMode(t *testing.T) {
 }
 
 func TestInstallScriptRequiresTmux(t *testing.T) {
-	d := InstallDeps{HubURL: "https://hub.example.lan"}
-	r := httptest.NewRequest("GET", "/install.sh", nil)
-	w := httptest.NewRecorder()
-	d.ScriptHandler()(w, r)
-	path := filepath.Join(t.TempDir(), "install.sh")
-	if err := os.WriteFile(path, w.Body.Bytes(), 0o700); err != nil {
-		t.Fatal(err)
-	}
 	// A host without tmux is the prism failure: the agent enrolls but every tmux
 	// operation 500s and the host looks installed-but-broken. tmux must be a hard
-	// prerequisite, refused up front like curl/systemd. Run with a PATH holding the
-	// earlier preflight tools (systemctl, curl) but NO tmux, so the installer must
-	// die at the tmux check before it touches anything.
-	stub := t.TempDir()
-	for _, name := range []string{"systemctl", "curl"} {
-		if err := os.WriteFile(filepath.Join(stub, name), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var env []string
-	for _, e := range os.Environ() {
-		if !strings.HasPrefix(e, "PATH=") {
-			env = append(env, e)
-		}
-	}
-	env = append(env, "PATH="+stub)
-	cmd := exec.Command("bash", path, "--dry-run")
-	cmd.Env = env
-	out, err := cmd.CombinedOutput()
+	// prerequisite, refused up front like curl/systemd, before anything is touched.
+	out, err := dryRun(t, map[string]string{"systemctl": "", "curl": ""}, "--no-hooks")
 	if err == nil {
 		t.Fatalf("install on a host without tmux must fail; output:\n%s", out)
 	}
-	if !strings.Contains(string(out), "tmux is required") {
+	if !strings.Contains(out, "tmux is required") {
 		t.Fatalf("installer must die with a clear tmux-required message; got:\n%s", out)
 	}
 }

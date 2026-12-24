@@ -67,6 +67,7 @@ func TestNewCapturerIncludesSubagentTranscripts(t *testing.T) {
 	if !sawParent {
 		t.Fatalf("want parent transcript usage present, got %+v", got)
 	}
+	needsProc(t)
 	if !sawSub {
 		t.Fatalf("want nested subagent transcript usage present (this is the fix under test), got %+v", got)
 	}

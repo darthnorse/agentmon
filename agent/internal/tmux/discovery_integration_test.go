@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"testing"
 )
 
@@ -100,8 +101,12 @@ func TestExecRunnerDecodesBackslashAndSpaceNames(t *testing.T) {
 	if len(got[0].Windows) != 1 || got[0].Windows[0].Name != `win x\y` {
 		t.Fatalf("window = %+v, want name %q", got[0].Windows, `win x\y`)
 	}
-	if got[0].Cwd != dir {
-		t.Fatalf("session cwd = %q, want raw %q", got[0].Cwd, dir)
+	want, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].Cwd != want {
+		t.Fatalf("session cwd = %q, want raw %q", got[0].Cwd, want)
 	}
 }
 

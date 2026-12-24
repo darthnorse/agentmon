@@ -194,8 +194,12 @@ func TestValidateCwd(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ValidateCwd(/tmp, [/]) = %v, want allowed", err)
 		}
-		if got != "/tmp" {
-			t.Fatalf("resolved %q, want /tmp", got)
+		want, err := filepath.EvalSymlinks("/tmp")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Fatalf("resolved %q, want %q", got, want)
 		}
 	})
 

@@ -9,7 +9,15 @@ import (
 	"time"
 )
 
+func needsProc(t *testing.T) {
+	t.Helper()
+	if _, err := os.Stat("/proc"); err != nil {
+		t.Skip("reads /proc, which only Linux has, and agents run only there")
+	}
+}
+
 func TestOpenTranscriptFDsFindsOpenJSONL(t *testing.T) {
+	needsProc(t)
 	dir := t.TempDir()
 	p := filepath.Join(dir, "sess.jsonl")
 	f, _ := os.Create(p)
@@ -34,6 +42,7 @@ func TestOpenTranscriptFDsFindsOpenJSONL(t *testing.T) {
 // always walked full-depth via recursion — both the old and new
 // implementation must find the grandchildren).
 func TestDescendantsWalksFullSubtree(t *testing.T) {
+	needsProc(t)
 	shPath, err := exec.LookPath("sh")
 	if err != nil {
 		t.Skip("sh not available")
