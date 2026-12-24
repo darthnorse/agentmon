@@ -124,6 +124,7 @@ public enum ConversationEvent { case connecting, open, message(IncomingMessage),
   - `state` replaces everything; a `state` without `items` keeps them. `item` replaces by id in place, or is added at the end. `text` is added to its item.
   - Dropped mid-reply, then a new `state` with the finished reply: the text is there once. Items loaded with `loadEarlier` stay if they still join on, by id; otherwise they go.
   - `send`: `confirmed` runs only when an item with that id arrives. Dropped first: `isSending` is false again, `confirmed` does not run and nothing is sent after reconnecting. If the new `state` has the id after all, `confirmed` runs.
+  - A `refused` with the id of a message that was already confirmed: the reason shows, and the text comes back into the message box, before anything typed meanwhile.
   - Pressing send again for the same unchanged text reuses its id; changed text gets a new one.
   - Two sessions sending at once each confirm their own.
   - A request answered on another device loses its place in `waiting`. `refused` sets `refusal`.

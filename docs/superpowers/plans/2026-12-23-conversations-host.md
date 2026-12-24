@@ -109,7 +109,7 @@ Tried while writing this plan, with Claude Code 2.1.357 and Codex 0.178.0 on the
 | `send` | `id` (UUID made by the app), `text` |
 | `answer` | `id` of the request, `choice`, and for questions `answers`: one list of strings per question |
 | `stop` | ends the turn, not background tasks |
-| `restart` ("Start again") | `stop`: bool, needed while background tasks run |
+| `restart` ("Start again") | `stop`: bool, needed while the agent works or waits, or background tasks run |
 | `stopTask`, `output` | `id` of the task |
 | `model`, `mode` | `value` |
 | `older` | `before`: item id |
