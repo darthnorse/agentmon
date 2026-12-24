@@ -208,10 +208,29 @@ func TestClosingEitherSideClosesTheOther(t *testing.T) {
 }
 
 func TestConversationIsPinged(t *testing.T) {
-	was := pingPeriod
-	pingPeriod = 10 * time.Millisecond
-	t.Cleanup(func() { pingPeriod = was })
-	app, _ := openConversation(t)
+	programs := make(chan *websocket.Conn, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := wsUpgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		if r.URL.Path == "/program" {
+			programs <- conn
+			return
+		}
+		relayConversation(conn, <-programs, 10*time.Millisecond)
+	}))
+	t.Cleanup(srv.Close)
+	dial := func(path string) *websocket.Conn {
+		conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		return conn
+	}
+	dial("/program")
+	app := dial("/app")
 	pinged := make(chan struct{}, 1)
 	app.SetPingHandler(func(string) error {
 		select {

@@ -56,12 +56,12 @@ func ConversationHandler(cfg config.Config, verifier *directive.Verifier, discov
 			return // Upgrade already wrote the error
 		}
 		defer app.Close()
-		relayConversation(app, program)
+		relayConversation(app, program, pingPeriod)
 	}
 }
 
 // relayConversation returns once either side has closed, with both closed.
-func relayConversation(app, program *websocket.Conn) {
+func relayConversation(app, program *websocket.Conn, pingPeriod time.Duration) {
 	app.SetReadLimit(shared.MaxAppMessage)
 	program.SetReadLimit(shared.MaxAgentMessage)
 	ended := make(chan struct{}, 2)

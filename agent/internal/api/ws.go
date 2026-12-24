@@ -26,9 +26,8 @@ var wsUpgrader = websocket.Upgrader{CheckOrigin: func(*http.Request) bool { retu
 // racy-but-working behavior, never block the terminal open. Var so tests shorten it.
 var attachWait = 2 * time.Second
 
-// pingPeriod must stay below the hub's 60 s limit for a silent connection. Var so
-// tests shorten it.
-var pingPeriod = 20 * time.Second
+// pingPeriod must stay below the hub's 60 s limit for a silent connection.
+const pingPeriod = 20 * time.Second
 
 // PaneConn is the slice of *tmux.ControlClient the WS handler needs; injected so
 // the handler is unit-testable without a real tmux.
