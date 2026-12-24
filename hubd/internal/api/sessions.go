@@ -282,7 +282,9 @@ func (d Deps) ServerViewSessionHandler() http.HandlerFunc {
 		if auditTarget == "" {
 			auditTarget = "default"
 		}
-		if err := d.Agent.SwitchView(r.Context(), srv, target, req); err != nil {
+		// The agent goes on when the client leaves, so the switch is audited then too.
+		ctx := context.WithoutCancel(r.Context())
+		if err := d.Agent.SwitchView(ctx, srv, target, req); err != nil {
 			var refusal *registry.Refusal
 			switch {
 			case errors.As(err, &refusal):
@@ -295,7 +297,7 @@ func (d Deps) ServerViewSessionHandler() http.HandlerFunc {
 			}
 			return
 		}
-		d.Audit.SessionSwitch(r.Context(), p.ID, shared.SessionID(id, auditTarget, req.Name), req.Name, req.View,
+		d.Audit.SessionSwitch(ctx, p.ID, shared.SessionID(id, auditTarget, req.Name), req.Name, req.View,
 			authn.ClientIP(r, d.TrustForwardedProto), r.UserAgent())
 
 		d.writeReListedSession(w, r, p.ID, srv, id, target, auditTarget, req.Name, "switch-view")

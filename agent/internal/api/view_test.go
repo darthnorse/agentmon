@@ -228,20 +228,22 @@ func (h *viewHost) switched(body string) {
 // refused asks for a view, and checks that the pane is left alone.
 func (h *viewHost) refused(body string, code int, reason string) {
 	h.t.Helper()
-	before := h.pane("pane_pid")
+	before, respawns := h.pane("pane_pid"), h.respawns.Load()
 	gotCode, answer := h.ask(context.Background(), body)
 	if gotCode != code || answer != fmt.Sprintf(`{"error":%q}`, reason) {
 		h.t.Errorf("answered %d %s, want %d %s", gotCode, answer, code, reason)
 	}
-	if now := h.pane("pane_pid"); now != before || h.respawns.Load() != 0 {
+	if now := h.pane("pane_pid"); now != before || h.respawns.Load() != respawns {
 		h.t.Error("the pane was replaced")
 	}
 }
 
 const (
-	toTerminal     = `{"name":"s","view":"terminal"}`
-	toConversation = `{"name":"s","view":"conversation"}`
-	stopFirst      = `{"name":"s","view":"terminal","stop":true}`
+	toTerminal           = `{"name":"s","view":"terminal"}`
+	toConversation       = `{"name":"s","view":"conversation"}`
+	stopFirst            = `{"name":"s","view":"terminal","stop":true}`
+	stopForAConversation = `{"name":"s","view":"conversation","stop":true}`
+	unknownConversation  = "AgentMon does not know which conversation runs in this terminal."
 )
 
 func TestAConversationBecomesATerminal(t *testing.T) {
@@ -417,27 +419,52 @@ func TestATerminalBecomesAConversation(t *testing.T) {
 
 func TestTheModeSurvivesAVisitToTheTerminal(t *testing.T) {
 	t.Parallel()
-	for name, started := range map[string]bool{"with a SessionStart": true, "without any hook event": false} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			h := newViewHost(t)
-			id := talked(h.converse("claude", conversation.Start{Model: "opus", Mode: "bypassPermissions"})).Now().ID
-			h.switched(toTerminal)
-			h.untilShown("resume " + id)
-			if started {
-				h.machine.Apply(state.Event{Target: "default", Pane: h.pane("pane_id"), Name: "SessionStart", ClaudeSessionID: id})
-			}
-			h.switched(toConversation)
-			h.connect()
-			running, err := exec.Command("ps", "-axww", "-o", "command=").Output()
-			if err != nil {
-				t.Fatal(err)
-			}
-			want := " --socket " + h.mark().Socket + " --id " + id + " --folder " + h.folder + " --model opus --mode bypassPermissions --after "
-			if !strings.Contains(string(running), want) {
-				t.Errorf("no program runs with%s", want)
-			}
-		})
+	h := newViewHost(t)
+	id := talked(h.converse("claude", conversation.Start{Model: "opus", Mode: "bypassPermissions"})).Now().ID
+	h.switched(toTerminal)
+	h.untilShown("resume " + id)
+	h.machine.Apply(state.Event{Target: "default", Pane: h.pane("pane_id"), Name: "SessionStart", ClaudeSessionID: id})
+	h.switched(toConversation)
+	h.connect()
+	running, err := exec.Command("ps", "-axww", "-o", "command=").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := " --socket " + h.mark().Socket + " --id " + id + " --folder " + h.folder + " --model opus --mode bypassPermissions --after "
+	if !strings.Contains(string(running), want) {
+		t.Errorf("no program runs with%s", want)
+	}
+}
+
+func TestAnotherClaudeInTheTerminalIsLeftAlone(t *testing.T) {
+	t.Parallel()
+	h := newViewHost(t)
+	id := talked(h.converse("claude", conversation.Start{Mode: "bypassPermissions"})).Now().ID
+	h.switched(toTerminal)
+	h.untilShown("resume " + id)
+	h.tmux("send-keys", "-t", "=s:", "C-d")
+	conversationtest.Eventually(t, "the shell", func() bool { return h.pane("pane_current_command") == "bash" })
+	h.tmux("send-keys", "-t", "=s:", "claude", "Enter")
+	h.untilShown("\n--added-by-the-user\n")
+
+	for _, body := range []string{toConversation, stopForAConversation} {
+		h.refused(body, http.StatusConflict, unknownConversation)
+	}
+	if runs := h.pane("pane_current_command"); runs != "claude" {
+		t.Errorf("the pane runs %s", runs)
+	}
+}
+
+func TestCodexComesStraightBackOnlyWithStop(t *testing.T) {
+	t.Parallel()
+	h := newViewHost(t)
+	id := talked(h.converse("codex", conversation.Start{})).Now().ID
+	h.switched(toTerminal)
+	h.untilShown("resume " + id)
+	h.refused(toConversation, http.StatusConflict, "AgentMon does not know whether the agent is working.")
+	h.switched(stopForAConversation)
+	if now := h.connect().Now(); now.ID != id {
+		t.Errorf("the id is %s, want %s", now.ID, id)
 	}
 }
 
@@ -481,7 +508,7 @@ func TestTerminalsThatStayTerminals(t *testing.T) {
 		missing bool
 		reason  string
 	}{
-		"no known id":      {reason: "AgentMon does not know which conversation runs in this terminal."},
+		"no known id":      {reason: unknownConversation},
 		"working":          {event: "UserPromptSubmit", reason: busy},
 		"waiting":          {event: "PermissionRequest", reason: busy},
 		"only a shell":     {event: "Stop", plain: true, reason: "Neither Claude nor Codex runs in this terminal."},
@@ -523,7 +550,7 @@ func TestAWorkingTerminalCanBeStopped(t *testing.T) {
 	h.switched(toTerminal)
 	h.untilShown("resume " + id)
 	h.machine.Apply(state.Event{Target: "default", Pane: h.pane("pane_id"), Name: "UserPromptSubmit", ClaudeSessionID: id})
-	h.switched(`{"name":"s","view":"conversation","stop":true}`)
+	h.switched(stopForAConversation)
 	if now := h.connect().Now(); now.ID != id {
 		t.Errorf("started %+v", now.Start)
 	}
@@ -615,6 +642,7 @@ func TestWhichTerminalsCanConverse(t *testing.T) {
 		change func(*shared.Session)
 		events []state.Event
 		found  []string
+		kept   bool
 		want   bool
 		mode   string
 	}{
@@ -623,6 +651,10 @@ func TestWhichTerminalsCanConverse(t *testing.T) {
 		"claude, working":      {events: []state.Event{{Name: "UserPromptSubmit", Mode: "default"}}, want: true, mode: "Asks first"},
 		"codex":                {change: func(s *shared.Session) { s.Windows[0].Panes[0].Command = "codex" }, events: []state.Event{{Mode: "default"}}, want: true},
 		"not known":            {},
+		"claude, no hook yet":  {kept: true},
+		"claude, started":      {kept: true, events: []state.Event{{Name: "SessionStart"}}, want: true, mode: "Plans only"},
+		"claude, state unsaid": {kept: true, events: []state.Event{{Name: "SubagentStop"}}},
+		"codex, no hook yet":   {kept: true, change: func(s *shared.Session) { s.Windows[0].Panes[0].Command = "codex" }, want: true},
 		"known without an id":  {events: []state.Event{{ClaudeSessionID: "-"}}},
 		"has ended":            {events: []state.Event{{}, {Name: "SessionEnd"}}},
 		"not on this host":     {events: []state.Event{{}}, found: []string{"codex"}},
@@ -638,6 +670,9 @@ func TestWhichTerminalsCanConverse(t *testing.T) {
 			session, m := claude(), state.New(nil)
 			if c.change != nil {
 				c.change(&session)
+			}
+			if c.kept {
+				m.Keep("default", "%1", "one", "plan", "opus")
 			}
 			for _, event := range c.events {
 				event.Target, event.Pane = "default", "%1"

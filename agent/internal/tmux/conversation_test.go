@@ -193,6 +193,30 @@ func TestRespawnKeepsThePane(t *testing.T) {
 	}
 }
 
+func TestRespawnInAFolderThatLooksLikeAFormat(t *testing.T) {
+	home := ownTmux(t)
+	ctx := context.Background()
+	if err := CreateSession(ctx, ExecRunner, conversationSocket, "s", home, "sleep 600"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"C#Projects", "a##b", "#{pane_id}", "#[bold]", "##[bold]"} {
+		folder := filepath.Join(home, name)
+		if err := os.Mkdir(folder, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := Respawn(ctx, ExecRunner, conversationSocket, "%0", folder, "pwd >"+Quote(folder+".txt")+"; sleep 601", nil); err != nil {
+			t.Fatal(err)
+		}
+		var got []byte
+		for deadline := time.Now().Add(5 * time.Second); len(got) == 0 && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+			got, _ = os.ReadFile(folder + ".txt")
+		}
+		if filepath.Base(strings.TrimSpace(string(got))) != name {
+			t.Errorf("started in %q, want %q", got, folder)
+		}
+	}
+}
+
 func TestPaneProcesses(t *testing.T) {
 	home := ownTmux(t)
 	ctx := context.Background()

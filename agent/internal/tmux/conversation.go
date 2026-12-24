@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -30,10 +31,23 @@ func CreateConversation(ctx context.Context, run Runner, socket, name, cwd, comm
 		";", "set-option", "-p", "-t", pane, socketOption, m.Socket), command)
 }
 
+// tmux expands formats in a folder: ## is one #, except before [, where it leaves
+// every # as it is.
+var hashes = regexp.MustCompile(`#+\[?`)
+
+func literal(folder string) string {
+	return hashes.ReplaceAllStringFunc(folder, func(found string) string {
+		if strings.HasSuffix(found, "[") {
+			return found
+		}
+		return found + found
+	})
+}
+
 // Respawn ends what runs in a pane and starts a command there. A pane without a
 // mark is a terminal.
 func Respawn(ctx context.Context, run Runner, socket, pane, folder, command string, m *Mark) error {
-	args := with(socketArgs(socket), "respawn-pane", "-k", "-t", pane, "-c", folder, "--", command)
+	args := with(socketArgs(socket), "respawn-pane", "-k", "-t", pane, "-c", literal(folder), "--", command)
 	if m == nil {
 		args = append(args,
 			";", "set-option", "-p", "-u", "-t", pane, agentOption,

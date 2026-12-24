@@ -1094,8 +1094,8 @@ func viewAgent(t *testing.T, status int, answer string) (d Deps, sink *captureSi
 	return d, sink, sent
 }
 
-func askView(d Deps, principal, body string) *httptest.ResponseRecorder {
-	r := withPrincipal(httptest.NewRequest("POST", "/api/v1/servers/server-a/sessions/view?target=prod", strings.NewReader(body)), authz.Principal{ID: principal})
+func askView(ctx context.Context, d Deps, principal, body string) *httptest.ResponseRecorder {
+	r := withPrincipal(httptest.NewRequestWithContext(ctx, "POST", "/api/v1/servers/server-a/sessions/view?target=prod", strings.NewReader(body)), authz.Principal{ID: principal})
 	r.SetPathValue("id", "server-a")
 	w := httptest.NewRecorder()
 	d.ServerViewSessionHandler()(w, r)
@@ -1104,7 +1104,7 @@ func askView(d Deps, principal, body string) *httptest.ResponseRecorder {
 
 func TestServerViewSession(t *testing.T) {
 	d, sink, sent := viewAgent(t, http.StatusOK, `{"name":"newproj"}`)
-	w := askView(d, "u1", `{"name":"newproj","view":"terminal","stop":true}`)
+	w := askView(t.Context(), d, "u1", `{"name":"newproj","view":"terminal","stop":true}`)
 	var got shared.Session
 	if err := json.NewDecoder(w.Body).Decode(&got); err != nil || w.Code != http.StatusCreated || len(got.Windows) != 1 {
 		t.Errorf("answered %d %+v, %v", w.Code, got, err)
@@ -1114,6 +1114,36 @@ func TestServerViewSession(t *testing.T) {
 	}
 	e, _ := sink.find("session.switch")
 	if e.PrincipalID != "u1" || e.Resource != shared.SessionID("server-a", "prod", "newproj") || e.Meta != `{"session":"newproj","view":"terminal"}` {
+		t.Errorf("audited %+v", sink.entries)
+	}
+}
+
+// contextSink refuses an entry whose context has ended, as the database does.
+type contextSink struct{ captureSink }
+
+func (s *contextSink) Append(ctx context.Context, e db.AuditEntry) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return s.captureSink.Append(ctx, e)
+}
+
+func TestASwitchIsAuditedWithoutTheClient(t *testing.T) {
+	ctx, leave := context.WithCancel(t.Context())
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		leave()
+		select {
+		case <-r.Context().Done():
+		case <-time.After(100 * time.Millisecond):
+		}
+		_, _ = w.Write([]byte(`{"name":"newproj"}`))
+	}))
+	defer ts.Close()
+	d, sink := depsWith(db.Server{ID: "server-a", URL: ts.URL, Bearer: "tok-a", Status: "active"}), &contextSink{}
+	d.Audit = audit.NewRecorder(sink)
+	askView(ctx, d, "u1", `{"name":"newproj","view":"terminal"}`)
+	if e, ok := sink.find("session.switch"); !ok || e.PrincipalID != "u1" {
 		t.Errorf("audited %+v", sink.entries)
 	}
 }
@@ -1137,7 +1167,7 @@ func TestServerViewSessionPassesOnTheAgentsAnswer(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			d, sink, _ := viewAgent(t, c.status, c.answer)
-			w := askView(d, "u1", `{"name":"newproj","view":"terminal"}`)
+			w := askView(t.Context(), d, "u1", `{"name":"newproj","view":"terminal"}`)
 			if w.Code != c.want || strings.TrimSpace(w.Body.String()) != c.wantBody {
 				t.Errorf("answered %d %s, want %d %s", w.Code, w.Body, c.want, c.wantBody)
 			}
@@ -1150,14 +1180,14 @@ func TestServerViewSessionPassesOnTheAgentsAnswer(t *testing.T) {
 
 func TestServerViewSessionRefusals(t *testing.T) {
 	d, sink, sent := viewAgent(t, http.StatusOK, `{"name":"newproj"}`)
-	if w := askView(d, "", `{"name":"newproj","view":"terminal"}`); w.Code != http.StatusForbidden {
+	if w := askView(t.Context(), d, "", `{"name":"newproj","view":"terminal"}`); w.Code != http.StatusForbidden {
 		t.Errorf("without a principal: %d", w.Code)
 	}
 	if e, ok := sink.find("terminal.write"); !ok || e.Result != "deny" {
 		t.Errorf("audited %+v", sink.entries)
 	}
 	for _, body := range []string{`{`, `{"view":"terminal"}`} {
-		if w := askView(d, "u1", body); w.Code != http.StatusBadRequest {
+		if w := askView(t.Context(), d, "u1", body); w.Code != http.StatusBadRequest {
 			t.Errorf("%s gives %d", body, w.Code)
 		}
 	}

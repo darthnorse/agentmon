@@ -161,7 +161,8 @@ func (m *Machine) Forget(target, pane string) {
 
 // Keep is for a pane whose conversation goes on in a terminal. What it was is
 // Known until hooks say otherwise, as Claude tells its mode only with the first
-// message. The pane has no state until then.
+// message. The pane has no state until then, and without hooks it never gets one,
+// even when another program runs there.
 func (m *Machine) Keep(target, pane, id, mode, model string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

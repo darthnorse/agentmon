@@ -137,8 +137,13 @@ func (c Conversations) view(ctx context.Context, run tmux.Runner, m *state.Machi
 	if err != nil {
 		return err
 	}
-	if s, _ := m.Pane(opts.TargetLabel, pane.ID); !req.Stop && (s == shared.StateWorking || s == shared.StateBlocked) {
-		return conversation.ErrBusy
+	if !req.Stop {
+		switch s, _ := m.Pane(opts.TargetLabel, pane.ID); s {
+		case shared.StateWorking, shared.StateBlocked:
+			return conversation.ErrBusy
+		case shared.StateUnknown:
+			return conversation.Refusal("AgentMon does not know whether the agent is working.")
+		}
 	}
 	if pane.Command == "claude" {
 		start.Mode = cmp.Or(start.Mode, claude.AsksFirst) // the host's own mode may allow more
@@ -169,7 +174,10 @@ func (c Conversations) fromTerminal(m *state.Machine, target string, session sha
 		return refuse("Neither Claude nor Codex runs in this terminal.")
 	}
 	id, mode, model := m.Known(target, pane.ID)
-	if id == "" {
+	// Claude's hooks speak as soon as it starts. While they have not, another one may
+	// run here than the one that was kept. Codex says nothing before a message.
+	s, _ := m.Pane(target, pane.ID)
+	if id == "" || pane.Command == "claude" && s == shared.StateUnknown {
 		return refuse("AgentMon does not know which conversation runs in this terminal.")
 	}
 	if !slices.Contains(c.Found(), pane.Command) {
