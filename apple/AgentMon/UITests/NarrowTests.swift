@@ -10,9 +10,14 @@ import XCTest
         app.goHome()
     }
 
-    /// Every device shows the same blocked session, so each presses a key of its own.
-    func testAnsweringFromHome() throws {
+    /// All devices show the same session on top, so only one tests what is there.
+    private func startAlone() throws {
+        try XCTSkipUnless(XCUIDevice.shared.hinge == nil)
         try start()
+    }
+
+    func testAnsweringFromHome() throws {
+        try startAlone()
         let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "asks, Needs you")).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         XCTAssertTrue(waitUntil { (card.value as? String)?.contains("Push it?") == true }, "\(card.value ?? "")")
@@ -25,6 +30,31 @@ import XCTest
         card.tap()
         XCTAssertTrue(app.terminal.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["asks, Needs you, devhost"].isSelected)
+    }
+
+    func testACommandIsAllowedFromHome() throws {
+        try answerFromHome("command", in: Hub.conversation + "c", pressing: "Allow", sends: #""decision":"accept""#)
+    }
+
+    func testAQuestionIsAnsweredFromHome() throws {
+        try answerFromHome("question", in: Hub.conversation, pressing: "Blue", sends: #""answers":{"#)
+    }
+
+    private func answerFromHome(_ recording: String, in talk: String, pressing button: String, sends answer: String) throws {
+        try startAlone()
+        // It would stay on top.
+        Hub.report("working", for: "asks")
+        addTeardownBlock { @MainActor in Hub.report("blocked", for: "asks") }
+        app.ask(recording, in: talk)
+        app.start()
+        let first = app.buttons.matching(NSPredicate(format: "label CONTAINS ', Needs you, '")).firstMatch
+        XCTAssertTrue(waitUntil(timeout: 30) { first.exists && first.label.hasPrefix(talk + ",") })
+        let asked = Hub.sent(to: talk).count
+
+        app.press(button)
+        XCTAssertTrue(waitUntil { Hub.sent(to: talk).dropFirst(asked).contains(answer) })
+        XCTAssertTrue(waitUntil(timeout: 10) { !app.row(talk).label.contains("Needs you") })
+        XCTAssertFalse(app.buttons["All sessions"].exists, "it was not opened")
     }
 
     func testSixTabs() throws {

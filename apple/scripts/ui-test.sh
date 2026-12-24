@@ -8,22 +8,19 @@ cd "$(dirname "$0")/.."
 [ $# -gt 0 ] || set -- "iPhone Duo" "iPad Pro 11-inch (M5)" "iPhone 18 Pro"
 
 # Another run still needs what is removed below.
-if lsof -nP -iTCP:18378 -iTCP:8377 -sTCP:LISTEN >/dev/null 2>&1; then
-  echo "port 18378 or 8377 is already in use" >&2
-  exit 1
-fi
+scripts/check-ports.sh
 
 out=$PWD/.build/ui-test
-rm -rf "$out" && mkdir -p "$out/keys" "$out/keys/status"
+rm -rf "$out" && mkdir -p "$out/keys/status" "$out/keys/sent"
 sessions=(asks)
 conversations=()
 for i in $(seq $#); do
   sessions+=("device$i" "claude$i" "side$i"{a,b,c,d,e})
-  conversations+=("talk$i:claude" "talk${i}b:claude")
+  conversations+=("talk$i:claude" "talk${i}b:claude" "talk${i}c:codex" "talk${i}d:codex")
 done
 
 export AGENTMON_PASSWORD=dev-password AGENTMON_KEYS=$out/keys AGENTMON_SESSIONS="${sessions[*]}"
-export AGENTMON_CONVERSATIONS="${conversations[*]}"
+export AGENTMON_CONVERSATIONS="${conversations[*]}" STANDIN_LOG=$out/keys/sent
 # An agent is recognised by the name of its process, which a copied cat can't
 # lend: the system refuses to run it.
 cc -o "$out/claude" -x c - <<'EOF'
@@ -103,4 +100,13 @@ for device in "$@"; do
   grep -E "error: -|Test Case.*(passed|failed|skipped)|xcodebuild: error" "$out/device$i.log" | sort -u || true
   i=$((i + 1))
 done
+
+if [ -z "${ONLY:-}" ]; then
+  device="iPad mini (A20 Pro)"
+  if (cd AgentMonKit && timeout 590 xcodebuild test -scheme AgentMonKit-Package -destination "platform=iOS Simulator,name=$device,OS=latest" \
+    -derivedDataPath ../.build/xcode-package -skipPackagePluginValidation -only-testing:AgentMonUITests) > "$out/package.log" 2>&1
+  then result=ok; else result=FAIL; failed=1; fi
+  echo "$result  package tests on $device ($out/package.log)"
+  grep -E "error:|✘|Test run with" "$out/package.log" | sort -u || true
+fi
 exit $failed

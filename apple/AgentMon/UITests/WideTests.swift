@@ -5,12 +5,7 @@ import XCTest
 
     func testEveryLayoutShowsAndTypesIntoTheSameTerminals() throws {
         continueAfterFailure = false
-        if let hinge = XCUIDevice.shared.hinge {
-            hinge.angle = .pi
-            addTeardownBlock { @MainActor in hinge.angle = 0 }
-        } else {
-            try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
-        }
+        try makeWide()
         app.launchSignedIn()
         let name = Hub.others[0]
         for session in [Hub.others[1], Hub.others[2], name] { app.openSession(session) }
@@ -40,5 +35,17 @@ import XCTest
         app.typeText(text)
         XCTAssertTrue(waitUntil { Hub.received(by: session).last == text.utf8.last }, "\(text) in \(session)")
         app.hideKeyboard()
+    }
+}
+
+@MainActor extension XCTestCase {
+    /// Unfolds a Duo until the test ends, and skips on an iPhone.
+    func makeWide() throws {
+        if let hinge = XCUIDevice.shared.hinge {
+            hinge.angle = .pi
+            addTeardownBlock { @MainActor in hinge.angle = 0 }
+        } else {
+            try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
+        }
     }
 }

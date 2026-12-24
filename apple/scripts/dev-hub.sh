@@ -4,17 +4,15 @@
 #   AGENTMON_PASSWORD=... apple/scripts/dev-hub.sh
 # Sign in at http://localhost:18378 as "dev".
 # AGENTMON_CONVERSATIONS="talk:claude other:codex" also creates these
-# conversations, with stand-ins for the programs.
+# conversations, with stand-ins for the programs. With STANDIN_LOG=<folder>, what
+# each one is sent is added to a file there with the conversation's name.
 set -euo pipefail
 : "${AGENTMON_PASSWORD:?set AGENTMON_PASSWORD to the password to sign in with}"
 cd "$(dirname "$0")/../.."
 
 socket=agentmon-dev
 hub=http://localhost:18378
-if lsof -nP -iTCP:18378 -iTCP:8377 -sTCP:LISTEN >/dev/null 2>&1; then
-  echo "port 18378 or 8377 is already in use" >&2
-  exit 1
-fi
+apple/scripts/check-ports.sh
 
 root=$(mktemp -d /tmp/agentmon-dev.XXXXXX)
 export GOCACHE="${GOCACHE:-$(go env GOCACHE)}" GOMODCACHE="${GOMODCACHE:-$(go env GOMODCACHE)}"
@@ -108,7 +106,9 @@ if [ -n "${AGENTMON_CONVERSATIONS:-}" ]; then
   reply=$(ask auth/login '{"username":"dev","password":"'"$password"'"}')
   csrf=$(field csrfToken)
   for conversation in $AGENTMON_CONVERSATIONS; do
-    ask servers/devhost/sessions '{"name":"'"${conversation%%:*}"'","agent":"'"${conversation#*:}"'"}' >/dev/null
+    name=${conversation%%:*}
+    mkdir "$HOME/$name"
+    ask servers/devhost/sessions '{"name":"'"$name"'","agent":"'"${conversation#*:}"'","cwd":"'"$HOME/$name"'"}' >/dev/null
   done
 fi
 

@@ -24,4 +24,92 @@ import XCTest
             .press(forDuration: 0, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99)))
         XCTAssertTrue(waitUntil { !app.keyboards.firstMatch.exists || !app.keyboards.firstMatch.isHittable })
     }
+
+    /// The first two are Claude, the others Codex.
+    func testFourWindowsEachSendTheirOwnText() throws {
+        continueAfterFailure = false
+        try makeWide()
+        app.launchSignedIn()
+        let talks = ["", "b", "c", "d"].map { talk + $0 }
+        let texts = ["first", "second", "third", "fourth"]
+        let before = talks.map { Hub.sent(to: $0).count }
+        for talk in talks { app.openConversation(talk) }
+
+        for (talk, text) in zip(talks, texts) {
+            select(talk)
+            app.typeText(text)
+        }
+        for (talk, text) in zip(talks, texts).reversed() {
+            select(talk)
+            XCTAssertEqual(app.messageBox(of: talk).value as? String, text, talk)
+            app.buttons["Send to \(talk)"].tap()
+        }
+        for (index, talk) in talks.enumerated() {
+            func sent() -> Substring { Hub.sent(to: talk).dropFirst(before[index]) }
+            XCTAssertTrue(waitUntil(timeout: 10) { sent().contains(texts[index]) }, talk)
+            XCTAssertEqual(texts.filter { sent().contains($0) }, [texts[index]], talk)
+        }
+    }
+
+    func testRequestsInTheGridAreAnsweredWhereOnePresses() throws {
+        continueAfterFailure = false
+        try makeWide()
+        app.launchSignedIn()
+        let other = Hub.conversation2
+        app.ask("questions", in: talk)
+        app.ask("command", in: other)
+        // Without the keyboard, which can cover a card.
+        app.start()
+        for talk in [talk, other] { app.openConversation(talk) }
+        let asked = Hub.sent(to: talk).count, askedOther = Hub.sent(to: other).count
+
+        app.window(of: other).press("Allow")
+        XCTAssertTrue(waitUntil { Hub.sent(to: other).dropFirst(askedOther).contains(#""behavior":"allow""#) })
+        XCTAssertEqual(Hub.sent(to: talk).count, asked)
+
+        let answered = Hub.sent(to: other).count
+        for option in ["Blue", "Home", "Menu", "Send"] { app.window(of: talk).press(option) }
+        XCTAssertTrue(waitUntil { Hub.sent(to: talk).dropFirst(asked).contains(#""answers":{"#) })
+        XCTAssertEqual(Hub.sent(to: other).count, answered)
+    }
+
+    /// The keyboard can cover the box of one window and the top of another.
+    private func select(_ talk: String) {
+        let box = app.messageBox(of: talk)
+        let header = app.window(of: talk).buttons.matching(NSPredicate(format: "label BEGINSWITH %@", talk + ",")).firstMatch
+        (box.isHittable ? box : header).tap()
+        XCTAssertTrue(waitUntil { box.isHittable && app.keyboards.firstMatch.isHittable }, talk)
+    }
+}
+
+@MainActor extension Hub {
+    /// All that the stand-in of a conversation was sent, one message to a line.
+    static func sent(to conversation: String) -> String {
+        String(decoding: received(by: "sent/" + conversation), as: UTF8.self)
+    }
+}
+
+@MainActor extension XCUIApplication {
+    /// A tile of the wide layout.
+    func window(of session: String) -> XCUIElement { otherElements[session].firstMatch }
+
+    /// Has the stand-in play a recording that waits for an answer.
+    func ask(_ recording: String, in talk: String) {
+        openConversation(talk)
+        let before = Hub.sent(to: talk).count
+        messageBox(of: talk).tap()
+        messageBox(of: talk).typeText(recording)
+        buttons["Send to \(talk)"].tap()
+        XCTAssertTrue(waitUntil(timeout: 10) { Hub.sent(to: talk).dropFirst(before).contains(recording) }, talk)
+    }
+}
+
+@MainActor extension XCUIElement {
+    /// Presses a button of a request's card once it works. Its label can go on with details.
+    func press(_ label: String) {
+        let button = buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", label, label + ", ")).firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 10), label)
+        XCTAssertTrue(waitUntil { button.isEnabled }, label)
+        button.tap()
+    }
 }
