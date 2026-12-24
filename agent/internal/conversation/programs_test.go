@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"agentmon/agent/internal/programtest"
 )
 
 // shellWithProfile is the named shell for a user with this profile, in which
@@ -29,9 +31,7 @@ func shellWithProfile(t *testing.T, name, profile string) (shell, home string) {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		programtest.Write(t, path, text)
 		return path
 	}
 	write("programs/claude", "#!/bin/sh\n")

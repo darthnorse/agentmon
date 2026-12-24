@@ -18,6 +18,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"agentmon/agent/internal/conversation"
+	"agentmon/agent/internal/programtest"
 )
 
 // Where Main puts the stand-in.
@@ -406,9 +407,7 @@ func (a *App) Told(text string, n int) []string {
 func Script(t *testing.T, body string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "script")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	programtest.Write(t, path, "#!/bin/sh\n"+body)
 	return path
 }
 

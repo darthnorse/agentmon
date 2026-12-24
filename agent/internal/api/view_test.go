@@ -20,6 +20,7 @@ import (
 	"agentmon/agent/internal/config"
 	"agentmon/agent/internal/conversation"
 	"agentmon/agent/internal/conversation/conversationtest"
+	"agentmon/agent/internal/programtest"
 	"agentmon/agent/internal/state"
 	"agentmon/agent/internal/tmux"
 	"agentmon/shared"
@@ -86,9 +87,7 @@ exec ` + conversationtest.Claude + ` "$@"
 exec ` + conversationtest.Codex + ` "$@"
 `,
 	} {
-		if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		programtest.Write(t, path, text)
 	}
 	return h
 }

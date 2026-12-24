@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"agentmon/agent/internal/programtest"
 	"agentmon/shared"
 )
 
@@ -100,9 +101,7 @@ func TestLoginShellRunsAQuotedPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	program := filepath.Join(folder, "program")
-	if err := os.WriteFile(program, []byte("#!/bin/sh\nprintf '%s|' \"$@\"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	programtest.Write(t, program, "#!/bin/sh\nprintf '%s|' \"$@\"\n")
 	for _, name := range []string{"bash", "zsh"} {
 		t.Run(name, func(t *testing.T) {
 			shell, err := exec.LookPath(name)

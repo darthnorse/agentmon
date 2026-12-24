@@ -18,6 +18,7 @@ import (
 
 	"agentmon/agent/internal/conversation"
 	"agentmon/agent/internal/conversation/conversationtest"
+	"agentmon/agent/internal/programtest"
 	"agentmon/agent/internal/tmux"
 	"agentmon/shared"
 )
@@ -75,7 +76,7 @@ func begin(t *testing.T, program string, skipChecks bool, files ...string) *talk
 			t.Fatal(err)
 		}
 		if path != "" {
-			write(t, filepath.Join(k.folder, path), "dummy\n", 0o600)
+			write(t, filepath.Join(k.folder, path), "dummy\n")
 		}
 	}
 	if err := os.Mkdir(programs, 0o755); err != nil {
@@ -83,17 +84,17 @@ func begin(t *testing.T, program string, skipChecks bool, files ...string) *talk
 	}
 	// The owner's own hooks and plugins would take part in the check, and in a
 	// terminal it would update the installed program.
-	write(t, filepath.Join(programs, "claude"), "#!/bin/sh\nDISABLE_AUTOUPDATER=1 exec "+tmux.Quote(installed["claude"])+` --setting-sources project,local "$@"`+"\n", 0o755)
+	programtest.Write(t, filepath.Join(programs, "claude"), "#!/bin/sh\nDISABLE_AUTOUPDATER=1 exec "+tmux.Quote(installed["claude"])+` --setting-sources project,local "$@"`+"\n")
 	// Otherwise its terminal opens with an update that the first key accepts, asks
 	// about the folder, which it would write to the owner's settings, and adds what is
 	// typed to the owner's input history. Claude's setting for that history also turns
 	// off the transcript, without which nothing can be resumed.
-	write(t, filepath.Join(programs, "codex"), "#!/bin/sh\nexec "+tmux.Quote(installed["codex"], "-c", "check_for_update_on_startup=false",
-		"-c", "history.persistence=none", "-c", "model_reasoning_effort=low", "-c", fmt.Sprintf(`projects={%q={trust_level="trusted"}}`, k.folder))+` "$@"`+"\n", 0o755)
+	programtest.Write(t, filepath.Join(programs, "codex"), "#!/bin/sh\nexec "+tmux.Quote(installed["codex"], "-c", "check_for_update_on_startup=false",
+		"-c", "history.persistence=none", "-c", "model_reasoning_effort=low", "-c", fmt.Sprintf(`projects={%q={trust_level="trusted"}}`, k.folder))+` "$@"`+"\n")
 	// A shell without the owner's profile, which could put the installed ones first.
 	shell := filepath.Join(folder, "bash")
-	write(t, shell, "#!/bin/sh\nexport PATH="+programs+`:/usr/bin:/bin:/usr/sbin:/sbin
-exec /bin/bash --noprofile --norc "$@"`+"\n", 0o755)
+	programtest.Write(t, shell, "#!/bin/sh\nexport PATH="+programs+`:/usr/bin:/bin:/usr/sbin:/sbin
+exec /bin/bash --noprofile --norc "$@"`+"\n")
 
 	k.host = &conversationtest.Host{Folder: folder, Address: conversationtest.FreeAddress(t), Env: []string{
 		"HOME=" + home(), "USER=" + os.Getenv("USER"), "LOGNAME=" + os.Getenv("LOGNAME"), "TMPDIR=" + os.Getenv("TMPDIR"), "SHELL=" + shell, "TERM=xterm-256color",
@@ -126,9 +127,9 @@ exec /bin/bash --noprofile --norc "$@"`+"\n", 0o755)
 	return k
 }
 
-func write(t *testing.T, path, text string, mode os.FileMode) {
+func write(t *testing.T, path, text string) {
 	t.Helper()
-	if err := os.WriteFile(path, []byte(text), mode); err != nil {
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -584,7 +585,7 @@ func terminalAndBack(t *testing.T, program string) {
 			t.Fatal(err)
 		}
 		hook := `[{"hooks":[{"type":"command","command":"cat >> ` + events + `; echo >> ` + events + `"}]}]`
-		write(t, filepath.Join(k.folder, ".claude", "settings.json"), `{"hooks":{"SessionStart":`+hook+`,"Stop":`+hook+`}}`, 0o600)
+		write(t, filepath.Join(k.folder, ".claude", "settings.json"), `{"hooks":{"SessionStart":`+hook+`,"Stop":`+hook+`}}`)
 	}
 	before := k.Now()
 
