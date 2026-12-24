@@ -525,12 +525,14 @@ func modeAndModel(t *testing.T, program string) {
 }
 
 // screen waits until the terminal shows this pattern.
-func (k *talk) screen(pattern string) {
+func (k *talk) screen(pattern string) (shown string) {
 	k.T.Helper()
 	conversationtest.Eventually(k.T, pattern+" on the screen", func() bool {
-		shown, err := regexp.MatchString("(?m)"+pattern, k.host.Tmux("capture-pane", "-p", "-t", "=s:"))
-		return err == nil && shown
+		shown = k.host.Tmux("capture-pane", "-p", "-t", "=s:")
+		found, err := regexp.MatchString("(?m)"+pattern, shown)
+		return err == nil && found
 	})
+	return shown
 }
 
 // pause is needed as Claude ignores keys just after it asks something, and Codex
@@ -559,12 +561,15 @@ func terminalAndBack(t *testing.T, program string) {
 
 	k.ask("/sessions/view", map[string]string{"name": "s", "view": shared.ViewTerminal})
 	if program == "claude" {
-		k.screen(`^ *` + regexp.QuoteMeta(k.folder) + ` *$`)
-		k.screen(`❯ No, exit`)
-		k.pause()
-		k.press("Down")
-		k.screen(`❯ Yes, I trust this folder`)
-		k.press("Enter")
+		// Claude does not ask on every host: on some it trusts the folder already.
+		asks := `^ *` + regexp.QuoteMeta(k.folder) + ` *$`
+		if regexp.MustCompile("(?m)" + asks).MatchString(k.screen(asks + `|accept edits on`)) {
+			k.screen(`❯ No, exit`)
+			k.pause()
+			k.press("Down")
+			k.screen(`❯ Yes, I trust this folder`)
+			k.press("Enter")
+		}
 		k.screen(`accept edits on`)
 	} else {
 		k.screen(`› Ask Codex to do anything`)
