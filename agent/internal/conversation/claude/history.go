@@ -48,13 +48,14 @@ func history(home, id string) (items []conversation.Item, folder string, err err
 	return items, folder, nil
 }
 
-// Stored says whether Claude has a history of this conversation.
+// Stored says whether Claude has a history of this conversation that can be read.
 func Stored(home, id string) bool {
 	file, err := find(home, id)
-	if err == nil {
-		file.Close()
+	if err != nil {
+		return false
 	}
-	return !errors.Is(err, fs.ErrNotExist)
+	file.Close()
+	return true
 }
 
 func find(home, id string) (*os.File, error) {

@@ -671,6 +671,26 @@ func TestTheIDOfAnAgentThatClaudeRanIsNotUsed(t *testing.T) {
 	}
 }
 
+func TestATerminalStaysWhenClaudesHistoriesCannotBeRead(t *testing.T) {
+	t.Parallel()
+	h := newViewHost(t)
+	id := talked(h.converse("claude", conversation.Start{})).Now().ID
+	h.switched(toTerminal)
+	h.untilShown("resume " + id)
+	h.machine.Apply(state.Event{Target: "default", Pane: h.pane("pane_id"), Name: "Stop", ClaudeSessionID: id})
+	projects := filepath.Join(h.conversations.ClaudeHome, "projects")
+	if err := os.Rename(projects, projects+"-before"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(projects, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.refused(toConversation, http.StatusConflict, unknownConversation)
+	if runs := h.pane("pane_current_command"); runs != "claude" {
+		t.Errorf("the pane runs %s", runs)
+	}
+}
+
 func TestViewRequestsThatMakeNoSense(t *testing.T) {
 	t.Parallel()
 	h := newViewHost(t)
