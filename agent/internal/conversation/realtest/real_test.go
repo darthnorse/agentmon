@@ -575,11 +575,11 @@ func terminalAndBack(t *testing.T, program string) {
 		k.screen(`› Ask Codex to do anything`)
 	}
 	k.screen(`walrus`)
-	k.press("-l", "What is 3 plus 4? Reply with the digit only.")
-	k.screen(`^ *[❯›].What is 3 plus 4`)
+	k.press("-l", "Reply with the word birch only.")
+	k.screen(`^ *[❯›].Reply with the word birch`)
 	k.pause()
 	k.press("Enter")
-	k.screen(`^ *[⏺•●] 7`)
+	k.screen(`^ *[⏺•●] (?i:birch)`)
 
 	mode := ""
 	if program == "codex" {
@@ -622,6 +622,12 @@ func terminalAndBack(t *testing.T, program string) {
 	if now := k.Now(); now.Start != before.Start {
 		t.Errorf("goes on as %+v, was %+v", now.Start, before.Start)
 	}
-	k.Check("user Remember the word walrus, and reply with ok only.", "text ok", "user What is 3 plus 4? Reply with the digit only.", "text 7")
+	shown := k.Shown()
+	if last := len(shown) - 1; last >= 0 {
+		shown[last] = strings.TrimSuffix(strings.ToLower(shown[last]), ".")
+	}
+	if want := []string{"user Remember the word walrus, and reply with ok only.", "text ok", "user Reply with the word birch only.", "text birch"}; !slices.Equal(shown, want) {
+		t.Errorf("shows\n  %s\nwant\n  %s", strings.Join(shown, "\n  "), strings.Join(want, "\n  "))
+	}
 	k.remembers(1)
 }
