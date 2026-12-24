@@ -12,9 +12,32 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         var body = ""
         var failure: URLError.Code?
         var delay: TimeInterval = 0
+        /// Held back until this opens.
+        var gate: Gate?
 
         static func json(_ body: String, status: Int = 200, headers: [String: String] = [:]) -> Reply {
             Reply(status: status, headers: headers, body: body)
+        }
+    }
+
+    final class Gate: Sendable {
+        /// Nil once open.
+        private let waiting = Mutex<[@Sendable () -> Void]?>([])
+
+        func open() {
+            let work = waiting.withLock { waiting in
+                defer { waiting = nil }
+                return waiting ?? []
+            }
+            work.forEach { $0() }
+        }
+
+        fileprivate func pass(_ work: @escaping @Sendable () -> Void) {
+            let isOpen = waiting.withLock { waiting in
+                waiting?.append(work)
+                return waiting == nil
+            }
+            if isOpen { work() }
         }
     }
 
@@ -77,6 +100,7 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
             body: request.httpBodyStream.map(Self.read) ?? "",
             timeout: request.timeoutInterval
         ))
+        if let gate = reply.gate { return gate.pass { [self] in deliver(reply, from: url) } }
         guard reply.delay == 0 else {
             DispatchQueue.global().asyncAfter(deadline: .now() + reply.delay) { [self] in deliver(reply, from: url) }
             return

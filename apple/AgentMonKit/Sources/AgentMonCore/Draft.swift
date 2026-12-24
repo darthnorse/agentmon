@@ -15,12 +15,14 @@
         return isEmpty || paths.count < attachments.count ? nil : messageText(text, paths: paths)
     }
 
-    /// Text that was changed since, rather than added to, is all kept.
+    /// Text that was changed since, rather than added to, is all kept. Within a word
+    /// it was changed: "okay" may have replaced "ok".
     mutating func takeAway(_ sent: Draft) {
-        if text.hasPrefix(sent.text) {
-            text.removeFirst(sent.text.count)
-        } else if text.hasSuffix(sent.text) {
-            text.removeLast(sent.text.count)
+        let before = text.dropLast(sent.text.count), after = text.dropFirst(sent.text.count)
+        if text.hasPrefix(sent.text), areApart(sent.text, after) {
+            text = String(after)
+        } else if text.hasSuffix(sent.text), areApart(before, sent.text) {
+            text = String(before)
         }
         attachments.removeAll { file in sent.attachments.contains { $0 === file } }
     }
@@ -30,4 +32,9 @@
         text = sent.text + (joinsOn ? "" : "\n") + text
         attachments = sent.attachments + attachments
     }
+}
+
+private func areApart(_ first: some StringProtocol, _ second: some StringProtocol) -> Bool {
+    guard let end = first.last, let start = second.first else { return true }
+    return end.isWhitespace || start.isWhitespace
 }

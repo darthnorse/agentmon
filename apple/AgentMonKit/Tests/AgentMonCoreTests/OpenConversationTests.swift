@@ -27,6 +27,19 @@ extension WorkspaceTests {
             return it
         }
 
+        /// Uploads are answered once the gate opens.
+        private func holdUploads(_ it: Fixture) -> StubURLProtocol.Gate {
+            let gate = StubURLProtocol.Gate()
+            it.hub.set("me", .json(me))
+            it.hub.set(
+                "servers/s1/uploads?name=a.txt", .init(status: 201, body: #"{"path":"/up/a.txt","size":1}"#, gate: gate))
+            return gate
+        }
+
+        private func uploadHasBegun(_ it: Fixture) async throws {
+            try await eventually { it.hub.received.contains { $0.url.contains("/uploads?") } }
+        }
+
         private func connect(_ it: Fixture, _ number: Int) {
             it.conversations[ref(number)]?.onEvent?(.open)
             receive(it, number, IncomingMessage(Sample.firstState)!)
@@ -107,14 +120,14 @@ extension WorkspaceTests {
 
         @Test func aSwitchElsewhereChangesTheWindowOver() async throws {
             let it = try Fixture()
-            it.hub.set("me", .json(me))
-            it.hub.set("servers/s1/uploads?name=a.txt", .json(#"{"path":"/up/a.txt","size":1}"#, status: 201))
+            let gate = holdUploads(it)
             it.open(1, 2, 3)
             it.workspace.activate(ref(2))
             await list(it, as: nil)
             it.workspace.drafts[ref(2)] = Draft(text: "half")
             it.workspace.attach([file], to: ref(2), typed: false)
             let attachment = try #require(it.workspace.drafts[ref(2)]?.attachments.first)
+            try await uploadHasBegun(it)
 
             for program in ["claude", nil, "codex"] {
                 let changes = countChanges { _ = it.workspace.session(for: ref(2)) }
@@ -128,7 +141,9 @@ extension WorkspaceTests {
                 #expect(it.conversations[ref(2)]?.log == (program == nil ? ["open", "close"] : ["open"]))
                 #expect(it.workspace.drafts[ref(2)]?.text == "half")
                 #expect(it.workspace.drafts[ref(2)]?.attachments.first === attachment)
+                #expect(attachment.path == nil, "still uploading")
             }
+            gate.open()
             try await eventually { it.workspace.drafts[ref(2)]?.message == "half /up/a.txt" }
         }
 
@@ -146,14 +161,19 @@ extension WorkspaceTests {
         }
 
         @Test func aPathIsNotTypedOnceTheTerminalIsAConversation() async throws {
-            let it = try await conversations()
+            let it = try Fixture()
+            let gate = holdUploads(it)
             await list(it, as: nil)
             it.open(1)
             it.connections[ref(1)]?.onEvent?(.open)
             it.workspace.attach([file], to: ref(1), typed: true)
+            let attachment = try #require(it.workspace.typedFiles[ref(1)]?.first)
+            try await uploadHasBegun(it)
             await list(it, as: "claude")
             #expect(it.workspace.typedFiles.isEmpty)
-            try await Task.sleep(for: .milliseconds(150))
+            gate.open()
+            let next = Attachment(file, after: attachment) { _, _ in "" }
+            try await eventually { next.path != nil }
             #expect(it.connections[ref(1)]?.sent == [])
             #expect(it.conversations[ref(1)]?.sent == [])
         }
@@ -204,7 +224,10 @@ extension WorkspaceTests {
             #expect(it.workspace.drafts[ref(1)] == nil)
         }
 
-        @Test(arguments: [("look and more", " and more"), ("first look", "first "), ("lo ok", "lo ok"), ("", nil)])
+        @Test(arguments: [
+            ("look and more", " and more"), ("first look", "first "), ("lo ok", "lo ok"), ("", nil),
+            ("looking good", "looking good"), ("an outlook", "an outlook"), ("looks like a look", "looks like a "),
+        ])
         func onlyWhatWasSentIsTakenAway(box: String, left: String?) async throws {
             let it = try await conversations(open: 1)
             it.workspace.drafts[ref(1)] = Draft(text: "look")
