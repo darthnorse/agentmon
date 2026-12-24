@@ -32,17 +32,22 @@ type codex struct {
 	settings message // as the answer to thread/start names them
 	turn     string  // id, empty when none runs
 	stop     context.CancelFunc
-	steered  []message         // user's items that the model has not seen
-	asked    map[string]string // item ids, by the id of a request that waits
-	next     int               // id of the next request
-	declined map[string]bool   // by item id
-	running  map[string]*exec.Cmd
-	command  message // item of the last command that started
+	steered  []message          // user's items that the model has not seen
+	asked    map[string]string  // item ids, by the id of a request that waits
+	next     int                // id of the next request
+	declined map[string]bool    // by item id
+	running  map[string]process // by process id
+	command  message            // item of the last command that started
+}
+
+type process struct {
+	cmd  *exec.Cmd
+	item message
 }
 
 func runCodex() {
 	c := &codex{
-		folder: workingFolder(), arrived: make(chan string, 100), asked: map[string]string{}, declined: map[string]bool{}, running: map[string]*exec.Cmd{},
+		folder: workingFolder(), arrived: make(chan string, 100), asked: map[string]string{}, declined: map[string]bool{}, running: map[string]process{},
 		settings: message{"model": "codex-standin", "approvalPolicy": "on-request", "sandbox": message{"type": "workspaceWrite", "networkAccess": false}, "reasoningEffort": "medium"},
 	}
 	terminated := make(chan os.Signal, 1)
@@ -85,8 +90,8 @@ func runCodex() {
 // exit also ends the commands, as Codex does, and no turn is finished first.
 func (c *codex) exit(code int) {
 	c.mu.Lock()
-	for _, cmd := range c.running {
-		kill(cmd)
+	for _, p := range c.running {
+		kill(p.cmd)
 	}
 	os.Exit(code)
 }
@@ -188,12 +193,18 @@ func (c *codex) request(method string, p message) (any, error) {
 			return nil, fmt.Errorf("no active turn to interrupt")
 		}
 		return message{}, nil
-	case "thread/backgroundTerminals/terminate":
-		cmd := c.running[fmt.Sprint(p["processId"])]
-		if cmd != nil {
-			kill(cmd)
+	case "thread/backgroundTerminals/list":
+		terminals := []any{}
+		for id, p := range c.running {
+			terminals = append(terminals, message{"itemId": p.item["id"], "processId": id, "command": p.item["command"], "cwd": c.folder})
 		}
-		return message{"terminated": cmd != nil}, nil
+		return message{"data": terminals, "nextCursor": nil}, nil
+	case "thread/backgroundTerminals/terminate":
+		running, found := c.running[fmt.Sprint(p["processId"])]
+		if found {
+			kill(running.cmd)
+		}
+		return message{"terminated": found}, nil
 	}
 	return nil, fmt.Errorf("unknown request %s", method)
 }
@@ -361,25 +372,25 @@ func (c *codex) over(ctx context.Context) {
 
 // run returns when the command has ended, or when the turn is interrupted, after
 // which the command goes on.
-func (c *codex) run(ctx context.Context, process, command string) {
+func (c *codex) run(ctx context.Context, id, command string) {
 	cmd := exec.Command("sh", "-c", command)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	c.mu.Lock()
 	if err := cmd.Start(); err != nil {
 		fail(err.Error())
 	}
-	c.running[process] = cmd
 	item := maps.Clone(c.command)
+	c.running[id] = process{cmd, item}
 	turn := c.turn
 	c.mu.Unlock()
 	ended := make(chan struct{})
 	go func() {
 		cmd.Wait()
 		c.mu.Lock()
-		delete(c.running, process)
+		delete(c.running, id)
 		c.mu.Unlock()
 		if ctx.Err() != nil {
-			item["status"], item["exitCode"] = "failed", -1
+			item["status"], item["exitCode"], item["processId"] = "failed", -1, id
 			c.say(message{"method": "item/completed", "params": message{"threadId": c.thread, "turnId": turn, "item": item}})
 		}
 		close(ended)
@@ -402,8 +413,8 @@ func (c *codex) background(t task) {
 	if err := cmd.Start(); err != nil {
 		fail(err.Error())
 	}
-	c.running[t.ID] = cmd
 	item := maps.Clone(c.command)
+	c.running[t.ID] = process{cmd, item}
 	turn := c.turn
 	c.mu.Unlock()
 	go func() {
@@ -420,7 +431,7 @@ func (c *codex) background(t task) {
 		c.mu.Lock()
 		delete(c.running, t.ID)
 		c.mu.Unlock()
-		item["status"], item["exitCode"], item["aggregatedOutput"] = "completed", cmd.ProcessState.ExitCode(), all
+		item["status"], item["exitCode"], item["aggregatedOutput"], item["processId"] = "completed", cmd.ProcessState.ExitCode(), all, t.ID
 		if item["exitCode"] != 0 {
 			item["status"] = "failed"
 		}

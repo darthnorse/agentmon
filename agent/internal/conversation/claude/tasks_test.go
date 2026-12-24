@@ -43,6 +43,37 @@ func TestAStoppedHelperHasNoReport(t *testing.T) {
 	}
 }
 
+func TestAShellThatMovesToTheBackground(t *testing.T) {
+	a := saying(t, `{"type":"assistant","message":{"id":"r1","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"make"}}]}}
+{"type":"system","subtype":"task_started","task_id":"b1","tool_use_id":"t1","description":"Build","is_backgrounded":false,"task_type":"local_bash"}
+{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"b1","task_type":"local_bash","description":"Build","start_time":1000}]}
+{"type":"result","subtype":"success"}`)
+	a.UntilStatus("idle", "done")
+	if got := a.Now().Tasks; len(got) != 1 || got[0].Command != "make" {
+		t.Errorf("tasks %+v", got)
+	}
+}
+
+func TestATaskThatLeavesTheListHasEnded(t *testing.T) {
+	const updated, notified = `{"type":"system","subtype":"task_updated","task_id":"b1","patch":{"status":"killed","end_time":2000}}`,
+		`{"type":"system","subtype":"task_notification","task_id":"b1","status":"failed","summary":"Build"}`
+	for reports, states := range map[string][]string{
+		"":       {"running", "done"},
+		updated:  {"running", "done", "stopped"},
+		notified: {"running", "done", "failed"},
+	} {
+		a := saying(t, `{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"b1","task_type":"local_bash","description":"Build","start_time":1000},{"task_id":"b2","task_type":"local_bash","description":"Serve","start_time":1000}]}
+{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"b2","task_type":"local_bash","description":"Serve","start_time":1000}]}
+`+reports+`
+{"type":"result","subtype":"success"}`)
+		a.UntilStatus("idle", "done")
+		if task := a.UntilTask("Build", states...); task.Ended == 0 {
+			t.Errorf("task %+v", task)
+		}
+		a.UntilTask("Serve", "running")
+	}
+}
+
 // Claude names the file of a helper's shell only when that has ended.
 func TestTheShellOfAHelper(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "b1.output")

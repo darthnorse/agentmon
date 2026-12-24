@@ -276,25 +276,28 @@ func TestStopEndsTheCommandsOfThisTurnOnly(t *testing.T) {
 		strings.ReplaceAll(itemIs("completed", strings.Replace(serving("c3", `"103"`), "inProgress", "completed", 1)), "u1", "u2"),
 		strings.ReplaceAll(itemIs("started", serving("c4", "null")), "u1", "u2"),
 	)+`read stop; echo "$stop" >log
+read list; echo '{"id":6,"result":{"data":[{"itemId":"c0","processId":"100"},{"itemId":"c1","processId":"101"},{"itemId":"c4","processId":"104"}],"nextCursor":null}}'
 `+says(
 		strings.ReplaceAll(itemIs("started", serving("c5", `"105"`)), "u1", "u2"),
 		strings.ReplaceAll(turnEnds("interrupted"), "u1", "u2"),
 		strings.ReplaceAll(itemIs("completed", strings.Replace(serving("c2", `"102"`), "inProgress", "failed", 1)), "u1", "u2"),
+		strings.ReplaceAll(itemIs("completed", strings.Replace(serving("c4", `"104"`), "inProgress", "failed", 1)), "u1", "u2"),
 	)+"exec cat >>log"), conversation.Start{})
 	a.Until("the commands", func() bool { return len(a.Items) == 5 })
 	a.Tell(conversation.FromApp{T: "stop"})
-	a.Until("the end", func() bool { return a.State.Status == "idle" && a.Items[2].Step.State == "failed" })
-	got := a.Told(`"id":`, 3)
+	a.Until("the end", func() bool { return a.State.Status == "idle" && a.Items[4].Step.State == "failed" })
+	got := a.Told(`"id":`, 4)
 	slices.SortFunc(got[1:], func(a, b string) int { return strings.Compare(a[7:], b[7:]) })
 	want := []string{`"method":"turn/interrupt","params":{"threadId":"t1","turnId":"u2"}}`,
 		`"method":"thread/backgroundTerminals/terminate","params":{"processId":"102","threadId":"t1"}}`,
+		`"method":"thread/backgroundTerminals/terminate","params":{"processId":"104","threadId":"t1"}}`,
 		`"method":"thread/backgroundTerminals/terminate","params":{"processId":"105","threadId":"t1"}}`}
-	if len(got) != 3 || !strings.HasSuffix(got[0], want[0]) || !strings.HasSuffix(got[1], want[1]) || !strings.HasSuffix(got[2], want[2]) {
+	if !slices.EqualFunc(got, want, strings.HasSuffix) {
 		t.Errorf("Codex got\n  %s", strings.Join(got, "\n  "))
 	}
-	a.Check("step run, running: serve c1", "step run, failed: serve c0", "step run, failed: serve c2", "step run, done: serve c3", "step run, failed: serve c4",
+	a.Check("step run, running: serve c1", "step run, running: serve c0", "step run, failed: serve c2", "step run, done: serve c3", "step run, failed: serve c4",
 		"step run, running: serve c5", "notice Stopped")
-	if tasks := a.Now().Tasks; len(tasks) != 1 || tasks[0].Title != "serve c1" || tasks[0].State != "running" {
+	if tasks := a.Now().Tasks; len(tasks) != 2 || tasks[0].Title != "serve c1" || tasks[1].Title != "serve c0" || tasks[1].State != "running" {
 		t.Errorf("tasks %+v", tasks)
 	}
 }

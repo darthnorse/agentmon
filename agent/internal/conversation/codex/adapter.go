@@ -265,6 +265,7 @@ func (r *run) reports(method string, p params) {
 	case "turn/completed":
 		r.turnEnded(p.Turn)
 	case "item/started":
+		r.goesOn()
 		r.started(p.TurnID, p.Item)
 		if p.TurnID == r.stopped && p.Item.Process != "" {
 			go r.terminate(p.Item.Process, time.Second)
@@ -305,8 +306,8 @@ func (r *run) write(id, text string) {
 }
 
 func (r *run) turnEnded(t turn) {
-	r.endTurn(t)
-	r.listTasks(t.ID)
+	r.listTasks(func(c command) bool { return c.turn == t.ID })
+	r.endTurn(t, t.ID == r.stopped)
 	r.turn = ""
 	status := conversation.StatusDone
 	if t.Status == "interrupted" {

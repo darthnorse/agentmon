@@ -12,6 +12,7 @@ import (
 // about the task.
 type tasks struct {
 	commands map[string]string // of shells, by tool call
+	shells   map[string]string // their commands, by task
 	outputs  map[string]string // files, by task
 }
 
@@ -26,6 +27,7 @@ var taskStates = map[string]string{
 	"completed": conversation.TaskDone,
 	"failed":    conversation.TaskFailed,
 	"killed":    conversation.TaskStopped,
+	"stopped":   conversation.TaskStopped,
 }
 
 // followTasks is also given what helpers say, as they start tasks too.
@@ -51,10 +53,13 @@ func (r *run) followTasks(m message) {
 			}
 		}
 	case m.Subtype == "background_tasks_changed":
-		for _, t := range m.Tasks {
-			r.listed(t)
-		}
+		r.listed(m.Tasks)
 	case m.TaskID != "":
+		if m.Subtype == "task_started" {
+			// Also of a command that Claude waits for: it can move to the
+			// background later.
+			r.shells[m.TaskID] = r.commands[m.ToolUseID]
+		}
 		if t, listed := r.c.Task(m.TaskID); listed {
 			r.taskChanged(t, m)
 		}
@@ -63,38 +68,53 @@ func (r *run) followTasks(m message) {
 
 // listed is called with every running task whenever the list changes. A helper
 // that has ended runs again, under the same id, when it is sent a message.
-func (r *run) listed(t listedTask) {
-	if known, _ := r.c.Task(t.ID); known.State == conversation.TaskRunning {
-		return
+func (r *run) listed(all []listedTask) {
+	runs := map[string]bool{}
+	for _, t := range all {
+		runs[t.ID] = true
+		if known, _ := r.c.Task(t.ID); known.State == conversation.TaskRunning {
+			continue
+		}
+		kind := "helper"
+		if t.Type == "local_bash" {
+			kind = "shell"
+		}
+		r.c.PutTask(conversation.Task{
+			ID: t.ID, Kind: kind, Title: t.Title, Command: r.shells[t.ID], Started: orNow(t.Started), State: conversation.TaskRunning,
+		})
 	}
-	kind := "helper"
-	if t.Type == "local_bash" {
-		kind = "shell"
+	for _, t := range r.c.State().Tasks {
+		if t.State == conversation.TaskRunning && !runs[t.ID] {
+			r.taskEnded(t, conversation.TaskDone, 0)
+		}
 	}
-	r.c.PutTask(conversation.Task{ID: t.ID, Kind: kind, Title: t.Title, Started: orNow(t.Started), State: conversation.TaskRunning})
+}
+
+func (r *run) taskEnded(t conversation.Task, state string, ms int64) {
+	t.State, t.Ended, t.Activity = state, orNow(ms), ""
+	r.c.PutTask(t)
 }
 
 func (r *run) taskChanged(t conversation.Task, m message) {
 	switch m.Subtype {
 	case "task_started":
-		t.Command = r.commands[m.ToolUseID]
+		t.Command = r.shells[t.ID]
 	case "task_progress":
 		t.Activity = m.Description
 	case "task_updated":
-		state, ended := taskStates[m.Patch.Status]
-		if !ended {
-			return
+		if state, ended := taskStates[m.Patch.Status]; ended {
+			r.taskEnded(t, state, m.Patch.Ended)
 		}
-		t.State, t.Ended, t.Activity = state, orNow(m.Patch.Ended), ""
+		return
 	case "task_notification":
+		if state, ended := taskStates[m.Status]; ended {
+			t.State, t.Ended = state, orNow(t.Ended)
+		}
 		if t.Kind == "shell" {
 			r.outputs[t.ID] = cmp.Or(m.OutputFile, r.outputs[t.ID])
-			return
+		} else if t.State != conversation.TaskStopped { // of which the summary is only its title
+			t.Activity = m.Summary
 		}
-		if t.State == conversation.TaskStopped {
-			return // the summary is only its title
-		}
-		t.Activity = m.Summary
 	}
 	r.c.PutTask(t)
 }

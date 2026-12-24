@@ -223,24 +223,25 @@ func (r *run) answerPlan(q *request, choice string, patience time.Duration) erro
 	return nil
 }
 
-// stop ends the turn, the commands of this turn, which Codex leaves running, and
-// refuses what waits.
+// stop ends the turn and the commands that it waits for, which Codex leaves
+// running, and refuses what waits.
 func (r *run) stop(patience time.Duration) error {
 	r.mu.Lock()
 	turn := r.turn
 	r.stopped = turn
-	var processes []string
-	for _, c := range r.commands {
-		if c.turn == turn && c.process != "" {
-			processes = append(processes, c.process)
-		}
-	}
 	waiting := r.asked.All()
 	r.mu.Unlock()
 	if turn != "" {
 		if err := r.post(patience, "turn/interrupt", map[string]any{"threadId": r.thread, "turnId": turn}, ignored); err != nil {
 			return err
 		}
+	}
+	processes, unknown := r.processes(turn)
+	if unknown {
+		if err := r.findProcesses(patience); err != nil {
+			return err
+		}
+		processes, _ = r.processes(turn)
 	}
 	for _, process := range processes {
 		if err := r.terminate(process, patience); err != nil {
@@ -254,6 +255,23 @@ func (r *run) stop(patience time.Duration) error {
 		r.settle(q, "cancelled")
 	}
 	return nil
+}
+
+// processes are those of the commands that a turn waits for.
+func (r *run) processes(turn string) (ids []string, unknown bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for id, c := range r.commands {
+		if _, isTask := r.c.Task(id); isTask || c.turn != turn {
+			continue
+		}
+		if c.process == "" {
+			unknown = true
+		} else {
+			ids = append(ids, c.process)
+		}
+	}
+	return ids, unknown
 }
 
 func (r *run) terminate(process string, patience time.Duration) error {

@@ -170,7 +170,7 @@ func (a *adapter) start(s conversation.Start, stored bool) (*run, error) {
 	return &run{
 		c: a.c, process: process, gone: make(chan struct{}),
 		unread: map[string]string{}, asked: conversation.NewAsked[request](a.c), sent: map[string]func(response){},
-		tasks: tasks{commands: map[string]string{}, outputs: map[string]string{}}, replies: newReplies(a.c.Put),
+		tasks: tasks{commands: map[string]string{}, shells: map[string]string{}, outputs: map[string]string{}}, replies: newReplies(a.c.Put),
 	}, nil
 }
 

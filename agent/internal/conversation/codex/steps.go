@@ -176,12 +176,14 @@ func (s *items) completed(turn string, i item) {
 	}
 }
 
-// endTurn leaves the commands that Codex runs in a terminal, as those can go on
-// after the turn, and helpers. Codex reports the end of both.
-func (s *items) endTurn(t turn) {
+// endTurn leaves commands, as those can go on after the turn, and helpers. Codex
+// reports the end of both, but not of a command that never ran because the user
+// stopped the turn.
+func (s *items) endTurn(t turn, stopped bool) {
 	s.steps.End(func(id string) bool {
 		_, isStep := s.steps.Running(id)
-		return !isStep || s.commands[id].process != ""
+		c, isCommand := s.commands[id]
+		return !isStep || isCommand && (c.process != "" || !stopped)
 	})
 	s.writing = ""
 	if t.Status == "failed" {
