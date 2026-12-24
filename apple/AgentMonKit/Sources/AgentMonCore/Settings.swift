@@ -12,11 +12,16 @@ import Observation
     }
 
     public nonisolated static let fontSizes = 9.0...24.0
+    public nonisolated static let conversationFontSizes = 11.0...24.0
     public nonisolated static let columnLimits = 1...6
 
     public var fontSize: Double {
         get { value("fontSize") ?? 13 }
         set { set(newValue, "fontSize") }
+    }
+    public var conversationFontSize: Double {
+        get { value("conversationFontSize") ?? 15 }
+        set { set(newValue, "conversationFontSize") }
     }
     public var usesLightTerminal: Bool {
         get { value("usesLightTerminal") ?? false }

@@ -24,6 +24,7 @@ enum Palette {
     static let secondaryText = RGB(0xa9a9b2).color
     static let divider = RGB(0x34343a).color
     static let ring = Color.white.opacity(0.09)
+    static let code = RGB(0xafd7ff).color
     static let codeButton = RGB(0x1d2632).color
     static let codeButtonBorder = RGB(0x465364).color
 

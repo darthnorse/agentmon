@@ -54,6 +54,14 @@ func appCommand(digit: Int?, characters: String, modifiers: EventModifiers) -> A
     return Shortcut.terminal.first { $0.key == characters && $0.modifiers == modifiers }?.command
 }
 
+/// Nil for anything but a web address.
+func webLink(_ link: String) -> URL? {
+    guard let url = URL(string: link), ["http", "https"].contains(url.scheme?.lowercased()), url.host() != nil else {
+        return nil
+    }
+    return url
+}
+
 /// Sends the key row, hardware shortcuts and pastes to the active session, if that
 /// is a terminal.
 @MainActor @Observable final class InputRouter {
@@ -115,8 +123,7 @@ func appCommand(digit: Int?, characters: String, modifiers: EventModifiers) -> A
     }
 
     func follow(_ link: String) {
-        guard let url = URL(string: link), ["http", "https"].contains(url.scheme?.lowercased()) else { return }
-        pendingLink = url
+        if let url = webLink(link) { pendingLink = url }
     }
 
     func confirmPaste() {

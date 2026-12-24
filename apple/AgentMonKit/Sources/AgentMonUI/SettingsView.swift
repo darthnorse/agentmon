@@ -13,6 +13,11 @@ struct SettingsForm: View {
                 Toggle("Light background", isOn: $settings.usesLightTerminal)
                 Toggle("Copy buttons on Claude’s code blocks", isOn: $settings.codeBlockButtons)
             }
+            Section("Conversations") {
+                Stepper(
+                    "Text size: \(Int(settings.conversationFontSize)) points", value: $settings.conversationFontSize,
+                    in: AgentMonCore.Settings.conversationFontSizes)
+            }
             Section("Sessions") {
                 Stepper(
                     "Grid columns: up to \(settings.maxColumns)", value: $settings.maxColumns,

@@ -17,12 +17,30 @@ struct SessionWindow: View {
                 workspace: workspace, session: session, settings: settings, isActive: isActive, isPreview: isPreview,
                 onClose: onClose)
         case .conversation(let session):
-            ScrollView {
-                LazyVStack(alignment: .leading) {
-                    ForEach(session.items) { Text($0.text) }
+            ConversationList(session: session, fontSize: settings.conversationFontSize)
+        }
+    }
+}
+
+private struct ConversationList: View {
+    let session: ConversationSession
+    let fontSize: Double
+    @ScaledMetric private var scale = 1.0
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 13) {
+                ForEach(entries(session.items)) { entry in
+                    EntryView(
+                        session: session, entry: entry,
+                        isBeingWritten: session.state?.status == .working && entry.id == session.items.last?.id,
+                        look: TextLook(size: fontSize * scale))
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
+            .padding(EdgeInsets(top: 4, leading: 16, bottom: 14, trailing: 16))
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

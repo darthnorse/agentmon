@@ -1,0 +1,338 @@
+import AgentMonCore
+import SwiftUI
+
+/// A message, or what the agent did between two of them.
+struct EntryView: View {
+    let session: ConversationSession
+    let entry: Entry
+    /// The agent still adds to it.
+    let isBeingWritten: Bool
+    let look: TextLook
+
+    var body: some View {
+        switch entry {
+        case .activity(_, let items): ActivityView(session: session, items: items, look: look)
+        case .message(let item):
+            switch item.kind {
+            case .user: OwnMessage(text: item.text, isUnread: item.unread, look: look)
+            case .text: AgentText(text: item.text, isBeingWritten: isBeingWritten, look: look)
+            case .request: Text(item.request?.title ?? "").font(.system(size: look.size, weight: .semibold))
+            case .notice: Notice(text: item.text, look: look)
+            case .step: EmptyView()
+            }
+        }
+    }
+}
+
+// MARK: Messages
+
+private struct OwnMessage: View {
+    let text: String
+    let isUnread: Bool
+    let look: TextLook
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 5) {
+            Narrowed(part: 0.82) {
+                SelectableText(text: look.plain(text))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(Palette.selected, in: .rect(cornerRadius: 18))
+            }
+            if isUnread {
+                Text("Read after the current step")
+                    .font(.system(size: look.size - 2))
+                    .foregroundStyle(Palette.secondaryText)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+}
+
+/// Offers its content less than the width there is, which can be unlimited.
+private struct Narrowed: Layout {
+    var part: CGFloat = 1
+    var limit = CGFloat.infinity
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = min((proposal.width ?? .infinity) * part, limit)
+        return subviews[0].sizeThatFits(ProposedViewSize(width: width, height: nil))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
+private struct Notice: View {
+    let text: String
+    let look: TextLook
+
+    var body: some View {
+        QuietLine(symbol: "info.circle", look: look) {
+            SelectableText(text: TextLook(size: look.size - 1).plain(text, Palette.secondaryText))
+        }
+    }
+}
+
+private struct QuietLine<Content: View>: View {
+    let symbol: String
+    let look: TextLook
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: symbol).frame(width: look.size).accessibilityHidden(true)
+            content
+        }
+        .font(.system(size: look.size - 1))
+        .foregroundStyle(Palette.secondaryText)
+    }
+}
+
+/// The agent's text. What is added while it is on screen appears evenly instead of
+/// in the lumps it arrives in.
+struct AgentText: View {
+    private static let frame = Duration.seconds(1) / 60
+
+    let text: String
+    let isBeingWritten: Bool
+    let look: TextLook
+    /// Nil shows everything, as at first sight.
+    @State private var shown: Int?
+    @State private var lastFrame: ContinuousClock.Instant?
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+
+    private var isPaced: Bool { isBeingWritten && !reducesMotion }
+
+    var body: some View {
+        BlocksView(text: isPaced ? shown.map { String(text.prefix($0)) } ?? text : text, look: look)
+            .equatable()
+            .task(id: isPaced ? text : nil) { await catchUp() }
+    }
+
+    private func catchUp() async {
+        guard isPaced, var count = shown else {
+            shown = isPaced ? text.count : nil
+            return
+        }
+        while !Task.isCancelled {
+            let now = ContinuousClock.now
+            let elapsed = lastFrame.map { now - $0 } ?? Self.frame
+            if elapsed < Self.frame {
+                try? await Task.sleep(for: Self.frame - elapsed)
+                continue
+            }
+            let next = revealed(of: text, from: count, elapsed: elapsed)
+            lastFrame = next == count ? nil : now
+            if next == count { return }
+            count = next
+            shown = count
+        }
+    }
+}
+
+/// Reads its text again only when that has changed.
+struct BlocksView: View, Equatable {
+    let text: String
+    let look: TextLook
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: (look.size * 0.7).rounded()) {
+            ForEach(Array(blocks(text).enumerated()), id: \.offset) { _, block in
+                switch block {
+                case .text(let text): SelectableText(text: look.text(text), fills: true)
+                case .code(let language, let code):
+                    CodeBox(text: look.code(code), copied: code)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityLabel(["Code", language].compactMap(\.self).joined(separator: ", "))
+                case .table(let rows): TableView(rows: rows, look: look)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Scrolls sideways, as wrapped code is hard to read.
+private struct CodeBox: View {
+    let text: NSAttributedString
+    let copied: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            ScrollView(.horizontal) {
+                SelectableText(text: text).padding(.vertical, 11)
+            }
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            CopyButton(text: copied)
+        }
+        .padding(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 2))
+        .background(Palette.background, in: .rect(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.ring) }
+    }
+}
+
+private struct CopyButton: View {
+    let text: String
+    @State private var copies = 0
+    @State private var isCopied = false
+
+    var body: some View {
+        Button {
+            Clipboard.copy(text)
+            isCopied = true
+            copies += 1
+        } label: {
+            Image(systemName: isCopied ? "checkmark" : "square.on.square")
+                .textSize(14, weight: .medium)
+                .limitsTextSize()
+                .foregroundStyle(Palette.secondaryText)
+                .frame(width: 40, height: 40)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isCopied ? "Copied" : "Copy")
+        .sensoryFeedback(.success, trigger: copies)
+        .task(id: copies) {
+            if (try? await Task.sleep(for: .seconds(1.5))) != nil { isCopied = false }
+        }
+    }
+}
+
+/// Its cells are not `SelectableText`, as a table can have hundreds, and that many
+/// text views take seconds to appear. On an iPhone a cell is copied as a whole.
+private struct TableView: View {
+    let rows: [[AttributedString]]
+    let look: TextLook
+    @Environment(InputRouter.self) private var router
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            Grid(alignment: .topLeading, horizontalSpacing: 18, verticalSpacing: 7) {
+                ForEach(rows.indices, id: \.self) { row in
+                    GridRow {
+                        ForEach(rows[row].indices, id: \.self) { column in
+                            Narrowed(limit: look.size * 22) {
+                                Text(underlined(rows[row][column])).fontWeight(row == 0 ? .semibold : nil)
+                            }
+                        }
+                    }
+                    if row == 0 { Divider().overlay(Palette.divider).gridCellUnsizedAxes(.horizontal) }
+                }
+            }
+            .font(.system(size: look.size))
+            .foregroundStyle(Palette.text)
+            .tint(Palette.text)
+            .textSelection(.enabled)
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .environment(\.openURL, OpenURLAction { url in
+            router.follow(url.absoluteString)
+            return .handled
+        })
+    }
+
+    private func underlined(_ cell: AttributedString) -> AttributedString {
+        var cell = cell
+        for (link, range) in cell.runs[\.link] where link != nil { cell[range].underlineStyle = .single }
+        return cell
+    }
+}
+
+// MARK: Activity
+
+/// One line for several steps, which opens to show each of them.
+private struct ActivityView: View {
+    let session: ConversationSession
+    let items: [Item]
+    let look: TextLook
+    @State private var isOpen = false
+
+    private var isRunning: Bool { items.contains { $0.step?.state == .running } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button { isOpen.toggle() } label: {
+                QuietLine(symbol: isRunning ? "ellipsis" : "checkmark", look: look) {
+                    Text(summary(items)).lineLimit(1).truncationMode(.middle)
+                    Image(systemName: "chevron.right")
+                        .imageScale(.small)
+                        .rotationEffect(.degrees(isOpen ? 90 : 0))
+                        .accessibilityHidden(true)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
+            if isOpen {
+                ForEach(items) { item in
+                    if let step = item.step {
+                        StepView(session: session, id: item.id, listed: step, look: look)
+                    } else {
+                        QuietLine(symbol: "person", look: look) { Text(item.request?.title ?? "") }
+                    }
+                }
+                .padding(.leading, look.size + 8)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct StepView: View {
+    let session: ConversationSession
+    let id: String
+    /// Its output and changes may be cut.
+    let listed: Item.Step
+    let look: TextLook
+    @State private var whole: Item.Step?
+    @State private var isAsking = false
+
+    private var step: Item.Step { whole ?? listed }
+    private var small: TextLook { TextLook(size: look.size - 1) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            switch step.verb {
+            case .run:
+                SelectableText(text: small.code(step.title))
+                if step.state == .failed { line("Failed") }
+            case .search, .web:
+                line(summary([step]))
+                SelectableText(text: small.code(step.title))
+            case .read, .edit, .helper, .other:
+                line(summary([step]))
+            }
+            ForEach(step.changes, id: \.self) { change in
+                SelectableText(text: small.plain(change.path, Palette.secondaryText))
+                CodeBox(text: small.diff(change.diff.withoutLastNewline), copied: change.diff)
+            }
+            if let output = step.output, !output.isEmpty {
+                CodeBox(text: small.code(output.withoutLastNewline, Palette.secondaryText), copied: output)
+            }
+            if step.cut {
+                Button("Show all") { showAll() }
+                    .buttonStyle(PillButtonStyle())
+                    .disabled(isAsking)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func line(_ text: String) -> some View {
+        Text(text).font(.system(size: small.size)).foregroundStyle(Palette.secondaryText)
+    }
+
+    private func showAll() {
+        isAsking = true
+        Task {
+            whole = await session.whole(id)?.step
+            isAsking = false
+        }
+    }
+}
+
+extension String {
+    fileprivate var withoutLastNewline: String { last?.isNewline == true ? String(dropLast()) : self }
+}

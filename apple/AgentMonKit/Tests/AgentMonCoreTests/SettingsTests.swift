@@ -9,6 +9,7 @@ import TestSupport
     @Test func startsWithTheDefaults() {
         let settings = Settings(defaults)
         #expect(settings.fontSize == 13)
+        #expect(settings.conversationFontSize == 15)
         #expect(settings.usesLightTerminal == false)
         #expect(settings.maxColumns == 3)
         #expect(settings.alertOnDone == false)
@@ -23,6 +24,7 @@ import TestSupport
     @Test func remembersEverything() {
         let settings = Settings(defaults)
         settings.fontSize = 16
+        settings.conversationFontSize = 18
         settings.usesLightTerminal = true
         settings.maxColumns = 2
         settings.alertOnDone = true
@@ -35,6 +37,7 @@ import TestSupport
 
         let later = Settings(defaults)
         #expect(later.fontSize == 16)
+        #expect(later.conversationFontSize == 18)
         #expect(later.usesLightTerminal == true)
         #expect(later.maxColumns == 2)
         #expect(later.alertOnDone == true)

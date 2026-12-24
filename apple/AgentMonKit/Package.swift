@@ -10,10 +10,14 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/migueldeicaza/SwiftTerm", exact: "1.99.6"),
+        .package(url: "https://github.com/swiftlang/swift-markdown", exact: "0.9.0"),
     ],
     targets: [
         .target(name: "AgentMonCore"),
-        .target(name: "AgentMonUI", dependencies: ["AgentMonCore", "SwiftTerm"]),
+        .target(
+            name: "AgentMonUI",
+            dependencies: ["AgentMonCore", "SwiftTerm", .product(name: "Markdown", package: "swift-markdown")]
+        ),
         .target(name: "TestSupport", dependencies: ["AgentMonCore"], path: "Tests/TestSupport"),
         .testTarget(name: "AgentMonCoreTests", dependencies: ["AgentMonCore", "TestSupport"]),
         .testTarget(
