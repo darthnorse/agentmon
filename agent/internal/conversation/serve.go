@@ -33,8 +33,9 @@ type Adapter interface {
 	Start(ctx context.Context, s Start) error
 	// Send puts the user's item under this id, unread, and then writes to the
 	// program: the other way round, the item could replace the one that a quick
-	// report has just marked as read. If the write fails, Send takes the item
-	// back with Remove, as a repeated send is recognised by its item.
+	// report has just marked as read. If it fails, Send takes the item back with
+	// Remove, as a repeated send is recognised by its item. The error is a
+	// Refusal if the program goes on and would only refuse the message again.
 	Send(id, text string) error
 	// Answer answers a waiting request and calls Resolve for it before it
 	// returns, for questions with the answers that the program got. The choice
@@ -57,6 +58,11 @@ type Adapter interface {
 	// so. The caller sets the status.
 	Close()
 }
+
+// Refusal is the reason that a program gave for not taking something.
+type Refusal string
+
+func (r Refusal) Error() string { return string(r) }
 
 type Start struct{ ID, Folder, Model, Mode string }
 
@@ -286,19 +292,30 @@ func (s *server) output(l *listener, id string) error {
 }
 
 func (s *server) restart(stop bool) error {
-	if s.c.busy() {
-		return errBusy
+	if err := s.close(stop); err != nil {
+		return err
 	}
-	if !stop && s.c.tasksRun() {
-		return errTasks
-	}
-	s.a.Close()
 	s.c.Update(func(state *State) { state.Tasks = nil })
 	now := s.c.State()
 	if !s.start(Start{ID: now.ID, Folder: now.Folder, Model: now.Model, Mode: now.Mode}) {
 		return nil
 	}
 	return s.sendUnread()
+}
+
+func (s *server) close(stop bool) error {
+	if !stop && s.c.busy() {
+		return errBusy
+	}
+	if !stop && s.c.tasksRun() {
+		return errTasks
+	}
+	s.a.Close()
+	if s.c.State().Status == StatusWorking {
+		// Ending while working would count a turn, which alerts the user.
+		s.c.SetStatus(StatusIdle)
+	}
+	return nil
 }
 
 func (s *server) start(first Start) (started bool) {
@@ -311,11 +328,14 @@ func (s *server) start(first Start) (started bool) {
 }
 
 // sendUnread sends what the program had not read when it ended. A message that
-// fails again stays in the list for the next start.
+// it does not get this time either stays in the list for the next start.
 func (s *server) sendUnread() error {
 	var failed error
 	for _, item := range s.c.unread() {
-		if err := s.a.Send(item.ID, item.Text); err != nil {
+		err := s.a.Send(item.ID, item.Text)
+		if errors.As(err, new(Refusal)) {
+			s.c.NotSent(item.Text, err)
+		} else if err != nil {
 			s.c.Put(item)
 			failed = err
 		}
@@ -326,18 +346,10 @@ func (s *server) sendUnread() error {
 // quit may be repeated, as the agent does when it failed to go on after it.
 func (s *server) quit(l *listener, stop bool) error {
 	if !s.over {
-		if !stop && s.c.busy() {
-			return errBusy
-		}
-		if !stop && s.c.tasksRun() {
-			return errTasks
+		if err := s.close(stop); err != nil {
+			return err
 		}
 		s.over = true
-		s.a.Close()
-		if s.c.State().Status == StatusWorking {
-			// Ending while working would count a turn, which alerts the user.
-			s.c.SetStatus(StatusIdle)
-		}
 		s.c.SetStatus(StatusEnded)
 	}
 	now := s.c.State()

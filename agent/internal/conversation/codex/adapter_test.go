@@ -485,13 +485,26 @@ func TestAMessageThatCodexTookBeforeItEnded(t *testing.T) {
 func TestASkill(t *testing.T) {
 	a := standinWithLog(t, conversation.Start{})
 	a.Until("the skills", func() bool { return len(a.State.Commands) > 0 })
-	a.Say("/review the last commit")
-	a.UntilStatus("idle", "working", "done")
-	a.Check("user /review the last commit", "text You wrote: /review the last commit")
-	want := `"input":[{"text":"/review the last commit","text_elements":[],"type":"text"},{"name":"review","path":"/skills/review/SKILL.md","type":"skill"}]`
-	if got := a.Told("turn/start", 1)[0]; !strings.Contains(got, want) {
-		t.Errorf("Codex got %s", got)
+	for i, message := range []string{"/review the last commit", "/review\nthe last commit", "/review"} {
+		a.Say(message)
+		a.Until("the answer", func() bool { return a.State.Turns == uint64(i+1) })
+		if got := a.Shown(); got[2*i] != "user "+message || got[2*i+1] != "text You wrote: "+message {
+			t.Errorf("shows %q", got)
+		}
+		text, _ := json.Marshal(message)
+		want := `"input":[{"text":` + string(text) + `,"text_elements":[],"type":"text"},{"name":"review","path":"/skills/review/SKILL.md","type":"skill"}]`
+		if got := a.Told("turn/start", i+1)[i]; !strings.Contains(got, want) {
+			t.Errorf("Codex got %s", got)
+		}
 	}
+}
+
+func TestSkillsAreThoseOfTheThreadsFolder(t *testing.T) {
+	a := open(t, conversationtest.Script(t, `read a; echo '{"id":1,"result":{}}'; read b
+read c; echo '{"id":2,"result":{"thread":{"id":"t9"},"model":"big","cwd":"/elsewhere"}}'
+read d; echo '{"id":3,"result":{"thread":{"turns":[]}}}'
+exec cat >log`), conversation.Start{ID: "t9"})
+	a.checkTold("skills/list", `{"id":5,"method":"skills/list","params":{"cwds":["/elsewhere"]}}`)
 }
 
 func TestWhatCanBeChosen(t *testing.T) {
@@ -612,6 +625,24 @@ func TestPlanningKeepsThePermissionsChosenLast(t *testing.T) {
 				t.Errorf("earlier turn %v, restart %v: mode %s after the plan", earlier, restart, mode)
 			}
 		}
+	}
+}
+
+func TestALeftPlanModeStaysLeftAfterARestart(t *testing.T) {
+	const chosen = "on-request/read-only"
+	a := standinWithLog(t, conversation.Start{Mode: chosen})
+	a.Tell(conversation.FromApp{T: "mode", Value: "plan"})
+	a.Say("hello")
+	a.UntilStatus("idle", "working", "done")
+	a.Tell(conversation.FromApp{T: "mode", Value: chosen})
+	a.Tell(conversation.FromApp{T: "restart"})
+	a.UntilStatus("idle", "working", "done", "idle")
+	if mode := a.Now().Mode; mode != chosen {
+		t.Errorf("mode %s after the restart", mode)
+	}
+	a.Say("hello")
+	if got := a.overrides(2)[1]; !strings.Contains(got, `"collaborationMode":{"mode":"default"`) {
+		t.Errorf("started with %s", got)
 	}
 }
 

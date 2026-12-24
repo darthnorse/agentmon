@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"agentmon/agent/internal/conversation"
 )
@@ -21,11 +22,6 @@ type said struct {
 	steered  bool   // it was sent while the turn ran
 }
 
-// refusal is what Codex answers instead of a result.
-type refusal string
-
-func (r refusal) Error() string { return string(r) }
-
 // post sends a request. What answered gets is the answer, or nil if Codex refused.
 func (r *run) post(patience time.Duration, method string, params any, answered func(result json.RawMessage, err error)) error {
 	r.mu.Lock()
@@ -33,7 +29,7 @@ func (r *run) post(patience time.Duration, method string, params any, answered f
 	id := r.calls
 	r.sent[strconv.Itoa(id)] = func(m message) {
 		if m.Error != nil {
-			answered(nil, refusal(cmp.Or(m.Error.Message, "Codex refused this.")))
+			answered(nil, conversation.Refusal(cmp.Or(m.Error.Message, "Codex refused this.")))
 			return
 		}
 		answered(m.Result, nil)
@@ -107,9 +103,9 @@ func (r *run) deliver(m *said, patience time.Duration, undo func()) error {
 }
 
 func (r *run) unlessTaken(m *said, err error, undo func()) {
-	if errors.As(err, new(refusal)) {
+	if errors.As(err, new(conversation.Refusal)) {
 		undo()
-		r.c.Put(conversation.Item{ID: conversation.NewID(), Kind: "notice", Text: conversation.Paragraphs(err.Error(), "This was not sent:", m.text)})
+		r.c.NotSent(m.text, err)
 	}
 }
 
@@ -153,7 +149,7 @@ func (r *run) steer(m *said, turn string, patience time.Duration) error {
 		m.turn, m.steered = turn, true
 		over = r.turn != turn && slices.Contains(r.unread, m)
 	})
-	refused := errors.As(err, new(refusal))
+	refused := errors.As(err, new(conversation.Refusal))
 	if over || refused && (strings.Contains(err.Error(), "no active turn") || strings.Contains(err.Error(), "expected active turn")) {
 		return errTurnOver
 	}
@@ -187,10 +183,13 @@ func (r *run) begin(m *said, patience time.Duration) error {
 // it is written with a dollar sign.
 func (r *run) input(text string) []any {
 	input := []any{map[string]any{"type": "text", "text": text, "text_elements": []any{}}}
-	first, _, _ := strings.Cut(text, " ")
+	name, isCommand := strings.CutPrefix(text, "/")
+	if end := strings.IndexFunc(name, unicode.IsSpace); end >= 0 {
+		name = name[:end]
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if name, isCommand := strings.CutPrefix(first, "/"); isCommand && r.skills[name] != "" {
+	if isCommand && r.skills[name] != "" {
 		input = append(input, map[string]any{"type": "skill", "name": name, "path": r.skills[name]})
 	}
 	return input

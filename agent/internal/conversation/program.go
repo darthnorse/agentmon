@@ -44,23 +44,24 @@ func (p Program) Run(stdout io.Writer) error {
 }
 
 func (s *server) startAfter(processes []int, first Start) {
-	waitFor(s.ctx, processes)
+	waitFor(s.ctx, processes, syscall.Kill)
 	if s.ctx.Err() == nil {
 		s.start(first)
 	}
 }
 
-// waitFor kills the processes that still run after 10 s.
-func waitFor(ctx context.Context, processes []int) {
+// waitFor kills the processes that still run after 10 s. The id of one that has
+// ended may be that of another by then.
+func waitFor(ctx context.Context, processes []int, kill func(pid int, signal syscall.Signal) error) {
 	patience := time.After(10 * time.Second)
-	for _, pid := range processes {
-		for syscall.Kill(pid, 0) == nil {
+	for i, pid := range processes {
+		for kill(pid, 0) == nil {
 			select {
 			case <-ctx.Done():
 				return
 			case <-patience:
-				for _, pid := range processes {
-					syscall.Kill(pid, syscall.SIGKILL)
+				for _, pid := range processes[i:] {
+					kill(pid, syscall.SIGKILL)
 				}
 			case <-time.After(20 * time.Millisecond):
 			}

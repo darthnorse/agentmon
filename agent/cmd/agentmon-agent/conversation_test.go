@@ -36,19 +36,29 @@ type pane struct {
 // the program is interactive, as it will be for real.
 func inPane(t *testing.T, programs string, args ...string) *pane {
 	t.Helper()
-	if _, err := exec.LookPath("tmux"); err != nil {
-		t.Skip("tmux not installed")
-	}
-	agent, err := builtAgent()
-	if err != nil {
-		t.Fatal(err)
-	}
+	return inPaneWithHome(t, newHome(t), programs, args...)
+}
+
+func newHome(t *testing.T) string {
+	t.Helper()
 	home, err := os.MkdirTemp("/tmp", "agentmon-")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(home) })
 	if home, err = filepath.EvalSymlinks(home); err != nil {
+		t.Fatal(err)
+	}
+	return home
+}
+
+func inPaneWithHome(t *testing.T, home, programs string, args ...string) *pane {
+	t.Helper()
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	agent, err := builtAgent()
+	if err != nil {
 		t.Fatal(err)
 	}
 	p := &pane{t: t, server: filepath.Base(home), home: home, socket: filepath.Join(home, "sockets", "1.sock")}
@@ -326,10 +336,11 @@ func TestResumeInAnotherPane(t *testing.T) {
 	before := a.Now()
 	first.quit(a)
 
-	second := inPane(t, standIn(), "--agent", "claude", "--id", before.ID, "--folder", before.Folder)
-	if err := os.Symlink(filepath.Join(first.home, ".claude"), filepath.Join(second.home, ".claude")); err != nil {
+	home := newHome(t)
+	if err := os.Symlink(filepath.Join(first.home, ".claude"), filepath.Join(home, ".claude")); err != nil {
 		t.Fatal(err)
 	}
+	second := inPaneWithHome(t, home, standIn(), "--agent", "claude", "--id", before.ID, "--folder", before.Folder)
 	b := second.started()
 	b.Check("user hello", "text You wrote: hello")
 	second.untilShown("> hello\nYou wrote: hello\n")

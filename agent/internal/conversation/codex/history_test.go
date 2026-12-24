@@ -91,3 +91,40 @@ exec cat >/dev/null`), conversation.Start{ID: "t9"})
 		t.Errorf("ids %s", got)
 	}
 }
+
+// In its history, Codex gives such a thread's replies other ids than they had.
+func TestARestartKeepsTheRepliesOfAThreadThatIsNotKeptInPages(t *testing.T) {
+	answer := func(turns ...string) string {
+		return `{"id":3,"result":{"thread":{"turns":[` + strings.Join(turns, ",") + `]}}}`
+	}
+	for id, before := range map[string][]string{
+		"": nil,
+		"t1": {`{"id":"u0","status":"completed","items":[{"type":"userMessage","id":"item-1","content":[{"type":"text","text":"Hi"}]},` +
+			`{"type":"agentMessage","id":"item-2","text":"Hi there"}]}`},
+	} {
+		after := append(before, `{"id":"u1","status":"completed","items":['"$user"',{"type":"agentMessage","id":"item-4","text":"Hello"}]}`)
+		a := open(t, conversationtest.Script(t, `read a; echo '{"id":1,"result":{}}'; read b
+read thread; echo '{"id":2,"result":{"thread":{"id":"t1","historyMode":"legacy"},"model":"big"}}'
+[ -e history ] && read turns && cat history && exec cat >/dev/null
+case "$thread" in *thread/resume*) read turns; echo '`+answer(before...)+`'; esac
+read models; read skills; read message
+id=$(echo "$message" | sed 's/.*"clientUserMessageId":"\([^"]*\)".*/\1/')
+user='{"type":"userMessage","id":"item-3","clientId":"'$id'","content":[{"type":"text","text":"hello"}]}'
+echo '`+answer(after...)+`' >history
+echo '`+turnBegins+`'
+echo '`+itemIs("completed", `'"$user"'`)+`'
+echo '`+itemIs("completed", `{"type":"agentMessage","id":"msg_1","text":"Hello"}`)+`'
+exec cat >/dev/null`), conversation.Start{ID: id})
+		want := []string{"user hello", "text Hello"}
+		if id != "" {
+			want = append([]string{"user Hi", "text Hi there"}, want...)
+		}
+		a.Say("hello")
+		a.Until("the reply", func() bool { return len(a.Items) == len(want) })
+		a.adapter.run.process.Kill()
+		a.Until("the end", func() bool { return a.State.Status == "ended" })
+		a.Tell(conversation.FromApp{T: "restart"})
+		a.Until("the restart", func() bool { return a.State.Status == "idle" })
+		a.Check(append(want, "notice Codex ended: signal: killed (offers restart)")...)
+	}
+}

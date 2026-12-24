@@ -3,11 +3,15 @@ package codex
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"slices"
 	"time"
 
 	"agentmon/agent/internal/conversation"
 )
+
+// Shown to the user as it is.
+var errNotStopped = errors.New("Codex could not stop this task.")
 
 type tasks struct {
 	outputs  map[string]string // of commands that run and of tasks, by item
@@ -22,8 +26,9 @@ func (r *run) goesOn() {
 	left := func(c command) bool { return now.Sub(c.started) > time.Second }
 	runs := func(c command) bool { return left(c) && c.process != "" }
 	r.listTasks(runs)
-	for _, c := range r.commands {
-		if left(c) && c.process == "" {
+	for id, c := range r.commands {
+		// One that never ran because the user stopped its turn is not in the list.
+		if _, stepRuns := r.steps.Running(id); stepRuns && left(c) && c.process == "" {
 			go r.post(time.Second, listProcesses, r.ofThread(), func(result json.RawMessage, _ error) {
 				r.learnProcesses(result)
 				r.listTasks(runs)
@@ -97,23 +102,34 @@ func (r *run) taskEnded(i item) {
 func (r *run) stopTask(id string, patience time.Duration) error {
 	r.mu.Lock()
 	process := r.commands[id].process
-	r.stopping[id] = true
 	r.mu.Unlock()
 	if process == "" {
 		if err := r.findProcesses(patience); err != nil {
 			return err
 		}
-		r.mu.Lock()
-		process = r.commands[id].process
-		r.mu.Unlock()
 	}
-	return r.call(patience, patience, "thread/backgroundTerminals/terminate", map[string]any{"threadId": r.thread, "processId": process}, func(result json.RawMessage) {
+	r.mu.Lock()
+	process = r.commands[id].process
+	r.stopping[id] = true
+	r.mu.Unlock()
+	terminated := false
+	err := r.call(patience, patience, "thread/backgroundTerminals/terminate", map[string]any{"threadId": r.thread, "processId": process}, func(result json.RawMessage) {
 		var answer struct {
 			Terminated bool `json:"terminated"`
 		}
 		json.Unmarshal(result, &answer)
-		r.stopping[id] = answer.Terminated
+		terminated = answer.Terminated
+		r.stopping[id] = terminated
 	})
+	if err == nil && !terminated {
+		return errNotStopped
+	}
+	if err != nil && err != errNoAnswer {
+		r.mu.Lock()
+		delete(r.stopping, id)
+		r.mu.Unlock()
+	}
+	return err
 }
 
 func (r *run) output(id string) string {

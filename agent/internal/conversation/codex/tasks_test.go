@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"agentmon/agent/internal/conversation"
 	"agentmon/agent/internal/conversation/conversationtest"
@@ -71,6 +72,40 @@ read stop; read list; answer 8
 	got := strings.Join(a.Told("terminate", 2), "\n")
 	if strings.Count(got, "\n") != 1 || !strings.Contains(got, `"104"`) || !strings.Contains(got, `"105"`) {
 		t.Errorf("Codex got %s", got)
+	}
+}
+
+func TestACommandThatNeverRanIsNotAskedAbout(t *testing.T) {
+	inU2 := func(line string) string { return strings.ReplaceAll(line, "u1", "u2") }
+	a := open(t, conversationtest.Script(t, begins+says(turnBegins, itemIs("started", serving("c1", "null")))+
+		`read stop; read list; echo '{"id":6,"result":{"data":[]}}'
+`+says(turnEnds("interrupted"))+"sleep 1.1\n"+says(inU2(turnBegins), inU2(itemIs("started", serving("c2", `"102"`))))+"exec cat >log"), conversation.Start{})
+	a.Until("the command", func() bool { return len(a.Items) == 1 })
+	a.Tell(conversation.FromApp{T: "stop"})
+	a.Until("the second command", func() bool { return len(a.Items) == 3 })
+	a.adapter.patience = 100 * time.Millisecond
+	a.Say("hello")
+	a.Told("turn/steer", 1)
+	a.checkTold(listProcesses)
+}
+
+func TestATaskThatCodexDoesNotStop(t *testing.T) {
+	for _, c := range []struct{ answer, refused, state string }{
+		{`echo '{"id":5,"result":{"terminated":false}}'`, "Codex could not stop this task.", "failed"},
+		{`echo '{"id":5,"error":{"code":-32600,"message":"not now"}}'`, "not now", "failed"},
+		{"", errNoAnswer.Error(), "stopped"},
+	} {
+		a := open(t, conversationtest.Script(t, begins+says(turnBegins, itemIs("started", serving("c1", `"101"`)), turnEnds("completed"))+
+			"read terminate; "+c.answer+"\nwhile [ ! -e go ]; do sleep 0.01; done\n"+
+			says(itemIs("completed", strings.Replace(serving("c1", `"101"`), "inProgress", "failed", 1)))+"exec cat >/dev/null"), conversation.Start{})
+		a.UntilTask("serve c1", "running")
+		if c.answer == "" {
+			a.adapter.patience = 50 * time.Millisecond
+		}
+		a.Tell(conversation.FromApp{T: "stopTask", ID: "c1"})
+		a.UntilRefused(c.refused)
+		a.letGo()
+		a.UntilTask("serve c1", "running", c.state)
 	}
 }
 

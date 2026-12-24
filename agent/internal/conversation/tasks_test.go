@@ -2,8 +2,10 @@ package conversation_test
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -158,6 +160,26 @@ func crashWithTasks(t *testing.T, p program) {
 	}
 	a.Tell(conversation.FromApp{T: "restart"})
 	a.UntilStatus("idle", "working", "done", "working", "ended", "idle")
+}
+
+func TestAPipeIsNoOutput(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "output")
+	if err := syscall.Mkfifo(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	read := make(chan error, 1)
+	go func() {
+		_, err := conversation.ReadOutputEnd(path)
+		read <- err
+	}()
+	select {
+	case err := <-read:
+		if err != conversation.ErrNoOutput {
+			t.Errorf("error %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("it hangs")
+	}
 }
 
 func TestTheListKeepsWhatRunsAndTheLatest50ThatEnded(t *testing.T) {

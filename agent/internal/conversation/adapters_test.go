@@ -87,6 +87,7 @@ func TestBothPrograms(t *testing.T) {
 		"stop":                    stop,
 		"crash and start again":   crashAndStartAgain,
 		"restart before anything": restartBeforeAnything,
+		"restart while it works":  restartWhileItWorks,
 		"allow":                   func(t *testing.T, p program) { answering(t, p, "allow", "done") },
 		"allow more":              func(t *testing.T, p program) { answering(t, p, "always", "done") },
 		"refuse":                  func(t *testing.T, p program) { answering(t, p, "deny", p.afterDeny) },
@@ -212,6 +213,22 @@ func restartBeforeAnything(t *testing.T, p program) {
 	a.Say("hello")
 	a.UntilStatus("idle", "working", "done")
 	a.Check("user hello", "text You wrote: hello")
+}
+
+func restartWhileItWorks(t *testing.T, p program) {
+	a := p.open(t)
+	a.Say("long")
+	a.Until("some text", func() bool { return len(a.Items) == 2 })
+	a.Say("second")
+	a.Until("the second message", func() bool { return len(a.Items) == 3 })
+	a.Tell(conversation.FromApp{T: "restart"})
+	a.UntilRefused("The agent is working or waiting for an answer.")
+	a.Tell(conversation.FromApp{T: "restart", Stop: true})
+	a.UntilStatus("idle", "working", "idle", "working", "done")
+	a.CheckTurns(1)
+	if got := a.Shown(); got[0] != "user long" || !slices.Contains(got, "user second") || got[len(got)-1] != "text You wrote: second" {
+		t.Errorf("shows %q", got)
+	}
 }
 
 func answering(t *testing.T, p program, choice, step string) {

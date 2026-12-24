@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"syscall"
 	"unicode/utf8"
 )
 
@@ -92,13 +93,14 @@ func OutputEnd(output string) string {
 
 // ReadOutputEnd is OutputEnd for a file, which may be growing.
 func ReadOutputEnd(path string) (string, error) {
-	file, err := os.Open(path)
+	// Without the flag, opening a named pipe would wait for a writer.
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return "", ErrNoOutput
 	}
 	defer file.Close()
 	info, err := file.Stat()
-	if err != nil {
+	if err != nil || !info.Mode().IsRegular() {
 		return "", ErrNoOutput
 	}
 	const limit = shownOutput + 1 // one more, so that OutputEnd knows of the cut

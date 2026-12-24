@@ -526,14 +526,31 @@ func TestStartAgain(t *testing.T) {
 	})
 	t.Run("while working", func(t *testing.T) {
 		_, a, conn := setUp(t, StatusWorking)
-		for _, stop := range []bool{false, true} {
-			say(t, conn, FromApp{T: "restart", Stop: stop})
-			if m := next(t, conn); m.T != "refused" {
-				t.Errorf("got %+v", m)
-			}
+		say(t, conn, FromApp{T: "restart"})
+		if m := next(t, conn); m.T != "refused" || m.Reason != errBusy.Error() {
+			t.Errorf("got %+v", m)
 		}
 		wantCalls(t, a)
 	})
+	for _, status := range []string{StatusWorking, StatusWaiting, StatusIdle} {
+		for _, fails := range []bool{false, true} {
+			t.Run(fmt.Sprintf("while %s, told to stop, fails %v", status, fails), func(t *testing.T) {
+				c, a, conn := setUp(t, status)
+				c.Put(Item{ID: "m1", Kind: "user", Text: "one", Unread: true})
+				want, calls := StatusIdle, []string{"close", "start abc /work opus plan", "send m1 one"}
+				if fails {
+					want, calls = StatusEnded, calls[:2]
+					a.failWith(errors.New("claude was not found on this host"))
+				}
+				say(t, conn, FromApp{T: "restart", Stop: true})
+				settle(t, conn)
+				wantCalls(t, a, calls...)
+				if s := c.State(); s.Status != want || s.Turns != 0 {
+					t.Errorf("%s after %d turns", s.Status, s.Turns)
+				}
+			})
+		}
+	}
 	t.Run("and it fails", func(t *testing.T) {
 		c, a, conn := setUp(t, StatusIdle)
 		a.failWith(errors.New("claude was not found on this host"))
@@ -592,6 +609,26 @@ func TestAMessageThatFailsAgainWaitsForTheNextStart(t *testing.T) {
 	say(t, conn, FromApp{T: "restart"})
 	settle(t, conn)
 	wantCalls(t, a, "close", "start    ", "send m1 one", "close", "start    ", "send m1 one")
+}
+
+func TestAMessageThatIsRefusedAfterARestartIsNotKept(t *testing.T) {
+	c := New("codex", time.Now)
+	c.Put(Item{ID: "m1", Kind: "user", Text: "one", Unread: true})
+	c.SetStatus(StatusEnded)
+	a, path := serve(t, c)
+	conn := connect(t, path)
+
+	a.failing = "send"
+	a.failWith(Refusal("The limit is reached"))
+	say(t, conn, FromApp{T: "restart"})
+	settle(t, conn)
+	if items := only(t, c.listen()).Items; len(items) != 1 || items[0].Kind != "notice" || items[0].Text != "The limit is reached\n\nThis was not sent:\n\none" {
+		t.Errorf("shows %+v", items)
+	}
+	say(t, conn, FromApp{T: "quit"})
+	if m := nextOf(t, conn, "quit"); m.T != "quit" {
+		t.Errorf("got %+v", m)
+	}
 }
 
 func TestServeReturnsOnlyWhenTheAdapterIsLeftAlone(t *testing.T) {

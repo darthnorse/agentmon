@@ -2,6 +2,7 @@ package codex
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -55,6 +56,9 @@ func (r *run) open(s conversation.Start, resume bool, patience time.Duration) er
 				r.choose(before)
 			}
 			r.choose(plansOnly)
+		} else if s.Mode != "" && r.plans {
+			r.plans = false
+			r.showMode()
 		}
 		r.c.Update(func(state *conversation.State) {
 			state.ID = r.thread
@@ -71,8 +75,14 @@ func (r *run) open(s conversation.Start, resume bool, patience time.Duration) er
 		if err != nil {
 			return err
 		}
-		r.c.Restore(past(turns))
+		items := past(turns)
+		if r.shown && history != "paginated" {
+			// The replies have other ids here than they had live.
+			items = slices.DeleteFunc(items, func(item conversation.Item) bool { return item.Kind != "user" })
+		}
+		r.c.Restore(items)
 	}
+	r.shown = true
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.reason != "" {

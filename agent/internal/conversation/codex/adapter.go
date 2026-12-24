@@ -27,6 +27,7 @@ type adapter struct {
 
 	run   *run   // nil unless the last start succeeded
 	empty string // id of a thread without a message, which Codex cannot resume
+	shown bool   // the conversation has the thread's items
 
 	// Of the last run, as a start is only told that the mode is plan.
 	unplanned string
@@ -60,13 +61,15 @@ func (a *adapter) Start(ctx context.Context, s conversation.Start) error {
 	}
 	r := &run{
 		c: a.c, process: process, gone: make(chan struct{}), sent: map[string]func(message){}, asked: conversation.NewAsked[*request](a.c),
-		items: newItems(a.c.Put), files: map[[2]string][]change{}, settings: settings{modes: map[string]permissions{}, unplanned: a.unplanned}, skills: map[string]string{},
+		items: newItems(a.c.Put), files: map[[2]string][]change{}, settings: settings{modes: map[string]permissions{}, unplanned: a.unplanned}, skills: map[string]string{}, shown: a.shown,
 		tasks: tasks{outputs: map[string]string{}, stopping: map[string]bool{}},
 	}
 	maps.Copy(r.modes, a.modes)
 	go r.listen()
 	context.AfterFunc(ctx, func() { r.close(a.patience) })
-	if err := r.open(s, resumed, a.loading); err != nil {
+	err = r.open(s, resumed, a.loading)
+	a.shown = r.shown
+	if err != nil {
 		r.close(a.patience)
 		if r.reason != "" {
 			return errors.New(r.reason)
@@ -77,7 +80,7 @@ func (a *adapter) Start(ctx context.Context, s conversation.Start) error {
 		a.empty = r.thread
 	}
 	a.run = r
-	r.askWhatCanBeChosen(s.Folder, a.patience)
+	r.askWhatCanBeChosen(a.c.State().Folder, a.patience)
 	return nil
 }
 
@@ -150,6 +153,7 @@ type run struct {
 	turn     string // id of the one that runs, or empty
 	stopped  string // id of the turn that the user stopped last
 	recorded bool   // the thread has a message
+	shown    bool   // the conversation has the thread's items
 	unread   []*said
 	asked    conversation.Asked[*request]
 	sent     map[string]func(message) // our requests that Codex has not answered

@@ -3,6 +3,7 @@ package conversation
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -114,6 +115,11 @@ func (c *Conversation) Remove(id string) {
 	for l := range c.listeners {
 		c.tellEverything(l)
 	}
+}
+
+// NotSent shows a message that the program refused, and that was taken back.
+func (c *Conversation) NotSent(text string, why error) {
+	c.Put(Item{ID: NewID(), Kind: "notice", Text: Paragraphs(why.Error(), "This was not sent:", text)})
 }
 
 // Append adds to the text of an item that has been Put.
@@ -403,7 +409,9 @@ func (item Item) waits() bool {
 func (item Item) kept() Item {
 	if item.Step != nil {
 		step := *item.Step
-		step.Output = cut(step.Output, keptOutput)
+		if len(step.Output) > keptOutput {
+			step.Output = strings.Clone(cut(step.Output, keptOutput)) // or all of it would stay in memory
+		}
 		item.Step = &step
 	}
 	if item.Request != nil {
