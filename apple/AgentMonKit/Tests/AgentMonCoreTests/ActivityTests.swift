@@ -3,15 +3,22 @@ import Testing
 @testable import AgentMonCore
 
 private func step(
-    _ verb: Item.Step.Verb, _ title: String, _ state: Item.Step.State = .done, id: String = ""
+    _ verb: Item.Step.Verb, _ title: String, _ state: Item.Step.State = .done, id: String = "", paths: [String] = []
 ) -> Item {
-    Item(id: id.isEmpty ? title : id, kind: .step, step: .init(verb: verb, title: title, state: state))
+    Item(
+        id: id.isEmpty ? title : id, kind: .step,
+        step: .init(verb: verb, title: title, state: state, changes: paths.map { .init(path: $0, diff: "") }))
 }
 
 private func said(_ id: String, _ kind: Item.Kind = .text) -> Item { Item(id: id, kind: kind, text: id) }
 
-private func request(_ id: String, _ ask: Item.Request.Ask, _ outcome: String?) -> Item {
-    Item(id: id, kind: .request, request: .init(ask: ask, title: id, outcome: outcome))
+private func request(
+    _ id: String, _ ask: Item.Request.Ask, _ outcome: String?, command: String? = nil, paths: [String] = []
+) -> Item {
+    Item(
+        id: id, kind: .request,
+        request: .init(
+            ask: ask, title: id, command: command, changes: paths.map { .init(path: $0, diff: "") }, outcome: outcome))
 }
 
 @Suite struct FoldingTests {
@@ -42,9 +49,68 @@ private func request(_ id: String, _ ask: Item.Request.Ask, _ outcome: String?) 
     }
 
     @Test(arguments: [Item.Request.Ask.command, .edit, .tool])
-    func anAnsweredApprovalIsAmongThem(ask: Item.Request.Ask) {
+    func whatWasAllowedIsAmongThem(ask: Item.Request.Ask) {
         #expect(shape(a, request("ask", ask, "allow"), b) == ["a: a ask b"])
-        #expect(shape(request("ask", ask, "refused"), b) == ["ask", "b: b"])
+        #expect(shape(a, request("ask", ask, "always"), b) == ["a: a ask b"])
+        #expect(shape(request("ask", ask, "allow"), b) == ["ask", "b: b"])
+    }
+
+    @Test(arguments: [Item.Request.Ask.command, .edit, .tool], ["deny", "refused", "cancelled", "something new"])
+    func whatWasNotAllowedIsAMessage(ask: Item.Request.Ask, outcome: String) {
+        #expect(shape(a, request("ask", ask, outcome), b) == ["a: a", "ask", "b: b"])
+    }
+
+    @Test(arguments: [Item.Step.State.failed, .running], ["deny", "refused", "cancelled"])
+    func whatWasRefusedIsNotAmongWhatWasDone(state: Item.Step.State, outcome: String) {
+        let rm = step(.run, "rm -rf build", state)
+        let ask = request("ask", .command, outcome, command: "rm -rf build")
+        #expect(shape(rm, ask) == ["ask"])
+        #expect(shape(a, rm, ask, b) == ["a: a", "ask", "b: b"])
+        #expect(shape(a, rm, b, ask) == ["a: a b", "ask"])
+        #expect(shape(a, rm, request("ask", .command, "allow", command: "rm -rf build")) == ["a: a rm -rf build ask"])
+    }
+
+    @Test func onlyTheStepThatWasRefusedIsLeftOut() {
+        let ask = request("ask", .command, "deny", command: "make")
+        let ran = step(.run, "make", .failed, id: "ran"), refused = step(.run, "make", .failed, id: "refused")
+        #expect(shape(ran, refused, ask) == ["ran: ran", "ask"])
+        #expect(shape(step(.run, "make", .done, id: "ran"), ask) == ["ran: ran", "ask"])
+        #expect(shape(step(.run, "make all", .failed), ask) == ["make all: make all", "ask"])
+        #expect(shape(ran, said("go", .user), ask) == ["ran: ran", "go", "ask"])
+        #expect(shape(ran, refused, ask, request("again", .command, "deny", command: "make")) == ["ask", "again"])
+    }
+
+    @Test func refusedEditsAndToolsAreRecognised() {
+        #expect(shape(step(.edit, "a.go", .failed), request("ask", .edit, "deny", paths: ["/x/a.go"])) == ["ask"])
+        #expect(
+            shape(step(.edit, "a.go, b.go", .failed), request("ask", .edit, "deny", paths: ["a.go", "/x/b.go"])) == ["ask"])
+        #expect(shape(step(.edit, "b.go", .failed), request("ask", .edit, "deny", paths: ["a.go"])) == ["b.go: b.go", "ask"])
+        let fetch = request("Claude wants to use WebFetch", .tool, "deny", command: #"{"url": "https://a.example/\"x"}"#)
+        #expect(shape(step(.web, #"https://a.example/"x"#, .failed), fetch) == [fetch.id])
+        let read = request("Claude wants to use Read", .tool, "deny", command: #"{"file_path": "/etc/passwd"}"#)
+        #expect(shape(step(.read, "passwd", .failed), read) == [read.id])
+        let other = request("Claude wants to use Skill", .tool, "deny", command: "{}")
+        #expect(shape(step(.other, "Skill", .failed), other) == [other.id])
+        // Codex names the file that a command reads.
+        let cat = request("ask", .command, "deny", command: "cat secret.txt")
+        #expect(shape(step(.read, "secret.txt", .failed), cat) == ["ask"])
+    }
+
+    @Test func theAnswerSaysWhatItWasAbout() {
+        func answer(_ item: Item) -> String? { item.request?.answer }
+        let command = "rm -rf build &&\n  make"
+        #expect(answer(request("ask", .command, "allow", command: command)) == "You allowed \(command)")
+        #expect(answer(request("ask", .command, "always", command: "ls")) == "You allowed ls")
+        #expect(answer(request("ask", .command, "deny", command: "ls")) == "You didn’t allow ls")
+        #expect(answer(request("ask", .command, "refused", command: "ls")) == "You didn’t allow ls")
+        #expect(answer(request("ask", .command, "cancelled", command: "ls")) == "Withdrawn before you allowed ls")
+        #expect(answer(request("ask", .edit, "allow", paths: ["/x/a.go", "b.go"])) == "You allowed changes to /x/a.go, b.go")
+        #expect(
+            answer(request("Claude wants to use WebFetch", .tool, "deny", command: "{}"))
+                == "You didn’t allow this: Claude wants to use WebFetch\n{}")
+        #expect(answer(request("ask", .command, nil, command: "ls")) == nil)
+        #expect(answer(request("ask", .plan, "keep")) == nil)
+        #expect(answer(request("ask", .question, "answered")) == nil)
     }
 
     @Test(arguments: [Item.Request.Ask.question, .plan])
@@ -86,6 +152,24 @@ private func request(_ id: String, _ ask: Item.Request.Ask, _ outcome: String?) 
 
     @Test func oneStepCanEditSeveralFiles() {
         #expect(summary([step(.edit, "a.go, b.go"), step(.edit, "b.go")]) == "Edited 2 files")
+    }
+
+    @Test func filesWithOneNameAreToldApartByTheirPaths() {
+        #expect(
+            summary([step(.edit, "index.ts", paths: ["/a/index.ts"]), step(.edit, "index.ts", paths: ["/b/index.ts"])])
+                == "Edited 2 files")
+        #expect(summary([step(.edit, "index.ts, index.ts", paths: ["/a/index.ts", "/b/index.ts"])]) == "Edited 2 files")
+        #expect(
+            summary([step(.edit, "a.go", .failed), step(.edit, "a.go", paths: ["/x/a.go"])]) == "Edited a.go")
+        #expect(
+            summary([step(.edit, "a.go", paths: ["/x/a.go"]), step(.edit, "a.go", .failed)]) == "Edited a.go (failed)")
+    }
+
+    @Test func aFailureShowsAlsoInItsMark() {
+        #expect(!hasFailed([step(.run, "a"), step(.read, "b")]))
+        #expect(hasFailed([step(.run, "a"), step(.run, "b", .failed)]))
+        #expect(!hasFailed([step(.edit, "a", .failed), step(.edit, "a")]))
+        #expect(!hasFailed([step(.run, "a", .running)]))
     }
 
     @Test func otherTools() {

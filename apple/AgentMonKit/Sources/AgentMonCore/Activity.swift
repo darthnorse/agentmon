@@ -3,7 +3,7 @@ import Foundation
 /// What a conversation shows as one thing.
 public enum Entry: Identifiable, Hashable, Sendable {
     case message(Item)
-    /// Consecutive steps, with the approvals among them that were answered.
+    /// Consecutive steps, with the approvals that were given among them.
     case activity(id: String, [Item])
 
     public var id: String {
@@ -15,9 +15,10 @@ public enum Entry: Identifiable, Hashable, Sendable {
 }
 
 public func entries(_ items: [Item]) -> [Entry] {
+    let refused = refusedSteps(items)
     var entries: [Entry] = []
-    for item in items {
-        if case .activity(let id, let steps) = entries.last, item.step != nil || item.isAnsweredApproval {
+    for (index, item) in items.enumerated() where !refused.contains(index) {
+        if case .activity(let id, let steps) = entries.last, item.step != nil || item.request?.isAllowed == true {
             entries[entries.count - 1] = .activity(id: id, steps + [item])
         } else {
             entries.append(item.step == nil ? .message(item) : .activity(id: item.id, [item]))
@@ -26,15 +27,67 @@ public func entries(_ items: [Item]) -> [Entry] {
     return entries
 }
 
-extension Item {
-    fileprivate var isAnsweredApproval: Bool {
-        guard let request, request.outcome != nil else { return false }
-        return switch request.ask {
+/// The steps that never happened, as the approval for them was not given. The host
+/// lists them as failed, and does not say which request was about which step.
+private func refusedSteps(_ items: [Item]) -> Set<Int> {
+    var refused: Set<Int> = []
+    for (index, item) in items.enumerated() {
+        guard let request = item.request, request.isApproval, request.outcome != nil, !request.isAllowed else { continue }
+        for before in (0..<index).reversed() {
+            if items[before].kind == .user { break }
+            guard let step = items[before].step, step.state != .done, !refused.contains(before), request.isAbout(step)
+            else { continue }
+            refused.insert(before)
+            break
+        }
+    }
+    return refused
+}
+
+extension Item.Request {
+    fileprivate var isApproval: Bool {
+        switch ask {
         case .command, .edit, .tool: true
         case .question, .plan: false
         }
     }
+
+    fileprivate var isAllowed: Bool { isApproval && (outcome == "allow" || outcome == "always") }
+
+    fileprivate func isAbout(_ step: Item.Step) -> Bool {
+        switch ask {
+        case .command:
+            // Codex names what a command reads or looks for.
+            step.verb == .run ? step.title == command : command?.contains(step.title) == true
+        case .edit:
+            step.verb == .edit && step.title == changes.map { name($0.path) }.joined(separator: ", ")
+        case .tool:
+            title.hasSuffix(" " + step.title) || inputs.contains { $0 == step.title || name($0) == step.title }
+        case .question, .plan: false
+        }
+    }
+
+    /// The texts that a tool is given.
+    private var inputs: [String] {
+        let input = try? JSONSerialization.jsonObject(with: Data((command ?? "").utf8)) as? [String: Any]
+        return (input ?? [:]).values.compactMap { $0 as? String }
+    }
+
+    /// What the owner decided about an approval, and nil for all else.
+    public var answer: String? {
+        guard isApproval, let outcome else { return nil }
+        let what =
+            switch ask {
+            case .command where command != nil: command!
+            case .edit where !changes.isEmpty: "changes to " + changes.map(\.path).joined(separator: ", ")
+            default: "this: " + [title, command].compactMap(\.self).joined(separator: "\n")
+            }
+        if isAllowed { return "You allowed " + what }
+        return (outcome == "cancelled" ? "Withdrawn before you allowed " : "You didn’t allow ") + what
+    }
 }
+
+private func name(_ path: String) -> String { path.split(separator: "/").last.map(String.init) ?? path }
 
 /// One line for all of them, such as "Read 3 files, edited brief.md".
 public func summary(_ steps: [Item]) -> String { summary(steps.compactMap(\.step)) }
@@ -51,30 +104,45 @@ public func summary(_ steps: [Item.Step]) -> String {
     return line.prefix(1).uppercased() + line.dropFirst()
 }
 
-private func done(_ verb: Item.Step.Verb, _ steps: [Item.Step]) -> String {
-    let failed: Int
-    let what: String
-    let count: Int
-    switch verb {
-    case .read, .edit:
-        // The last try is what counts.
-        var files: [String: Item.Step.State] = [:]
-        for step in steps { for name in step.files { files[name] = step.state } }
-        (count, failed) = (files.count, files.values.count { $0 == .failed })
-        what = (verb == .read ? "read " : "edited ") + (files.count == 1 ? short(files.first!.key) : "\(count) files")
-    default:
-        (count, failed) = (steps.count, steps.count { $0.state == .failed })
-        what =
-            switch verb {
-            case .search: "searched the code"
-            case .web: "searched the web"
-            case .helper: "started " + helpers(steps)
-            case .run: "ran " + (count == 1 ? short(steps[0].title) : "\(count) commands")
-            default: "used " + (count == 1 ? short(steps[0].title) : "\(count) tools")
-            }
+/// Whether the summary says of anything that it failed.
+public func hasFailed(_ steps: [Item]) -> Bool {
+    let steps = steps.compactMap(\.step)
+    return Set(steps.map(\.verb)).contains { verb in count(verb, steps.filter { $0.verb == verb }).failed > 0 }
+}
+
+/// How many things it was done to, and to how many of them in vain.
+private func count(_ verb: Item.Step.Verb, _ steps: [Item.Step]) -> (all: Int, failed: Int) {
+    guard verb == .read || verb == .edit else { return (steps.count, steps.count { $0.state == .failed }) }
+    let files = files(steps)
+    return (files.count, files.values.count { $0 == .failed })
+}
+
+/// By path if that is known, and with the state after the last try.
+private func files(_ steps: [Item.Step]) -> [String: Item.Step.State] {
+    let paths = steps.flatMap(\.changes).map(\.path)
+    var files: [String: Item.Step.State] = [:]
+    for step in steps {
+        let named = step.verb == .edit ? step.title.components(separatedBy: ", ") : [step.title]
+        let changed = step.changes.isEmpty ? named.map { file in paths.last { name($0) == file } ?? file } : step.changes.map(\.path)
+        for file in changed { files[file] = step.state }
     }
+    return files
+}
+
+private func done(_ verb: Item.Step.Verb, _ steps: [Item.Step]) -> String {
+    let (all, failed) = count(verb, steps)
+    let what =
+        switch verb {
+        case .read, .edit:
+            (verb == .read ? "read " : "edited ") + (all == 1 ? short(name(files(steps).first!.key)) : "\(all) files")
+        case .search: "searched the code"
+        case .web: "searched the web"
+        case .helper: "started " + helpers(steps)
+        case .run: "ran " + (all == 1 ? short(steps[0].title) : "\(all) commands")
+        case .other: "used " + (all == 1 ? short(steps[0].title) : "\(all) tools")
+        }
     if failed == 0 { return what }
-    return what + (count == 1 ? " (failed)" : " (\(failed) failed)")
+    return what + (all == 1 ? " (failed)" : " (\(failed) failed)")
 }
 
 private func doing(_ step: Item.Step) -> String {
@@ -98,9 +166,4 @@ private func helpers(_ steps: [Item.Step]) -> String {
 private func short(_ title: String) -> String {
     let words = title.prefix(200).split(whereSeparator: \.isWhitespace).joined(separator: " ")
     return words.count > 60 ? words.prefix(60) + "…" : words
-}
-
-extension Item.Step {
-    /// Codex can edit several at once, and the host lists their names.
-    fileprivate var files: [String] { verb == .edit ? title.components(separatedBy: ", ") : [title] }
 }
