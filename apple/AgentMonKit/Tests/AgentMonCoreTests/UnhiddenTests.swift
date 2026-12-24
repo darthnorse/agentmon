@@ -25,6 +25,7 @@ import Testing
 
     @Test(arguments: [
         "👩‍👩‍👧 and 👩🏽‍💻", "❤️", "1️⃣", "🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}", "می\u{200C}خواهم", "10\u{A0}%",
+        "Donau\u{AD}dampf", "ภาษา\u{200B}ไทย", "שלום!\u{200F} \u{200E}C++",
     ])
     func proseKeepsWhatItsWritingNeeds(text: String) {
         #expect(text.unhidden(inProse: true) == text)
@@ -32,8 +33,17 @@ import Testing
     }
 
     @Test func proseShowsTheRestToo() {
-        #expect("a\u{200D}b \u{202E}👩‍💻\u{2069} \u{200B}ש\u{200F}\u{2800}".unhidden(inProse: true) == #"a\u{200D}b \u{202E}👩‍💻\u{2069} \u{200B}ש\u{200F}\u{2800}"#)
+        #expect("a\u{200D}b \u{202E}👩‍💻\u{2069} \u{61C}ש\u{FEFF}\u{2800}".unhidden(inProse: true) == #"a\u{200D}b \u{202E}👩‍💻\u{2069} \u{61C}ש\u{FEFF}\u{2800}"#)
+        for mark in [0x202A...0x202E, 0x2066...0x2069].joined().compactMap(Unicode.Scalar.init) {
+            #expect("ש\(mark)".unhidden(inProse: true) == "ש\\u{\(String(mark.value, radix: 16, uppercase: true))}")
+        }
     }
+
+    @Test(arguments: ["cat א > ב", "ש/main.go", "ls ا", "\u{FB4B}", "\u{FEFB}", "\u{1E900}"])
+    func rightToLeftLettersAreFound(text: String) { #expect(text.hasRightToLeftLetters) }
+
+    @Test(arguments: ["", "ls -la > a", "👩‍💻 ⚠️", "é ж 日本 ไทย", "\u{FEFF}\u{202E}"])
+    func othersAreNot(text: String) { #expect(!text.hasRightToLeftLetters) }
 
     @Test func soDoTheLinesAboutSteps() {
         let step = Item.Step(verb: .run, title: "ls \u{202E}x", state: .running)

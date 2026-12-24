@@ -126,6 +126,25 @@ import TestSupport
         #expect(screen.place("Scroll to see all of it") != nil)
     }
 
+    @Test func aCardSaysThatItsOrderMayDiffer() async throws {
+        let note = "Contains right-to-left text."
+        func ask(command: String? = nil, path: String = "a", diff: String = "", detail: String = "") -> Item {
+            item(
+                "r",
+                .init(
+                    ask: .command, title: "", command: command, changes: [.init(path: path, diff: diff)], text: "שלום",
+                    warning: "Dangerous", choices: [.init(id: "allow", label: "Allow", detail: detail)]))
+        }
+        for request in [ask(command: "cat א > ב"), ask(path: "ש/main.go"), ask(diff: "+א"), ask(detail: "cat א")] {
+            try await show([request])
+            #expect(try #require(screen.place(note)) > #require(screen.place("Dangerous")))
+        }
+        for request in [ask(command: "ls -la > a"), ask(command: "echo 👩‍💻"), ask(diff: "+a", detail: "ls *")] {
+            try await show([request])
+            #expect(screen.place(note) == nil)
+        }
+    }
+
     @Test func aWarningStandsBelowTheCommand() async throws {
         try await show([dangerous])
         #expect(try #require(screen.place("Dangerous rm")) > #require(screen.place("rm -rf *")))

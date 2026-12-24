@@ -59,7 +59,7 @@ import Testing
             #expect(shown("| a\(mark) |\n|---|\n| b\(mark) |") == ["| a\\u{202E} |\n| b\\u{202E} |"])
             #expect(shown("# a\(mark)\n- [b\(mark)](https://a.example)") == ["a\\u{202E}\n•\t<→https://a.example b\\u{202E}>"])
         }
-        #expect(shown("y&rlm; `z\u{202E}`") == [#"y\u{200F} <c z\u{202E}>"#])
+        #expect(shown("y&#8294; `z\u{202E}`") == [#"y\u{2066} <c z\u{202E}>"#])
         #expect(shown("👩&zwj;💻 می&zwnj;خواهم 10&nbsp;%") == ["👩\u{200D}💻 می\u{200C}خواهم 10\u{A0}%"])
         #expect(shown("```\nls \u{202E}\n```") == ["[]\nls \u{202E}"], "copied as it came")
     }

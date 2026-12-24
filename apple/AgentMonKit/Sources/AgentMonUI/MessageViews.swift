@@ -386,7 +386,7 @@ struct StepView: View {
                 line(summary([step]))
             }
             ForEach(step.changes, id: \.self) { change in
-                SelectableText(text: small.path(change.path))
+                SelectableText(text: small.plain(change.path.unhidden(), Palette.secondaryText))
                 CodeBox(text: small.diff(change.diff.withoutLastNewline), copied: step.cut ? nil : change.diff)
             }
             if let output = step.output, !output.isEmpty {

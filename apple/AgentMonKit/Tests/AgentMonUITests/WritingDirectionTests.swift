@@ -8,28 +8,16 @@ import Testing
     import UIKit
 #endif
 
-/// Words of right-to-left languages change places with those around them, without any
-/// mark that could be spelled out.
 @MainActor @Suite struct WritingDirectionTests {
     private let look = TextLook(size: 15)
 
-    @Test(arguments: ["cat א > ב", "chmod א 777 1 ב", "ש rm ש ls", "א ; ב", "ا && ب", "x א/ב/main.go ב"])
-    func whatIsAllowedReadsFromLeftToRight(line: String) throws {
-        for text in [look.command(line), look.path(line), look.diff(line), look.diff(line, inFull: true)] {
-            try expectInOrder(text)
-        }
-        try expectInOrder(look.code(line))
-        guard case .text(let inline) = blocks("`\(line)`").first else { return }
-        try expectInOrder(look.text(inline))
+    /// Else a line that starts in Hebrew has its parts from right to left.
+    @Test func codeReadsFromLeftToRight() throws {
+        let line = "ש rm ש ls"
+        for text in [look.command(line), look.code(line), look.diff(line)] { try expectInOrder(text) }
     }
 
-    @Test func aPathDoesToo() throws {
-        try expectInOrder(look.path("ש/src/ב/1/main.go"), separator: "/")
-    }
-
-    private func expectInOrder(
-        _ text: NSAttributedString, separator: String = " ", at location: SourceLocation = #_sourceLocation
-    ) throws {
+    private func expectInOrder(_ text: NSAttributedString, at location: SourceLocation = #_sourceLocation) throws {
         let view = SelectableTextView()
         view.frame = CGRect(x: 0, y: 0, width: 400, height: 100)
         view.show(text)
@@ -37,7 +25,7 @@ import Testing
         let layout = try #require(view.textLayoutManager), start = layout.documentRange.location
         var at = 0
         var places: [CGFloat] = []
-        for word in text.string.components(separatedBy: separator) {
+        for word in text.string.components(separatedBy: " ") {
             let length = (word as NSString).length
             let from = try #require(layout.location(start, offsetBy: at))
             let range = try #require(NSTextRange(location: from, end: layout.location(from, offsetBy: length)))

@@ -224,12 +224,6 @@ struct TextLook: Hashable {
 
     static let columnGap: CGFloat = 18
 
-    /// Else words of a right-to-left language change places with what is around them, and
-    /// `cat א > ב` reads as if it wrote the other file.
-    private static let leftToRight = [
-        NSWritingDirection.leftToRight.rawValue | NSWritingDirectionFormatType.override.rawValue
-    ]
-
     private var indent: CGFloat { (size * 1.5).rounded() }
 
     func text(_ text: AttributedString, isBold: Bool = false) -> NSAttributedString {
@@ -252,12 +246,6 @@ struct TextLook: Hashable {
                 .font: PlatformFont.systemFont(ofSize: size), .foregroundColor: PlatformColor(color),
                 .paragraphStyle: style(Line()),
             ])
-    }
-
-    func path(_ path: String) -> NSAttributedString {
-        let result = NSMutableAttributedString(attributedString: plain(path.unhidden(), Palette.secondaryText))
-        result.addAttribute(.writingDirection, value: Self.leftToRight, range: NSRange(location: 0, length: result.length))
-        return result
     }
 
     func height(ofLines count: Int) -> CGFloat {
@@ -323,10 +311,7 @@ struct TextLook: Hashable {
         let style = NSMutableParagraphStyle()
         style.lineSpacing = (size * 0.2).rounded()
         style.baseWritingDirection = .leftToRight
-        return [
-            .font: codeFont(size - 2), .foregroundColor: PlatformColor(color), .paragraphStyle: style,
-            .writingDirection: Self.leftToRight,
-        ]
+        return [.font: codeFont(size - 2), .foregroundColor: PlatformColor(color), .paragraphStyle: style]
     }
 
     private func codeFont(_ size: CGFloat, _ weight: PlatformFont.Weight = .regular) -> PlatformFont {
@@ -346,10 +331,7 @@ struct TextLook: Hashable {
             .font: font, .paragraphStyle: style(line),
             .foregroundColor: PlatformColor(line.isQuote ? Palette.secondaryText : Palette.text),
         ]
-        if intent.contains(.code) {
-            attributes[.backgroundColor] = PlatformColor(Palette.selected)
-            attributes[.writingDirection] = Self.leftToRight
-        }
+        if intent.contains(.code) { attributes[.backgroundColor] = PlatformColor(Palette.selected) }
         if intent.contains(.strikethrough) { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
         if let link {
             attributes[.link] = link

@@ -41,6 +41,10 @@ struct RequestCard: View {
                     .accessibilityElement(children: .contain)
                     .accessibilitySortPriority(1)
             }
+            if hasRightToLeft {
+                QuietText(
+                    text: "Contains right-to-left text. The order on screen can differ from the order it runs in.", look: look)
+            }
             Group {
                 ForEach(Array(request.questions.enumerated()), id: \.offset) { question($1, at: $0) }
                 if !request.choices.isEmpty { choices }
@@ -74,13 +78,18 @@ struct RequestCard: View {
 
     private var program: String { session.state.flatMap { Provider(rawValue: $0.agent) }?.name ?? "The agent" }
 
+    private var hasRightToLeft: Bool {
+        let approved = [request.command ?? ""] + request.changes.flatMap { [$0.path, $0.diff] } + request.choices.map(\.detail)
+        return approved.contains(where: \.hasRightToLeftLetters)
+    }
+
     /// The command, or the files and their changed lines.
     private var subject: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
                 if let command = request.command { SelectableText(text: look.command(command)) }
                 ForEach(request.changes, id: \.self) { change in
-                    SelectableText(text: TextLook(size: look.size - 1).path(change.path))
+                    SelectableText(text: TextLook(size: look.size - 1).plain(change.path.unhidden(), Palette.secondaryText))
                     if !change.diff.isEmpty {
                         CodeBox(text: look.diff(change.diff.withoutLastNewline, inFull: true), copied: change.diff, wraps: true)
                     }
