@@ -20,6 +20,17 @@ import Synchronization
     public func resize(_ size: GridSize) { log.append("resize \(size.cols)x\(size.rows)") }
 }
 
+@MainActor public final class RecordingConversation: ConversationConnecting {
+    public init() {}
+    public var onEvent: ((ConversationEvent) -> Void)?
+    public var log: [String] = []
+    public var sent: [OutgoingMessage] = []
+    public func open() { log.append("open") }
+    public func close() { log.append("close") }
+    public func retryNow() { log.append("retry") }
+    public func send(_ message: OutgoingMessage) { sent.append(message) }
+}
+
 @MainActor public final class RecordingSurface: TerminalSurface {
     public init() {}
     public var applicationCursor = false
