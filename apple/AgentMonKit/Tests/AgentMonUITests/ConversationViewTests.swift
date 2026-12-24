@@ -500,6 +500,8 @@ private struct AboveABox: View {
             elements.first { $0.accessibilityRole?() == .button && $0.accessibilityLabel?() == label }
         }
 
+        var toggles: [AnyObject] { elements.filter { $0.accessibilityRole?() == .checkBox } }
+
         /// All that is read out, in its order.
         var spoken: [String] {
             // Typed, this fails for the elements that SwiftUI makes.

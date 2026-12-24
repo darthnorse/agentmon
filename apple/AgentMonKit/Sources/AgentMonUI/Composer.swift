@@ -21,10 +21,10 @@ struct Composer: View {
         if let session = workspace.conversation(for: ref) {
             VStack(alignment: .leading, spacing: 0) {
                 AttachmentList(app: app, workspace: workspace, ref: ref)
-                HStack(alignment: .bottom, spacing: 2) {
+                MessageRows {
                     AttachButton(onPick: attach)
                     field(session)
-                    mode(session)
+                    ZStack { ModeMenu(session: session, name: name) }
                     button(session)
                 }
                 .limitsTextSize()
@@ -50,17 +50,6 @@ struct Composer: View {
             onFiles: attach
         )
         .placeholder(draft.text.isEmpty ? placeholder : nil, font: .system(size: size))
-    }
-
-    @ViewBuilder private func mode(_ session: ConversationSession) -> some View {
-        if let state = session.state, let mode = state.modes.first(where: { $0.id == state.mode }) {
-            Text(mode.name)
-                .textSize(13)
-                .foregroundStyle(Palette.secondaryText)
-                .lineLimit(1)
-                .padding(.horizontal, 10)
-                .frame(height: MessageButton.length)
-        }
     }
 
     private func button(_ session: ConversationSession) -> some View {
@@ -90,6 +79,46 @@ struct Composer: View {
     }
 
     private func attach(_ files: [IncomingFile]) { workspace.attach(files, to: ref, typed: false) }
+}
+
+/// The + button, the text, the mode and the send button in one row. Where that leaves
+/// the text too little, it gets a row of its own above the others.
+private struct MessageRows: Layout {
+    private let spacing: CGFloat = 2
+    private let minTextWidth: CGFloat = 120
+    /// Beside the box's round corners.
+    private let inset: CGFloat = 9
+
+    private func frames(_ width: CGFloat, _ subviews: Subviews) -> [CGRect] {
+        let plus = subviews[0].sizeThatFits(.unspecified)
+        let button = subviews[3].sizeThatFits(.unspecified)
+        let room = width - plus.width - button.width - 2 * spacing
+        func modeWidth(_ width: CGFloat) -> CGFloat { subviews[2].sizeThatFits(.init(width: width, height: nil)).width }
+        let offer = max(0, room - minTextWidth - spacing)
+        let isApart = modeWidth(offer) >= offer
+        let mode = modeWidth(isApart ? room : offer)
+        let textWidth = isApart ? width - 2 * inset : room - mode - spacing
+        let text = subviews[1].sizeThatFits(.init(width: textWidth, height: nil)).height
+        let height = isApart ? text + plus.height : max(text, plus.height)
+        let top = height - plus.height
+        return [
+            CGRect(x: 0, y: top, width: plus.width, height: plus.height),
+            CGRect(x: isApart ? inset : plus.width + spacing, y: isApart ? 0 : height - text, width: textWidth, height: text),
+            CGRect(x: width - button.width - spacing - mode, y: top, width: mode, height: plus.height),
+            CGRect(x: width - button.width, y: height - button.height, width: button.width, height: button.height),
+        ]
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 320
+        return CGSize(width: width, height: frames(width, subviews)[3].maxY)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (subview, frame) in zip(subviews, frames(bounds.width, subviews)) {
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: .init(frame.size))
+        }
+    }
 }
 
 // MARK: Parts of every message box

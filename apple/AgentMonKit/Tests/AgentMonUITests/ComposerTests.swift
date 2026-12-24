@@ -40,11 +40,11 @@ import TestSupport
         for ref in [one, two] { try report("idle", ref) }
     }
 
-    private func report(_ status: String, _ ref: PaneRef) throws {
+    private func report(_ status: String, _ ref: PaneRef, mode: String = "Plans only") throws {
         let state = #"""
             {"t":"state","version":1,"agent":"claude","id":"a","folder":"/","model":"m","mode":"plan","status":"\#(status)",
-            "since":0,"turns":0,"changes":0,"endedBecause":"","models":[],
-            "modes":[{"id":"plan","name":"Plans only","unsafe":false}],"commands":[],"tasks":[]}
+            "since":0,"turns":0,"changes":0,"endedBecause":"","models":[{"id":"m","name":"Opus","detail":""}],
+            "modes":[{"id":"plan","name":"\#(mode)","unsafe":false}],"commands":[],"tasks":[]}
             """#
         connections.made[ref]?.onEvent?(.message(try #require(IncomingMessage(state))))
     }
@@ -362,6 +362,52 @@ import TestSupport
 
     // MARK: Moving between layouts
 
+    private func show(width: CGFloat) {
+        screen.show(composer(one).frame(width: width))
+    }
+
+    @Test(arguments: ["Asks first", "Works in this folder"])
+    func theTextGetsItsOwnRowWhereItIsNarrow(mode: String) throws {
+        try report("idle", one, mode: mode)
+        var rows: [Bool] = []
+        for width in stride(from: 220, through: 600, by: 10) as StrideThrough<CGFloat> {
+            show(width: width)
+            let text = box(one).bounds.width
+            #expect(text >= 120, "\(width)")
+            let isApart = text > width - 60
+            if rows.last != isApart { rows.append(isApart) }
+        }
+        #expect(rows == [true, false])
+    }
+
+    @Test func typingDoesNotChangeTheRows() {
+        for width in [235, 420] as [CGFloat] {
+            show(width: width)
+            let before = box(one).bounds.width
+            for text in ["a", " few more words that need a second line", "\n\n\n\n\n\n\n"] {
+                box(one).type(text)
+                show(width: width)
+                #expect(box(one).bounds.width == before)
+            }
+        }
+    }
+
+    @Test func theBoxStaysWhenItsRowsChange() async throws {
+        let layout = Layout()
+        screen.show(Resized(layout: layout, content: composer(one)))
+        let view = box(one)
+        view.compose("かな")
+        view.focus()
+        let hadKeyboard = view.isFocused
+        for width in [235, 500, 235] as [CGFloat] {
+            layout.width = width
+            try await eventually { (view.bounds.width > width - 60) == (width == 235) }
+            #expect(box(one) === view && screen.contains(view))
+            #expect(view.isComposing && view.isFocused == hadKeyboard)
+            #expect(draft(one) == "かな")
+        }
+    }
+
     @Test func aClosedConversationIsReleasedWithItsBox() async throws {
         weak var session: ConversationSession?
         weak var kept: ComposerHost?
@@ -502,7 +548,17 @@ import TestSupport
 
 // MARK: Both platforms' views
 
-@MainActor @Observable private final class Layout { var isFocus = false }
+@MainActor @Observable private final class Layout {
+    var isFocus = false
+    var width: CGFloat = 500
+}
+
+private struct Resized<Content: View>: View {
+    let layout: Layout
+    let content: Content
+
+    var body: some View { content.frame(width: layout.width) }
+}
 
 /// As the grid and the focus layout show the same windows in other places.
 private struct Moving: View {
