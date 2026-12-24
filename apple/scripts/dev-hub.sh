@@ -102,7 +102,7 @@ await http://127.0.0.1:8377/healthz
 if [ -n "${AGENTMON_CONVERSATIONS:-}" ]; then
   await http://127.0.0.1:8377/healthz '"claude","codex"'
   ask() {
-    curl -fsS -b "$root/cookies" -c "$root/cookies" -H 'Content-Type: application/json' -H "X-CSRF-Token: ${csrf:-}" -d "$2" "$hub/api/v1/$1"
+    printf %s "$2" | curl -fsS -b "$root/cookies" -c "$root/cookies" -H 'Content-Type: application/json' -H "X-CSRF-Token: ${csrf:-}" -d @- "$hub/api/v1/$1"
   }
   password=$(sed 's/[\\"]/\\&/g' <<<"$AGENTMON_PASSWORD")
   reply=$(ask auth/login '{"username":"dev","password":"'"$password"'"}')
