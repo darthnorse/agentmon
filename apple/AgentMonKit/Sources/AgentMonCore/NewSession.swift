@@ -22,7 +22,7 @@ public struct NewSession {
     public var agent: Provider? {
         get {
             guard kind != Self.terminal else { return nil }
-            return programs.first { $0.rawValue == kind } ?? programs.first { $0 == .claude }
+            return programs.first { $0.rawValue == kind } ?? programs.first { $0 == .claude } ?? programs.first
         }
         set { kind = newValue?.rawValue ?? Self.terminal }
     }

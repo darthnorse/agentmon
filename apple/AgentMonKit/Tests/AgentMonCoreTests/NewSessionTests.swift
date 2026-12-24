@@ -11,7 +11,7 @@ import Testing
 
     @Test(arguments: [
         (nil, [.claude, .codex], .claude), ("codex", [.claude, .codex], .codex), ("codex", [.claude], .claude),
-        ("claude", [.codex], nil), (nil, [.codex], nil), ("terminal", [.claude, .codex], nil),
+        ("claude", [.codex], .codex), (nil, [.codex], .codex), ("terminal", [.claude, .codex], nil), ("terminal", [.codex], nil),
         ("claude", [], nil), ("claude", nil, nil),
     ] as [(String?, [Provider]?, Provider?)])
     func itStartsWithTheLastKind(last: String?, programs: [Provider]?, expected: Provider?) {

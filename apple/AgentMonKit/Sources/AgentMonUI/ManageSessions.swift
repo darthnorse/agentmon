@@ -188,7 +188,7 @@ struct SessionForm: View {
         }
         .onSubmit(submit)
         .interactiveDismissDisabled(form.isBusy)
-        .sheetSize(macHeight: isNew ? 620 : 440)
+        .sheetSize(isTall: isNew)
         .preferredColorScheme(.dark)
     }
 
