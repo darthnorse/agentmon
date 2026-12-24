@@ -21,7 +21,9 @@ struct KeyboardLifted<Content: View>: View {
         #if os(macOS)
             content(0)
         #else
-            content(lift)
+            // With a root that stays, or other content would get another reader, which
+            // knows nothing of the keyboard on screen.
+            VStack(spacing: 0) { content(lift) }
                 .background { KeyboardReader(lift: $lift) }
                 .clipped()
                 .ignoresSafeArea(.keyboard)
@@ -65,7 +67,7 @@ struct KeyboardLifted<Content: View>: View {
 
         @objc private func changed(_ note: Notification) {
             // Turning the device just after the keyboard has gone reports it as shown
-            // again, without animation. One that does come up like that has the key row.
+            // again, without animation. One that does come up like that is noticed once shown.
             guard keyboard != nil || note.keyboardDuration > 0 else { return }
             keyboard = note.keyboardFrame
             update(note)
@@ -74,8 +76,10 @@ struct KeyboardLifted<Content: View>: View {
         /// Once a sheet over the app has closed, the keyboard comes back with a
         /// frame that leaves out the key row on top of it.
         @objc private func shown(_ note: Notification) {
-            guard let row = KeyboardBar.onScreen, let window = row.window else { return }
-            keyboard = note.keyboardFrame?.union(window.screen.coordinateSpace.convert(row.bounds, from: row))
+            keyboard = note.keyboardFrame
+            if let row = KeyboardBar.onScreen, let window = row.window {
+                keyboard = keyboard?.union(window.screen.coordinateSpace.convert(row.bounds, from: row))
+            }
             update(note)
         }
 
