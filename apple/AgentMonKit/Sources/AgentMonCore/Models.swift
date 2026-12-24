@@ -7,6 +7,14 @@ extension KeyedDecodingContainer {
     func decode<Element: Decodable>(_: [Element].Type, forKey key: Key) throws -> [Element] {
         try decodeIfPresent([Element].self, forKey: key) ?? []
     }
+
+    func decodeIfPresent(_: Provider.Type, forKey key: Key) throws -> Provider? {
+        try decodeIfPresent(String.self, forKey: key).flatMap(Provider.init(rawValue:))
+    }
+
+    func decodeIfPresent(_: [Provider].Type, forKey key: Key) throws -> [Provider]? {
+        try decodeIfPresent([String].self, forKey: key)?.compactMap(Provider.init(rawValue:))
+    }
 }
 
 /// The parts of the hub's JSON that the app uses.
@@ -35,6 +43,8 @@ public struct Pane: Codable, Hashable, Sendable {
     public let cwd: String
     public let width: Int?
     public let height: Int?
+    /// Set for a pane that is a conversation.
+    public var conversation: Provider?
 
     /// Nil when the agent is too old to report it. The limit is there because a
     /// host picks these numbers and the terminal allocates that many cells.
@@ -57,11 +67,18 @@ public struct Session: Codable, Hashable, Sendable {
     public let state: SessionState
     /// How many attached clients have asked for a size. Nil from an older agent.
     public let sizedBy: Int?
+    /// This terminal can be opened as a conversation.
+    public var canConverse: Bool?
+    /// The mode Claude would then start in. Nil while not known, and for Codex.
+    public var mode: String?
 }
 
 public struct ServerSummary: Codable, Hashable, Sendable, Identifiable {
     public let id: String
     public let name: String
+    /// The programs the host has. Nil when its agent is too old for conversations or
+    /// can't be reached.
+    public var conversations: [Provider]?
 }
 
 public struct SessionInfo: Codable, Hashable, Sendable {

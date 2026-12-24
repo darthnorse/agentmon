@@ -22,27 +22,30 @@ import SwiftUI
         /// doesn't announce.
         @Environment(\.dynamicTypeSize) private var textSize
 
-        private var session: TerminalSession { workspace.session(for: ref) }
+        private var session: TerminalSession? { workspace.terminal(for: ref) }
         private var draft: Draft { workspace.drafts[ref] ?? Draft() }
         private var text: Binding<String> {
             Binding { draft.text } set: { workspace.drafts[ref, default: Draft()].text = $0 }
         }
-        private var isConnected: Bool { session.takesText }
+        private var isConnected: Bool { session?.takesText == true }
         private var canSend: Bool { draft.message != nil && isConnected }
 
         /// Takes the room of one line whatever is in it, and grows over the terminal.
+        /// Nothing but that room while a conversation is active.
         /// Taking room from the terminals would resize their sessions.
         var body: some View {
             let _ = textSize
             Color.clear
                 .frame(height: MessageField.height(lines: 1) + 2 * Self.padding + 2 * Self.margin)
-                .overlay(alignment: .bottom) { box.fixedSize(horizontal: false, vertical: true) }
+                .overlay(alignment: .bottom) {
+                    if let session { box(session).fixedSize(horizontal: false, vertical: true) }
+                }
         }
 
         private static let padding: CGFloat = 4
         private static let margin: CGFloat = 8
 
-        private var box: some View {
+        private func box(_ session: TerminalSession) -> some View {
             VStack(alignment: .leading, spacing: 0) {
                 attachments
                 HStack(alignment: .bottom, spacing: 2) {
@@ -223,7 +226,7 @@ import SwiftUI
             case .selectTile(let number): router?.perform(.selectTile(number))
             case nil where key.keyCode == .keyboardEscape: router?.perform(.esc)
             case nil where key.keyCode == .keyboardTab && isPlain:
-                router?.session?.press(key.modifierFlags.contains(.shift) ? .shiftTab : .tab)
+                router?.terminal?.press(key.modifierFlags.contains(.shift) ? .shiftTab : .tab)
             case nil where key.charactersIgnoringModifiers == "\r" && isPlain:
                 onSend?()
             default: super.pressesBegan(presses, with: event)

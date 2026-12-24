@@ -87,7 +87,7 @@ extension WorkspaceTests {
         @Test func aFileIsNotTypedIntoANewSessionWithAnOldId() async throws {
             let it = try ready()
             it.workspace.attach([file], to: ref(1), typed: true)
-            it.workspace.session(for: ref(1)).end()
+            it.workspace.session(for: ref(1)).base.end()
             it.workspace.openSession(ref(1))
             #expect(it.workspace.typedFiles[ref(1)] == nil)
             it.connections[ref(1)]?.onEvent?(.open)
@@ -120,7 +120,7 @@ extension WorkspaceTests {
             let it = try ready()
             it.workspace.drafts[ref(1)] = Draft(text: "for the old one")
             it.workspace.drafts[ref(2)] = Draft(text: "still here")
-            it.workspace.session(for: ref(1)).end()
+            it.workspace.session(for: ref(1)).base.end()
             it.workspace.close(ref(1))
             it.workspace.close(ref(2))
             #expect(it.workspace.drafts[ref(1)] == nil)

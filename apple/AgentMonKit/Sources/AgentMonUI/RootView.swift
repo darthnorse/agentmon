@@ -26,10 +26,10 @@ struct RootView: View {
                 for await key in Notifications.shared.opened { await app.open(key) }
             }
             .onChange(of: app.phase) { if app.phase == .signedOut { Notifications.shared.removeAll() } }
-            .onChange(of: activeSession.map(ObjectIdentifier.init), initial: true) { router.session = activeSession }
+            .onChange(of: activeSession?.id, initial: true) { router.session = activeSession }
     }
 
-    private var activeSession: TerminalSession? {
+    private var activeSession: OpenSession? {
         app.workspace.flatMap { workspace in workspace.active.map(workspace.session) }
     }
 

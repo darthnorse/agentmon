@@ -20,14 +20,14 @@ struct TerminalPane: View {
     private static let fitPadding: CGFloat = 8
 
     let workspace: Workspace
-    let ref: PaneRef
+    let session: TerminalSession
     let settings: AgentMonCore.Settings
     let isActive: Bool
     var isPreview = false
     var onClose: (() -> Void)?
     @Environment(InputRouter.self) private var router
 
-    private var session: TerminalSession { workspace.session(for: ref) }
+    private var ref: PaneRef { session.ref }
     private var theme: TerminalTheme { settings.usesLightTerminal ? .light : .dark }
 
     var body: some View {

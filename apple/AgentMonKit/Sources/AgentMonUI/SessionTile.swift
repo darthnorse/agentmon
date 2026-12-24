@@ -1,7 +1,7 @@
 import AgentMonCore
 import SwiftUI
 
-/// One open session in the wide layout: a header and its terminal.
+/// One open session in the wide layout: a header and what it shows.
 struct SessionTile: View {
     static let headerHeight: CGFloat = 42
 
@@ -17,7 +17,7 @@ struct SessionTile: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            TerminalPane(workspace: workspace, ref: ref, settings: app.settings, isActive: isActive) {
+            SessionWindow(workspace: workspace, ref: ref, settings: app.settings, isActive: isActive) {
                 workspace.close(ref)
             }
         }

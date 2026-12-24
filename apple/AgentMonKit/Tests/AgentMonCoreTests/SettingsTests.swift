@@ -16,6 +16,7 @@ import TestSupport
         #expect(settings.codeBlockButtons == true)
         #expect(settings.sidebarVisible == nil)
         #expect(settings.openPanes == [])
+        #expect(settings.conversationPanes == [])
         #expect(settings.hubAddress == "")
     }
 
@@ -29,6 +30,7 @@ import TestSupport
         settings.codeBlockButtons = false
         settings.sidebarVisible = false
         settings.openPanes = [testRef]
+        settings.conversationPanes = [testRef]
         settings.hubAddress = "https://hub.example"
 
         let later = Settings(defaults)
@@ -40,6 +42,7 @@ import TestSupport
         #expect(later.codeBlockButtons == false)
         #expect(later.sidebarVisible == false)
         #expect(later.openPanes == [testRef])
+        #expect(later.conversationPanes == [testRef])
         #expect(later.hubAddress == "https://hub.example")
     }
 

@@ -12,7 +12,7 @@ import TestSupport
             snapshot: { .init() }, refresh: {}, onState: { _ in })
         session.role = .active
         let router = InputRouter()
-        router.session = session
+        router.session = .terminal(session)
         return (router, keys, session)
     }
 
@@ -37,7 +37,7 @@ import TestSupport
         let (router, keys, first) = router()
         let (other, otherKeys, second) = self.router()
         router.pasteText()("one\ntwo")
-        router.session = second
+        router.session = .terminal(second)
         router.confirmPaste()
         #expect(keys.sent == Array("one\ntwo".utf8))
         #expect(otherKeys.sent == [])
@@ -48,11 +48,32 @@ import TestSupport
         let (router, keys, first) = router()
         let (other, otherKeys, second) = self.router()
         let paste = router.pasteText()
-        router.session = second
+        router.session = .terminal(second)
         paste("ls")
         #expect(keys.sent == Array("ls".utf8))
         #expect(otherKeys.sent == [])
         withExtendedLifetime((first, other)) {}
+    }
+
+    @Test func aConversationTakesNothingMeantForATerminal() {
+        let (router, keys, terminal) = router()
+        let connection = RecordingConversation()
+        let conversation = ConversationSession(ref: testRef, connection: connection, refresh: {})
+        conversation.role = .active
+        var files = 0
+        router.onFiles = { _, _ in files += 1 }
+        router.session = .conversation(conversation)
+        router.perform(.esc)
+        router.perform(.newline)
+        router.copy()
+        router.pasteText()("ls")
+        router.pasteText()("one\ntwo")
+        router.attach([IncomingFile(data: .init(), name: "a.txt")])
+        #expect(router.pendingPaste == nil)
+        #expect(files == 0)
+        #expect(keys.sent == [])
+        #expect(connection.sent == [])
+        withExtendedLifetime(terminal) {}
     }
 
     @Test func aLinkShowsItsAddressFirst() {

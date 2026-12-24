@@ -15,6 +15,7 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
         let clock = Clock()
         let fleet: Fleet
         var connections: [PaneRef: RecordingConnection] = [:]
+        var conversations: [PaneRef: RecordingConversation] = [:]
         var seen: [String] = []
         private(set) var workspace: Workspace!
 
@@ -34,12 +35,16 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
                 let connection = RecordingConnection()
                 self?.connections[ref] = connection
                 return TerminalSession(ref: ref, connection: connection, snapshot: { Data() }, refresh: {}, onState: { _ in })
+            } makeConversation: { [weak self] ref in
+                let connection = RecordingConversation()
+                self?.conversations[ref] = connection
+                return ConversationSession(ref: ref, connection: connection, refresh: {})
             } onSeen: { [weak self] in self?.seen.append($0.session) }
             workspace.presentation = presentation
         }
 
         func open(_ numbers: Int...) { for number in numbers { workspace.openSession(ref(number)) } }
-        var roles: [TerminalSession.Role] { workspace.open.map { workspace.session(for: $0).role } }
+        var roles: [TerminalSession.Role] { workspace.open.map { workspace.session(for: $0).base.role } }
 
         func status(_ number: Int, _ state: SessionState, at time: TimeInterval = 0) {
             clock.now = Date(timeIntervalSince1970: time)
@@ -102,17 +107,17 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
         it.workspace.openSession(ref(1, server: "s2"))
         it.open(1, 9)
         await it.fleet.refresh()
-        #expect(it.workspace.session(for: ref(1, server: "s2")).phase == .connecting)
-        #expect(it.workspace.session(for: ref(1)).phase == .connecting)
+        #expect(it.workspace.terminal(for: ref(1, server: "s2"))?.phase == .connecting)
+        #expect(it.workspace.terminal(for: ref(1))?.phase == .connecting)
         #expect(it.workspace.drafts.isEmpty)
-        #expect(it.workspace.session(for: ref(9)).phase == .ended)
+        #expect(it.workspace.terminal(for: ref(9))?.phase == .ended)
         #expect(it.workspace.open.count == 3)
     }
 
     @Test func aReplacedSessionIsAnnounced() throws {
         let it = try Fixture()
         it.open(1)
-        it.workspace.session(for: ref(1)).end()
+        it.workspace.session(for: ref(1)).base.end()
         let changes = countChanges { _ = it.workspace.active }
         it.open(1)
         #expect(changes() == 1)
@@ -211,7 +216,7 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
         it.open(1, 2, 3, 4)
         it.workspace.presentation = .narrowHome
         it.workspace.preview = ref(6)
-        #expect(it.workspace.session(for: ref(6)).role == .watching)
+        #expect(it.workspace.terminal(for: ref(6))?.role == .watching)
         #expect(it.workspace.open == [ref(1), ref(2), ref(3), ref(4)])
         #expect(it.workspace.active == ref(4))
         #expect(it.connections.values.count { $0.log.last == "open" } == 4)
@@ -230,7 +235,7 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
         #expect(it.connections[ref(6)]?.log == ["open", "close"])
         it.workspace.presentation = .narrowHome
         it.open(6)
-        #expect(it.workspace.session(for: ref(6)).role == .active)
+        #expect(it.workspace.terminal(for: ref(6))?.role == .active)
     }
 
     @Test func swipingGoesToTheNeighbour() throws {
@@ -251,7 +256,7 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
         for presentation in [Presentation.narrowSession, .wide, .narrowSession, .wide] {
             it.workspace.presentation = presentation
         }
-        #expect(zip(sessions, it.workspace.open).allSatisfy { $0 === it.workspace.session(for: $1) })
+        #expect(zip(sessions, it.workspace.open).allSatisfy { $0.id == it.workspace.session(for: $1).id })
         #expect(it.workspace.active == ref(2))
         #expect(it.workspace.drafts[ref(2)]?.text == "half")
         #expect(it.connections[ref(1)]?.log == ["open"])
@@ -352,12 +357,12 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
         it.open(1)
         it.hub.set("servers/s1/sessions", .json("[]"))
         await it.fleet.refresh()
-        #expect(it.workspace.session(for: ref(1)).phase == .ended)
+        #expect(it.workspace.terminal(for: ref(1))?.phase == .ended)
         it.workspace.drafts[ref(1)] = Draft(text: "for the old one")
         it.hub.set("servers/s1/sessions", listing([("again", "%1")]))
         await it.fleet.refresh()
         it.open(1)
-        #expect(it.workspace.session(for: ref(1)).phase == .connecting)
+        #expect(it.workspace.terminal(for: ref(1))?.phase == .connecting)
         #expect(it.workspace.drafts.isEmpty)
         #expect(it.connections[ref(1)]?.log == ["open"])
     }

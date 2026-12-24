@@ -19,6 +19,47 @@ public enum Arrangement: Sendable {
     case focus
 }
 
+/// What is behind an open pane.
+@MainActor public enum OpenSession {
+    case terminal(TerminalSession), conversation(ConversationSession)
+
+    public var id: ObjectIdentifier { ObjectIdentifier(base) }
+
+    public var terminal: TerminalSession? {
+        if case .terminal(let session) = self { session } else { nil }
+    }
+
+    public var conversation: ConversationSession? {
+        if case .conversation(let session) = self { session } else { nil }
+    }
+
+    var base: any PaneSession {
+        switch self {
+        case .terminal(let session): session
+        case .conversation(let session): session
+        }
+    }
+}
+
+/// What terminals and conversations have in common.
+@MainActor protocol PaneSession: AnyObject {
+    var ref: PaneRef { get }
+    var role: TerminalSession.Role { get set }
+    var isEnded: Bool { get }
+    func suspend()
+    func resume()
+    func retryNow()
+    func end()
+}
+
+extension TerminalSession: PaneSession {
+    var isEnded: Bool { phase == .ended }
+}
+
+extension ConversationSession: PaneSession {
+    var isEnded: Bool { phase == .ended }
+}
+
 /// This device's open sessions: tiles when wide, tabs when narrow.
 @MainActor @Observable public final class Workspace {
     public private(set) var open: [PaneRef]
@@ -51,12 +92,15 @@ public enum Arrangement: Sendable {
     /// Most recent first.
     @ObservationIgnored private var recent: [PaneRef]
     @ObservationIgnored private var activeInGrid: PaneRef?
-    @ObservationIgnored private var sessions: [PaneRef: TerminalSession] = [:]
+    /// Observed, as one of the other kind can take a session's place while nothing
+    /// else changes.
+    private var sessions: [PaneRef: OpenSession] = [:]
     @ObservationIgnored private let client: HubClient
     @ObservationIgnored private let fleet: Fleet
     @ObservationIgnored private let states: SessionStates
     @ObservationIgnored private let settings: Settings
-    @ObservationIgnored private let makeSession: (PaneRef) -> TerminalSession
+    @ObservationIgnored private let makeTerminal: (PaneRef) -> TerminalSession
+    @ObservationIgnored private let makeConversation: (PaneRef) -> ConversationSession
     @ObservationIgnored private let onSeen: (SessionKey) -> Void
 
     private static let connectedWhenNarrow = 4
@@ -64,13 +108,15 @@ public enum Arrangement: Sendable {
     /// - Parameter onSeen: A session's result has been seen.
     public init(
         client: HubClient, fleet: Fleet, states: SessionStates, settings: Settings,
-        makeSession: @escaping (PaneRef) -> TerminalSession, onSeen: @escaping (SessionKey) -> Void
+        makeTerminal: @escaping (PaneRef) -> TerminalSession,
+        makeConversation: @escaping (PaneRef) -> ConversationSession, onSeen: @escaping (SessionKey) -> Void
     ) {
         self.client = client
         self.fleet = fleet
         self.states = states
         self.settings = settings
-        self.makeSession = makeSession
+        self.makeTerminal = makeTerminal
+        self.makeConversation = makeConversation
         self.onSeen = onSeen
         let restored = settings.openPanes
         open = restored
@@ -80,12 +126,20 @@ public enum Arrangement: Sendable {
         update()
     }
 
-    public func session(for ref: PaneRef) -> TerminalSession {
+    public func session(for ref: PaneRef) -> OpenSession {
         if let session = sessions[ref] { return session }
-        let session = makeSession(ref)
+        let session = isConversation(ref) ? OpenSession.conversation(makeConversation(ref)) : .terminal(makeTerminal(ref))
         sessions[ref] = session
         fleet.track(session)
         return session
+    }
+
+    public func terminal(for ref: PaneRef) -> TerminalSession? { session(for: ref).terminal }
+    public func conversation(for ref: PaneRef) -> ConversationSession? { session(for: ref).conversation }
+
+    /// Until the pane has been listed, what it was last time.
+    private func isConversation(_ ref: PaneRef) -> Bool {
+        fleet.row(for: ref).map { $0.pane.conversation != nil } ?? settings.conversationPanes.contains(ref)
     }
 
     /// The active session, unless the home list is in front of it.
@@ -111,7 +165,7 @@ public enum Arrangement: Sendable {
     // MARK: Changing what is open
 
     public func openSession(_ ref: PaneRef) {
-        if sessions[ref]?.phase == .ended {
+        if sessions[ref]?.base.isEnded == true {
             discard(ref)
             // Opening it again would otherwise change nothing for those watching.
             if active == ref { active = nil }
@@ -171,9 +225,10 @@ public enum Arrangement: Sendable {
         selectTile(index + 1 + offset)
     }
 
-    /// Only Claude's way of drawing code blocks is known.
+    /// Of the programs in terminals, only Claude's way of drawing code blocks is known.
     public func copiesCode(in ref: PaneRef) -> Bool {
-        settings.codeBlockButtons && fleet.row(for: ref)?.provider == .claude
+        guard settings.codeBlockButtons, let row = fleet.row(for: ref) else { return false }
+        return row.pane.conversation == nil && row.provider == .claude
     }
 
     // MARK: Writing to a session
@@ -190,8 +245,7 @@ public enum Arrangement: Sendable {
                 let previous = typedFiles[ref]?.last
                 typedFiles[ref, default: []].append(Attachment(file, after: previous, upload: upload) { [weak self] attachment, path in
                     guard let self else { return }
-                    let session = session(for: ref)
-                    guard session.takesText else { throw AttachmentError.notConnected }
+                    guard let session = terminal(for: ref), session.takesText else { throw AttachmentError.notConnected }
                     session.sendText(path + " ", submit: false)
                     remove(attachment, from: ref)
                 })
@@ -208,12 +262,23 @@ public enum Arrangement: Sendable {
         if typedFiles[ref]?.isEmpty == true { typedFiles[ref] = nil }
     }
 
-    /// Sends the message being written, which stays if it can't be sent now.
+    /// Sends the message being written, which stays if it can't be sent now. To a
+    /// conversation it stays until the host has it.
     public func sendDraft(_ ref: PaneRef) {
-        let session = session(for: ref)
-        guard let message = drafts[ref]?.message, session.takesText else { return }
-        session.sendText(message, submit: true)
-        drafts[ref] = nil
+        guard let sent = drafts[ref], let message = sent.message else { return }
+        switch session(for: ref) {
+        case .terminal(let session):
+            guard session.takesText else { return }
+            session.sendText(message, submit: true)
+            drafts[ref] = nil
+        case .conversation(let session):
+            session.send(message) { [weak self] in
+                self?.drafts[ref]?.takeAway(sent)
+                if self?.drafts[ref]?.isEmpty == true { self?.drafts[ref] = nil }
+            } takenBack: { [weak self] in
+                self?.drafts[ref, default: Draft()].putBack(sent)
+            }
+        }
     }
 
     // MARK: Layout
@@ -242,10 +307,13 @@ public enum Arrangement: Sendable {
     }
 
     private func update() {
-        for ref in open { session(for: ref).role = role(of: ref) }
+        for ref in open { session(for: ref).base.role = role(of: ref) }
         if let preview, !open.contains(preview) {
-            if presentation == .narrowHome { session(for: preview).role = .watching } else { discard(preview) }
+            if presentation == .narrowHome { session(for: preview).base.role = .watching } else { discard(preview) }
         }
+        // Assigning redraws everything that reads a setting.
+        let conversations = open.filter(isConversation)
+        if settings.conversationPanes != conversations { settings.conversationPanes = conversations }
         updateFocus()
     }
 
@@ -263,8 +331,13 @@ public enum Arrangement: Sendable {
 
     private func listed(_ serverID: String) {
         states.keep(only: Set(fleet.rows.map(\.key)), on: serverID)
+        // An ended one stays as it is: its id may belong to another session by now.
+        let switched = sessions.filter { ref, session in
+            ref.serverID == serverID && !session.base.isEnded && (session.conversation != nil) != isConversation(ref)
+        }
+        for ref in switched.keys { discard(ref) }
         // Status goes by session name, so a rename moves the focus along.
-        updateFocus()
+        if switched.isEmpty { updateFocus() } else { update() }
     }
 
     private func updateFocus() {
@@ -278,10 +351,10 @@ public enum Arrangement: Sendable {
 
     // MARK: Lifecycle
 
-    /// Closing the terminals gives their sizes back to other devices.
-    public func suspend() { sessions.values.forEach { $0.suspend() } }
-    public func resume() { sessions.values.forEach { $0.resume() } }
-    public func retryNow() { sessions.values.forEach { $0.retryNow() } }
+    /// Closing the connections gives their sizes back to other devices.
+    public func suspend() { sessions.values.forEach { $0.base.suspend() } }
+    public func resume() { sessions.values.forEach { $0.base.resume() } }
+    public func retryNow() { sessions.values.forEach { $0.base.retryNow() } }
 
     /// For signing out. The list stays, for signing in again.
     public func closeAll() {
@@ -290,10 +363,10 @@ public enum Arrangement: Sendable {
     }
 
     private func discard(_ ref: PaneRef) {
-        let session = sessions.removeValue(forKey: ref)
+        let session = sessions.removeValue(forKey: ref)?.base
         session?.role = .closed
         // tmux starts its numbering over, so a new session can have an old id.
-        if session?.phase == .ended { dropDraft(ref) }
+        if session?.isEnded == true { dropDraft(ref) }
         fleet.untrack(ref)
         typedFiles.removeValue(forKey: ref)?.forEach { $0.cancel() }
     }

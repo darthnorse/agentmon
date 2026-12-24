@@ -24,7 +24,7 @@ import TestSupport
         let session = TerminalSession(
             ref: ref, connection: connection, snapshot: { Data() }, refresh: {}, onState: { _ in })
         session.role = .active
-        fleet.track(session)
+        fleet.track(.terminal(session))
         return (session, connection)
     }
 

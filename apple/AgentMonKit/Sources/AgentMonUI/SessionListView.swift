@@ -64,10 +64,14 @@ struct SessionListView: View {
         .background(Palette.background)
         .onChange(of: workspace.longestBlocked.flatMap { $0.pane.size == nil ? nil : $0.ref }, initial: true) {
             workspace.preview = $1
+        }
+        .onChange(of: previewed.map(ObjectIdentifier.init), initial: true) {
             // Nothing is drawn, or read back, without it.
-            if let ref = $1 { _ = TerminalHost.host(for: workspace.session(for: ref)) }
+            if let previewed { _ = TerminalHost.host(for: previewed) }
         }
     }
+
+    private var previewed: TerminalSession? { workspace.preview.flatMap(workspace.terminal) }
 }
 
 extension AppModel {

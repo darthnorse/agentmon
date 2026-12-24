@@ -23,6 +23,7 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         let url: String
         let headers: [String: String]
         let body: String
+        var timeout: TimeInterval = 0
     }
 
     final class Script: Sendable {
@@ -73,7 +74,8 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
             method: request.httpMethod ?? "",
             url: url.absoluteString,
             headers: request.allHTTPHeaderFields ?? [:],
-            body: request.httpBodyStream.map(Self.read) ?? ""
+            body: request.httpBodyStream.map(Self.read) ?? "",
+            timeout: request.timeoutInterval
         ))
         guard reply.delay == 0 else {
             DispatchQueue.global().asyncAfter(deadline: .now() + reply.delay) { [self] in deliver(reply, from: url) }
@@ -114,11 +116,12 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
 /// What a server's list of sessions looks like.
 func listing(
     _ sessions: [(name: String, pane: String)], server: String = "s1", command: String = "bash",
-    delay: TimeInterval = 0
+    conversation: String? = nil, delay: TimeInterval = 0
 ) -> StubURLProtocol.Reply {
+    let kind = conversation.map { #","conversation":"\#($0)""# } ?? ""
     let sessions = sessions.map {
         #"{"name":"\#($0.name)","server":"\#(server)","target":"default","cwd":"/","command":"bash","#
-            + #""windows":[{"id":"@1","index":"0","name":"w","panes":[{"id":"\#($0.pane)","command":"\#(command)","cwd":"/","width":200,"height":50}]}]}"#
+            + #""windows":[{"id":"@1","index":"0","name":"w","panes":[{"id":"\#($0.pane)","command":"\#(command)","cwd":"/","width":200,"height":50\#(kind)}]}]}"#
     }
     return StubURLProtocol.Reply(body: "[\(sessions.joined(separator: ","))]", delay: delay)
 }

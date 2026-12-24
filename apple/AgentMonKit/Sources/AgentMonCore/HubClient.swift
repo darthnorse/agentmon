@@ -23,6 +23,8 @@ extension HubError: LocalizedError {
 public actor HubClient {
     private static let cookieName = "agentmon_session"
     private static let requestTimeout: TimeInterval = 20
+    /// The hub allows 25 seconds for the switch, then 20 for listing the session.
+    private static let viewTimeout: TimeInterval = 50
     // Both as in shared/upload.go.
     private static let uploadTimeout: TimeInterval = 300
     private static let maxUploadMB = 50
@@ -95,11 +97,28 @@ public actor HubClient {
         try await get(["servers", serverID, "sessions"])
     }
 
-    public func createSession(serverID: String, name: String, cwd: String?, command: String?) async throws -> Session {
-        struct Body: Encodable { let name: String, cwd, command: String? }
+    /// - Parameters:
+    ///   - agent: Makes the session a conversation, which takes no command.
+    ///   - skipChecks: Else the conversation starts in the host's own mode.
+    public func createSession(
+        serverID: String, name: String, cwd: String?, command: String?, agent: Provider? = nil, skipChecks: Bool = false
+    ) async throws -> Session {
+        struct Body: Encodable { let name: String, cwd, command: String?, agent: Provider?, skipChecks: Bool? }
         let (data, response) = try await post(
-            ["servers", serverID, "sessions"], body: Body(name: name, cwd: cwd, command: command))
+            ["servers", serverID, "sessions"],
+            body: Body(name: name, cwd: cwd, command: command, agent: agent, skipChecks: skipChecks ? true : nil))
         return try decode(data, response)
+    }
+
+    /// Goes on with the session as a conversation or as a terminal. A conversation
+    /// that is asked for again starts again.
+    /// - Parameter stop: Also while the agent works or waits. Else that is refused.
+    public func setView(_ key: SessionKey, conversation: Bool, stop: Bool) async throws {
+        struct Body: Encodable { let name, view: String, stop: Bool? }
+        try await post(
+            ["servers", key.serverID, "sessions", "view"], query: ["target": key.target],
+            body: Body(name: key.session, view: conversation ? "conversation" : "terminal", stop: stop ? true : nil),
+            timeout: Self.viewTimeout)
     }
 
     public func renameSession(_ key: SessionKey, to name: String) async throws -> Session {
@@ -186,10 +205,13 @@ public actor HubClient {
 
     @discardableResult
     private func post(
-        _ path: [String], query: [String: String] = [:], body: (any Encodable)? = nil, keepsToken: Bool = false
+        _ path: [String], query: [String: String] = [:], body: (any Encodable)? = nil, keepsToken: Bool = false,
+        timeout: TimeInterval = requestTimeout
     ) async throws -> (Data, HTTPURLResponse) {
         try await refreshingCSRF {
-            try await send(try request(path: path, query: query, method: "POST"), body: body, keepsToken: keepsToken)
+            var request = try request(path: path, query: query, method: "POST")
+            request.timeoutInterval = timeout
+            return try await send(request, body: body, keepsToken: keepsToken)
         }
     }
 

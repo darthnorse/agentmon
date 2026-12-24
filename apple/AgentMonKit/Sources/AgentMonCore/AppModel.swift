@@ -33,6 +33,7 @@ import Observation
     @ObservationIgnored private let configuration: URLSessionConfiguration
     @ObservationIgnored private let makeTokens: (HubAddress) -> any TokenStore
     @ObservationIgnored private let makeConnection: @MainActor (PaneRef, HubClient) -> any TerminalConnecting
+    @ObservationIgnored private let makeConversation: @MainActor (PaneRef, HubClient) -> any ConversationConnecting
 
     public init(
         settings: Settings = Settings(), allowLocalHTTP: Bool = AppModel.isDebugBuild,
@@ -40,6 +41,9 @@ import Observation
         makeTokens: @escaping (HubAddress) -> any TokenStore = { KeychainTokenStore(address: $0) },
         makeConnection: @escaping @MainActor (PaneRef, HubClient) -> any TerminalConnecting = {
             TerminalConnection(ref: $0, client: $1)
+        },
+        makeConversation: @escaping @MainActor (PaneRef, HubClient) -> any ConversationConnecting = {
+            ConversationConnection(ref: $0, client: $1)
         }
     ) {
         self.settings = settings
@@ -47,6 +51,7 @@ import Observation
         self.configuration = configuration
         self.makeTokens = makeTokens
         self.makeConnection = makeConnection
+        self.makeConversation = makeConversation
         states.onAlert = { [weak self] in self?.alert($0, $1) }
     }
 
@@ -84,6 +89,7 @@ import Observation
         let address = client.address.url.absoluteString
         if address != settings.hubAddress {
             settings.openPanes = []
+            settings.conversationPanes = []
             drafts = [:]
         }
         settings.hubAddress = address
@@ -116,7 +122,9 @@ import Observation
         fleet.onUnauthorized = { [weak self] in self?.expired(client) }
         self.fleet = fleet
         workspace = Workspace(client: client, fleet: fleet, states: states, settings: settings) { [unowned self] in
-            makeSession($0, client: client, fleet: fleet)
+            makeTerminal($0, client: client, fleet: fleet)
+        } makeConversation: { [unowned self] in
+            makeConversation($0, client: client, fleet: fleet)
         } onSeen: { [weak self] in
             self?.markSeen($0)
         }
@@ -257,12 +265,20 @@ import Observation
 
     private func row(for key: SessionKey) -> SessionRow? { fleet?.rows.first { $0.key == key } }
 
-    private func makeSession(_ ref: PaneRef, client: HubClient, fleet: Fleet) -> TerminalSession {
+    private func makeTerminal(_ ref: PaneRef, client: HubClient, fleet: Fleet) -> TerminalSession {
         let session = TerminalSession(
             ref: ref, connection: makeConnection(ref, client),
             snapshot: { try await TerminalConnection.snapshot(of: ref, client: client) },
             refresh: { [weak fleet] in Task { await fleet?.refresh(serverID: ref.serverID) } },
             onState: { [weak self] in self?.receive(.change($0)) })
+        if isSuspended { session.suspend() }
+        return session
+    }
+
+    private func makeConversation(_ ref: PaneRef, client: HubClient, fleet: Fleet) -> ConversationSession {
+        let session = ConversationSession(
+            ref: ref, connection: makeConversation(ref, client),
+            refresh: { [weak fleet] in Task { await fleet?.refresh(serverID: ref.serverID) } })
         if isSuspended { session.suspend() }
         return session
     }

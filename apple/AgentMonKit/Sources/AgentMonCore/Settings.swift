@@ -48,8 +48,21 @@ import Observation
         set { set(newValue, "hubAddress") }
     }
     public var openPanes: [PaneRef] {
-        get { value("openPanes").flatMap { try? JSONDecoder().decode([PaneRef].self, from: $0) } ?? [] }
-        set { set(try? JSONEncoder().encode(newValue), "openPanes") }
+        get { panes("openPanes") }
+        set { setPanes(newValue, "openPanes") }
+    }
+    /// Those of the open panes that were conversations when last listed.
+    public var conversationPanes: [PaneRef] {
+        get { panes("conversationPanes") }
+        set { setPanes(newValue, "conversationPanes") }
+    }
+
+    private func panes(_ key: String) -> [PaneRef] {
+        value(key).flatMap { try? JSONDecoder().decode([PaneRef].self, from: $0) } ?? []
+    }
+
+    private func setPanes(_ panes: [PaneRef], _ key: String) {
+        set(try? JSONEncoder().encode(panes), key)
     }
 
     private func value<Value>(_ key: String) -> Value? {

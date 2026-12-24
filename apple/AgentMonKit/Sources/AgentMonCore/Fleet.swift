@@ -2,7 +2,8 @@ import Foundation
 import Observation
 
 /// Every server and session, kept fresh by listing them again and again. Open
-/// terminals learn their size, and that their pane has gone, from the same lists.
+/// sessions learn that their pane has gone, and terminals their size, from the same
+/// lists.
 @MainActor @Observable public final class Fleet {
     public private(set) var servers: [ServerSummary] = []
     /// The hub can't be reached. The last known sessions stay listed.
@@ -16,7 +17,7 @@ import Observation
     private var sessions: [String: [Session]] = [:]
     @ObservationIgnored private var serversListedAt = Date.distantPast
     @ObservationIgnored private var listedAt: [String: Date] = [:]
-    @ObservationIgnored private var tracked: [PaneRef: TerminalSession] = [:]
+    @ObservationIgnored private var tracked: [PaneRef: any PaneSession] = [:]
     @ObservationIgnored private var loop: Task<Void, Never>?
     /// Servers asked by the loop that have yet to answer. One that is asleep takes
     /// longer to fail than the time between two rounds.
@@ -39,7 +40,8 @@ import Observation
         return nil
     }
 
-    public func track(_ session: TerminalSession) {
+    public func track(_ session: OpenSession) {
+        let session = session.base
         tracked[session.ref] = session
         if listedAt[session.ref.serverID] != nil { report(to: session) }
     }
@@ -128,12 +130,9 @@ import Observation
         }
     }
 
-    private func report(to session: TerminalSession) {
-        if let row = row(for: session.ref) {
-            session.reported(row, requestedAt: listedAt[session.ref.serverID]!)
-        } else {
-            session.end()
-        }
+    private func report(to session: any PaneSession) {
+        guard let row = row(for: session.ref) else { return session.end() }
+        (session as? TerminalSession)?.reported(row, requestedAt: listedAt[session.ref.serverID]!)
     }
 
     private func fail(_ error: any Error) {

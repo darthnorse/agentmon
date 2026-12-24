@@ -151,6 +151,41 @@ private let key = SessionKey(serverID: "s1", target: "default", session: "api")
         #expect(sent[2].body == #"{"from":"a","to":"b"}"#)
     }
 
+    @Test func startingAConversationCanSkipTheChecks() async throws {
+        let session = #"{"name":"b","server":"s1","target":"work","cwd":"/","command":"claude","windows":[]}"#
+        let hub = try hub(
+            .json(session), .json(session), .json(#"{"error":"codex was not found on this host"}"#, status: 400))
+        _ = try await hub.client.createSession(serverID: "s1", name: "b", cwd: nil, command: nil, agent: .claude, skipChecks: true)
+        _ = try await hub.client.createSession(serverID: "s1", name: "b", cwd: nil, command: nil, agent: .codex, skipChecks: false)
+        await #expect(throws: HubError.rejected(status: 400, message: "codex was not found on this host")) {
+            try await hub.client.createSession(serverID: "s1", name: "b", cwd: nil, command: nil, agent: .codex)
+        }
+        #expect(hub.script.received.prefix(2).map(\.body) == [
+            #"{"agent":"claude","name":"b","skipChecks":true}"#, #"{"agent":"codex","name":"b"}"#,
+        ])
+    }
+
+    @Test func switchingTheView() async throws {
+        let session = #"{"name":"api","server":"s1","target":"default","cwd":"/","command":"claude","windows":[]}"#
+        let hub = try hub(.json(session, status: 201), .json(session, status: 201))
+        try await hub.client.setView(key, conversation: true, stop: false)
+        try await hub.client.setView(key, conversation: false, stop: true)
+        let sent = hub.script.received
+        #expect(sent.allSatisfy { $0.url.hasSuffix("/api/v1/servers/s1/sessions/view?target=default") })
+        #expect(sent.map(\.body) == [
+            #"{"name":"api","view":"conversation"}"#, #"{"name":"api","stop":true,"view":"terminal"}"#,
+        ])
+        #expect(sent.allSatisfy { $0.timeout > 45 }, "25 s for the switch, 20 s for the list after it")
+    }
+
+    @Test(arguments: [409, 501, 502]) func whyTheViewStayedIsPassedOn(status: Int) async throws {
+        let hub = try hub(.json(#"{"error":"The agent is working."}"#, status: status))
+        let error = await #expect(throws: HubError.self) {
+            try await hub.client.setView(key, conversation: true, stop: false)
+        }
+        #expect(error?.localizedDescription == "The agent is working.")
+    }
+
     @Test func buildsWebSocketRequests() async throws {
         let hub = try hub()
         let request = try await hub.client.request(

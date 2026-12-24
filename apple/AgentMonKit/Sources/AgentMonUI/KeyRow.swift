@@ -1,7 +1,7 @@
 import AgentMonCore
 import SwiftUI
 
-/// The keys a phone keyboard lacks. Always acts on the active session.
+/// The keys a phone keyboard lacks. Always acts on the active terminal.
 struct KeyRow: View {
     static let height: CGFloat = 48
 
@@ -39,7 +39,7 @@ struct KeyRow: View {
     }
 
     private func key(_ title: String, _ name: String, _ key: TerminalKey) -> some View {
-        Button { router.session?.press(key) } label: { Text(title) }
+        Button { router.terminal?.press(key) } label: { Text(title) }
             .buttonStyle(KeyStyle())
             .accessibilityLabel(name)
     }
@@ -55,8 +55,8 @@ struct KeyRow: View {
     }
 
     private var control: some View {
-        let isArmed = router.session?.ctrlArmed ?? false
-        return Button { router.session?.ctrlArmed.toggle() } label: { Text("Ctrl") }
+        let isArmed = router.terminal?.ctrlArmed ?? false
+        return Button { router.terminal?.ctrlArmed.toggle() } label: { Text("Ctrl") }
             .buttonStyle(KeyStyle(isOn: isArmed))
             .accessibilityLabel("Control")
             .accessibilityAddTraits(isArmed ? .isSelected : [])

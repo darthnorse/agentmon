@@ -132,6 +132,19 @@ import TestSupport
         #expect(old.view.superview == nil)
     }
 
+    @Test func aConversationMadeActiveTakesTheKeyboardFromTheTerminal() {
+        let (host, session, _) = open()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [], backing: .buffered, defer: true)
+        window.contentView?.addSubview(host.view)
+        let router = InputRouter()
+        router.session = .terminal(session)
+        host.router = router
+        host.focus()
+        #expect(window.firstResponder === host.view)
+        router.session = .conversation(ConversationSession(ref: testRef, connection: RecordingConversation(), refresh: {}))
+        #expect(window.firstResponder === window)
+    }
+
     @Test func aResetWhileScrolledUpFollowsTheOutputAgain() {
         let (host, _, _) = open()
         let lines = (1...100).map { "line \($0)" }.joined(separator: "\r\n")

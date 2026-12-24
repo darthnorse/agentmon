@@ -69,9 +69,10 @@ struct HomePreview: View {
         }
     }
 
-    /// Nil for an older agent, which doesn't say how wide its lines are.
+    /// Nil for a conversation, and for an older agent, which doesn't say how wide its
+    /// lines are.
     private var session: TerminalSession? {
-        row.pane.size != nil && workspace.preview == row.ref ? workspace.session(for: row.ref) : nil
+        row.pane.size != nil && workspace.preview == row.ref ? workspace.terminal(for: row.ref) : nil
     }
 
     private var isDrawn: Bool { session?.isDrawn == true }

@@ -1,6 +1,6 @@
 /// The agent running in a pane, recognised by its exact process name. A wrapped
 /// install (npm runs as `node`) gets no tag rather than a guessed one.
-public enum Provider: String, Sendable {
+public enum Provider: String, Codable, Sendable {
     case claude, codex
 
     public init?(command: String) {
@@ -18,7 +18,7 @@ public struct SessionRow: Hashable, Sendable, Identifiable {
     public var ref: PaneRef { PaneRef(serverID: server.id, target: session.target, paneID: pane.id) }
     public var key: SessionKey { SessionKey(serverID: server.id, target: session.target, session: session.name) }
     /// From this pane, not `session.command`, which names tmux's active pane.
-    public var provider: Provider? { Provider(command: pane.command) }
+    public var provider: Provider? { pane.conversation ?? Provider(command: pane.command) }
 }
 
 /// One row per session, showing its first pane, in server order.

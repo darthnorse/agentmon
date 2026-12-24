@@ -22,7 +22,9 @@ struct WideLayout: View {
                         // Only as far as the active tile needs, or one at the top
                         // would leave the screen.
                         stage.offset(y: -max(0, lift - spaceBelow))
-                        if let active = workspace.active {
+                        // Also below a conversation, or selecting one would resize
+                        // the terminals.
+                        if let active = workspace.active, workspace.open.contains(where: { workspace.terminal(for: $0) != nil }) {
                             MessageBox(app: app, workspace: workspace, ref: active)
                                 .background(Palette.background)
                                 .offset(y: -lift)

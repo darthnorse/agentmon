@@ -54,7 +54,8 @@ func appCommand(digit: Int?, characters: String, modifiers: EventModifiers) -> A
     return Shortcut.terminal.first { $0.key == characters && $0.modifiers == modifiers }?.command
 }
 
-/// Sends the key row, hardware shortcuts and pastes to the active session.
+/// Sends the key row, hardware shortcuts and pastes to the active session, if that
+/// is a terminal.
 @MainActor @Observable final class InputRouter {
     struct PendingPaste {
         let text: String
@@ -66,7 +67,11 @@ func appCommand(digit: Int?, characters: String, modifiers: EventModifiers) -> A
         }
     }
 
-    var session: TerminalSession?
+    var session: OpenSession? {
+        // Or what is typed next would go on to the terminal that was active before.
+        didSet { if session?.conversation != nil { TerminalHost.releaseKeyboard(of: self) } }
+    }
+    var terminal: TerminalSession? { session?.terminal }
     var pendingPaste: PendingPaste?
     /// What a link says on screen needn't be where it leads.
     var pendingLink: URL?
@@ -77,8 +82,8 @@ func appCommand(digit: Int?, characters: String, modifiers: EventModifiers) -> A
 
     func perform(_ command: AppCommand) {
         switch command {
-        case .esc: session?.press(.esc)
-        case .newline: session?.press(.newline)
+        case .esc: terminal?.press(.esc)
+        case .newline: terminal?.press(.newline)
         case .selectTile(let number): onSelectTile?(number)
         case .copy: copy()
         case .paste: pasteClipboard()
@@ -87,24 +92,24 @@ func appCommand(digit: Int?, characters: String, modifiers: EventModifiers) -> A
     }
 
     func copy() {
-        guard let session else { return }
-        TerminalHost.host(for: session).copySelection()
+        guard let terminal else { return }
+        TerminalHost.host(for: terminal).copySelection()
     }
 
     func pasteClipboard() { Clipboard.read(onFiles: attach, onText: pasteText()) }
 
     func attach(_ files: [IncomingFile]) {
-        if let session { onFiles?(files, session) }
+        if let terminal { onFiles?(files, terminal) }
     }
 
     /// Text can take a while to arrive, and another session may be active by then.
     func pasteText() -> @MainActor (String) -> Void {
-        { [weak self, session] text in
-            guard let self, let session else { return }
+        { [weak self, terminal] text in
+            guard let self, let terminal else { return }
             if needsPasteConfirmation(text) {
-                pendingPaste = PendingPaste(text: text, session: session)
+                pendingPaste = PendingPaste(text: text, session: terminal)
             } else {
-                session.sendText(text, submit: false)
+                terminal.sendText(text, submit: false)
             }
         }
     }

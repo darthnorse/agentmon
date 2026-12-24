@@ -167,6 +167,19 @@ extension TerminalContainer {
         #endif
     }
 
+    /// Takes the keyboard from the terminal that has it, in the window of this router.
+    static func releaseKeyboard(of router: InputRouter) {
+        #if os(macOS)
+            for window in NSApplication.shared.windows {
+                if let view = window.firstResponder as? SessionTerminalView, view.router === router {
+                    window.makeFirstResponder(nil)
+                }
+            }
+        #else
+            if let view = SessionTerminalView.typing, view.router === router { _ = view.resignFirstResponder() }
+        #endif
+    }
+
     func focus() {
         #if os(macOS)
             view.window?.makeFirstResponder(view)
@@ -284,7 +297,7 @@ extension TerminalContainer {
 }
 
 final class SessionTerminalView: TerminalView {
-    private weak var router: InputRouter?
+    fileprivate weak var router: InputRouter?
     var onFocus: (() -> Void)?
     var onSelection: (() -> Void)?
 

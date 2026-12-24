@@ -44,6 +44,28 @@ private func decode<T: Decodable>(_ json: String, as type: T.Type = T.self) thro
         #expect(session.windows[0].panes[0].size == nil)
     }
 
+    @Test func decodesWhatCanBeAConversation() throws {
+        let session: Session = try decode("""
+        {"name":"api","server":"s1","target":"default","cwd":"/","command":"claude","canConverse":true,"mode":"acceptEdits",
+         "windows":[{"id":"@1","index":"0","name":"main","panes":[
+          {"id":"%1","command":"agentmon-agent","cwd":"/","conversation":"claude"},
+          {"id":"%2","command":"agentmon-agent","cwd":"/","conversation":"other"},
+          {"id":"%3","command":"claude","cwd":"/"}]}]}
+        """)
+        #expect(session.canConverse == true)
+        #expect(session.mode == "acceptEdits")
+        #expect(session.windows[0].panes.map(\.conversation) == [.claude, nil, nil])
+    }
+
+    @Test(arguments: [
+        ("", nil), (#","conversations":[]"#, []), (#","conversations":["other"]"#, []),
+        (#","conversations":["claude","other","codex"]"#, [.claude, .codex]),
+    ] as [(String, [Provider]?)])
+    func anAgentTooOldForConversationsIsNotOneWithoutPrograms(field: String, expected: [Provider]?) throws {
+        let server: ServerSummary = try decode(#"{"id":"s1","name":"one","labels":[],"enabled":true\#(field)}"#)
+        #expect(server.conversations == expected)
+    }
+
     @Test func nullListsAreEmpty() throws {
         let session: Session = try decode(#"{"name":"a","server":"s","target":"t","cwd":"","command":"","windows":null}"#)
         #expect(session.windows.isEmpty)

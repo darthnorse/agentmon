@@ -13,6 +13,7 @@ private let expired = StubURLProtocol.Reply.json(#"{"error":"unauthorized"}"#, s
         let tokens: MemoryTokenStore
         let defaults = UserDefaults(suiteName: UUID().uuidString)!
         var connections: [RecordingConnection] = []
+        var conversations: [RecordingConversation] = []
         private(set) var app: AppModel!
 
         init(token: String? = "T", savedAddress: Bool = true) {
@@ -32,6 +33,11 @@ private let expired = StubURLProtocol.Reply.json(#"{"error":"unauthorized"}"#, s
                 makeConnection: { [weak self] _, _ in
                     let connection = RecordingConnection()
                     self?.connections.append(connection)
+                    return connection
+                },
+                makeConversation: { [weak self] _, _ in
+                    let connection = RecordingConversation()
+                    self?.conversations.append(connection)
                     return connection
                 })
         }
@@ -109,11 +115,14 @@ private let expired = StubURLProtocol.Reply.json(#"{"error":"unauthorized"}"#, s
         let it = Fixture(token: nil)
         it.hub.set("auth/login", .json(me, headers: ["Set-Cookie": "agentmon_session=N; Path=/"]))
         it.app.settings.openPanes = [testRef]
+        it.app.settings.conversationPanes = [testRef]
         try await it.app.signIn(address: it.hub.host, username: "dev", password: "p")
         #expect(it.app.settings.openPanes == [testRef])
+        #expect(it.app.settings.conversationPanes == [testRef])
         it.app.settings.hubAddress = "https://other.example"
         try await it.app.signIn(address: it.hub.host, username: "dev", password: "p")
         #expect(it.app.settings.openPanes == [])
+        #expect(it.app.settings.conversationPanes == [])
     }
 
     @Test func aSessionOpenedInTheBackgroundWaits() async throws {
@@ -125,6 +134,19 @@ private let expired = StubURLProtocol.Reply.json(#"{"error":"unauthorized"}"#, s
         #expect(it.connections.last?.log == [])
         it.app.enteredForeground()
         #expect(it.connections.last?.log == ["open"])
+    }
+
+    @Test func aConversationOpenedInTheBackgroundWaits() async throws {
+        let it = Fixture()
+        it.hub.set("servers/s1/sessions", listing([("api", "%1")], conversation: "codex"))
+        await it.app.launch()
+        try await eventually { it.app.fleet?.rows.isEmpty == false }
+        it.app.enteredBackground()
+        it.app.workspace?.openSession(testRef)
+        #expect(it.conversations.map(\.log) == [[]])
+        it.app.enteredForeground()
+        #expect(it.conversations.map(\.log) == [["open"]])
+        #expect(it.connections.isEmpty)
     }
 
     @Test func theListCountsAfterTheBackground() async throws {

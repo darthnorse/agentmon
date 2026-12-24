@@ -86,6 +86,15 @@ import Testing
         }
     }
 
+    @Test(arguments: [("claude", "node", Provider.claude), ("codex", "claude", .codex), (nil, "claude", .claude), (nil, "node", nil)])
+    func aConversationNamesItsProvider(conversation: String?, command: String, expected: Provider?) {
+        let pane = Pane(
+            id: "%1", command: command, cwd: "/", width: nil, height: nil,
+            conversation: conversation.flatMap(Provider.init(rawValue:)))
+        let row = SessionRow(server: server, session: session("a", windows: []), pane: pane, paneCount: 1)
+        #expect(row.provider == expected)
+    }
+
     @Test func keysDoNotCollide() {
         #expect(SessionKey(serverID: "s", target: "a", session: "b c") != SessionKey(serverID: "s", target: "a b", session: "c"))
     }
