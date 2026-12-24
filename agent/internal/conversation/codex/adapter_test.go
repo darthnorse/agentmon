@@ -592,7 +592,7 @@ func TestPlanningKeepsThePermissionsChosenLast(t *testing.T) {
 	const chosen = "on-request/workspace-write"
 	for _, earlier := range []bool{false, true} {
 		for _, restart := range []bool{false, true} {
-			a := standinWithLog(t, conversation.Start{Mode: skipsChecks})
+			a := standinWithLog(t, conversation.Start{Mode: SkipsChecks})
 			turns := 0
 			if earlier {
 				a.Say("hello")

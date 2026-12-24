@@ -6,10 +6,15 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"agentmon/agent/internal/config"
+	"agentmon/agent/internal/conversation"
+	"agentmon/agent/internal/conversation/claude"
+	"agentmon/agent/internal/conversation/codex"
 	"agentmon/agent/internal/report"
 	"agentmon/agent/internal/state"
 	"agentmon/agent/internal/tmux"
@@ -112,6 +117,42 @@ const maxCreateBody = 8 << 10 // 8 KiB
 // arguments.
 type SessionCreator func(ctx context.Context, socket, name, cwd, command string) error
 
+// Conversations is what the handlers need to run conversations on this host.
+type Conversations struct {
+	Program string          // path of the agent itself, which their panes run
+	Sockets string          // folder of their sockets
+	Found   func() []string // which of claude and codex the host has
+	// Create is SessionCreator for a conversation: production binds
+	// tmux.CreateConversation + tmux.ExecRunner.
+	Create func(ctx context.Context, socket, name, cwd, command string, m tmux.Mark) error
+}
+
+func (c Conversations) create(ctx context.Context, socket, name, folder, agent, mode string) error {
+	mark := tmux.Mark{Agent: agent, Socket: filepath.Join(c.Sockets, conversation.NewID()[:8]+".sock")}
+	command := conversation.PaneCommand(c.Program, mark, conversation.Start{Folder: folder, Mode: mode}, nil)
+	return c.Create(ctx, socket, name, folder, command, mark)
+}
+
+// uncheckedModes has the mode of each agent that skips all checks.
+var uncheckedModes = map[string]string{"claude": claude.SkipsChecks, "codex": codex.SkipsChecks}
+
+// refusal is why no conversation can be created as asked, or empty.
+func (c Conversations) refusal(req shared.CreateSessionRequest) string {
+	switch {
+	case req.Agent == "" && req.SkipChecks:
+		return "skipChecks needs an agent"
+	case req.Agent == "":
+		return ""
+	case req.Command != "":
+		return "choose an agent or a command"
+	case uncheckedModes[req.Agent] == "":
+		return "unknown agent"
+	case !slices.Contains(c.Found(), req.Agent):
+		return req.Agent + " was not found on this host"
+	}
+	return ""
+}
+
 // CreateSessionHandler serves POST /sessions?target=<label>. It is the agent's
 // exec boundary for session creation (§12.2 / §13.6): the body's name is
 // re-validated against the shared charset rule, a non-empty command is executed
@@ -120,9 +161,10 @@ type SessionCreator func(ctx context.Context, socket, name, cwd, command string)
 // this adds no new capability), the target resolves via config, and the requested
 // cwd is allow-listed against cfg.SessionDirs (defaulting to the agent user's home)
 // before any tmux invocation. The SessionCreator does the actual no-shell exec.
+// A body with an agent creates a conversation instead.
 // On success it returns 200 {"name":...}; the hub re-lists and returns the full
 // Session.
-func CreateSessionHandler(cfg config.Config, create SessionCreator) http.HandlerFunc {
+func CreateSessionHandler(cfg config.Config, create SessionCreator, conversations Conversations) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, maxCreateBody)
 		var req shared.CreateSessionRequest
@@ -140,6 +182,10 @@ func CreateSessionHandler(cfg config.Config, create SessionCreator) http.Handler
 			writeJSONError(w, http.StatusBadRequest, "command contains invalid bytes")
 			return
 		}
+		if refusal := conversations.refusal(req); refusal != "" {
+			writeJSONError(w, http.StatusBadRequest, refusal)
+			return
+		}
 		t, ok := cfg.ResolveTarget(r.URL.Query().Get("target"))
 		if !ok {
 			writeJSONError(w, http.StatusNotFound, "unknown target")
@@ -152,7 +198,16 @@ func CreateSessionHandler(cfg config.Config, create SessionCreator) http.Handler
 		}
 		ctx, cancel := withTmuxTimeout(r)
 		defer cancel()
-		if err := create(ctx, t.SocketName, req.Name, cwd, req.Command); err != nil {
+		if req.Agent == "" {
+			err = create(ctx, t.SocketName, req.Name, cwd, req.Command)
+		} else {
+			mode := ""
+			if req.SkipChecks {
+				mode = uncheckedModes[req.Agent]
+			}
+			err = conversations.create(ctx, t.SocketName, req.Name, cwd, req.Agent, mode)
+		}
+		if err != nil {
 			if errors.Is(err, tmux.ErrSessionExists) {
 				writeJSONError(w, http.StatusConflict, "a session with that name already exists")
 				return

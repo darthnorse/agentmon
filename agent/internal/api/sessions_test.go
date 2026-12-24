@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,11 +9,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"agentmon/agent/internal/config"
+	"agentmon/agent/internal/conversation"
 	"agentmon/agent/internal/state"
 	"agentmon/agent/internal/tmux"
 	"agentmon/shared"
@@ -274,7 +278,7 @@ func TestCreateSessionHandlerValid(t *testing.T) {
 		gotSocket, gotName, gotCwd = socket, name, cwd
 		return nil
 	}
-	h := CreateSessionHandler(createTestCfg(dir), create)
+	h := CreateSessionHandler(createTestCfg(dir), create, Conversations{})
 
 	body := `{"name":"proj","cwd":"` + sub + `"}`
 	req := httptest.NewRequest(http.MethodPost, "/sessions?target=default", strings.NewReader(body))
@@ -307,7 +311,7 @@ func TestCreateSessionHandlerEmptyCwdDefaultsToFirstRoot(t *testing.T) {
 		gotCwd = cwd
 		return nil
 	}
-	h := CreateSessionHandler(createTestCfg(dir), create)
+	h := CreateSessionHandler(createTestCfg(dir), create, Conversations{})
 	req := httptest.NewRequest(http.MethodPost, "/sessions?target=default", strings.NewReader(`{"name":"proj"}`))
 	rr := httptest.NewRecorder()
 	h(rr, req)
@@ -325,7 +329,7 @@ func TestCreateSessionHandlerBadName400(t *testing.T) {
 		t.Fatal("creator must not be called for an invalid name")
 		return nil
 	}
-	h := CreateSessionHandler(createTestCfg(dir), create)
+	h := CreateSessionHandler(createTestCfg(dir), create, Conversations{})
 	for _, name := range []string{"", "-leading", "has space", "a/b", "a.b", "a:b"} {
 		body := `{"name":"` + name + `"}`
 		req := httptest.NewRequest(http.MethodPost, "/sessions?target=default", strings.NewReader(body))
@@ -347,7 +351,7 @@ func TestCreateSessionHandlerForwardsCommand(t *testing.T) {
 	body := `{"name":"epic-p-16","cwd":"` + dir + `","command":"claude \"/epic-pipeline 16\""}`
 	r := httptest.NewRequest(http.MethodPost, "/sessions?target=default", strings.NewReader(body))
 	w := httptest.NewRecorder()
-	CreateSessionHandler(createTestCfg(dir), create)(w, r)
+	CreateSessionHandler(createTestCfg(dir), create, Conversations{})(w, r)
 	if w.Code != http.StatusOK {
 		t.Fatalf("code %d body %s", w.Code, w.Body)
 	}
@@ -362,7 +366,7 @@ func TestCreateSessionHandlerCommandWithNULIs400(t *testing.T) {
 		t.Fatal("creator must not be called for a NUL-bearing command")
 		return nil
 	}
-	h := CreateSessionHandler(createTestCfg(dir), create)
+	h := CreateSessionHandler(createTestCfg(dir), create, Conversations{})
 	body := `{"name":"proj","command":"echo \u0000"}`
 	req := httptest.NewRequest(http.MethodPost, "/sessions?target=default", strings.NewReader(body))
 	rr := httptest.NewRecorder()
@@ -378,7 +382,7 @@ func TestCreateSessionHandlerCwdOutsideRoot400(t *testing.T) {
 		t.Fatal("creator must not be called for a cwd outside the allow-list")
 		return nil
 	}
-	h := CreateSessionHandler(createTestCfg(dir), create)
+	h := CreateSessionHandler(createTestCfg(dir), create, Conversations{})
 	body := `{"name":"proj","cwd":"/etc"}`
 	req := httptest.NewRequest(http.MethodPost, "/sessions?target=default", strings.NewReader(body))
 	rr := httptest.NewRecorder()
@@ -394,7 +398,7 @@ func TestCreateSessionHandlerUnknownTarget404(t *testing.T) {
 		t.Fatal("creator must not be called for an unknown target")
 		return nil
 	}
-	h := CreateSessionHandler(createTestCfg(dir), create)
+	h := CreateSessionHandler(createTestCfg(dir), create, Conversations{})
 	req := httptest.NewRequest(http.MethodPost, "/sessions?target=ghost", strings.NewReader(`{"name":"proj"}`))
 	rr := httptest.NewRecorder()
 	h(rr, req)
@@ -408,7 +412,7 @@ func TestCreateSessionHandlerDuplicate409(t *testing.T) {
 	create := func(ctx context.Context, socket, name, cwd, command string) error {
 		return tmux.ErrSessionExists
 	}
-	h := CreateSessionHandler(createTestCfg(dir), create)
+	h := CreateSessionHandler(createTestCfg(dir), create, Conversations{})
 	req := httptest.NewRequest(http.MethodPost, "/sessions?target=default", strings.NewReader(`{"name":"proj"}`))
 	rr := httptest.NewRecorder()
 	h(rr, req)
@@ -422,7 +426,7 @@ func TestCreateSessionHandlerCreateError500(t *testing.T) {
 	create := func(ctx context.Context, socket, name, cwd, command string) error {
 		return errors.New("tmux boom")
 	}
-	h := CreateSessionHandler(createTestCfg(dir), create)
+	h := CreateSessionHandler(createTestCfg(dir), create, Conversations{})
 	req := httptest.NewRequest(http.MethodPost, "/sessions?target=default", strings.NewReader(`{"name":"proj"}`))
 	rr := httptest.NewRecorder()
 	h(rr, req)
@@ -437,7 +441,7 @@ func TestCreateSessionHandlerBadJSON400(t *testing.T) {
 		t.Fatal("creator must not be called for a malformed body")
 		return nil
 	}
-	h := CreateSessionHandler(createTestCfg(dir), create)
+	h := CreateSessionHandler(createTestCfg(dir), create, Conversations{})
 	req := httptest.NewRequest(http.MethodPost, "/sessions?target=default", strings.NewReader(`{not json`))
 	rr := httptest.NewRecorder()
 	h(rr, req)
@@ -452,7 +456,7 @@ func TestCreateSessionHandlerRequiresBearer(t *testing.T) {
 		t.Fatal("creator must not be called without a valid bearer token")
 		return nil
 	}
-	h := RequireBearer("secret-token", CreateSessionHandler(createTestCfg(dir), create))
+	h := RequireBearer("secret-token", CreateSessionHandler(createTestCfg(dir), create, Conversations{}))
 
 	// No Authorization header → 401.
 	req := httptest.NewRequest(http.MethodPost, "/sessions?target=default", strings.NewReader(`{"name":"proj"}`))
@@ -520,7 +524,7 @@ func TestCreateSessionHandlerTimesOutOnHungTmux(t *testing.T) {
 		<-ctx.Done()
 		return ctx.Err()
 	}
-	h := CreateSessionHandler(testCfg(), slow)
+	h := CreateSessionHandler(testCfg(), slow, Conversations{})
 	rr := httptest.NewRecorder()
 	body := strings.NewReader(`{"name":"ok"}`)
 	start := time.Now()
@@ -848,6 +852,81 @@ func TestRenameSessionHandlerRejects(t *testing.T) {
 			h(rr, req)
 			if rr.Code != c.want {
 				t.Fatalf("code %d, want %d (%s)", rr.Code, c.want, rr.Body.String())
+			}
+		})
+	}
+}
+
+func TestCreateConversation(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(dir, "it's here")
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(folder, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, body, refused string
+		found               []string
+		wantMode            string
+		fails               error
+		wantCode            int
+	}{
+		{name: "claude", body: `"agent":"claude"`, found: []string{"claude"}},
+		{name: "codex", body: `"agent":"codex"`, found: []string{"claude", "codex"}},
+		{name: "claude without checks", body: `"agent":"claude","skipChecks":true`, found: []string{"claude"}, wantMode: "bypassPermissions"},
+		{name: "codex without checks", body: `"agent":"codex","skipChecks":true`, found: []string{"codex"}, wantMode: "never/danger-full-access"},
+		{name: "with a command", body: `"agent":"claude","command":"ls"`, found: []string{"claude"}, refused: "choose an agent or a command"},
+		{name: "skipChecks alone", body: `"skipChecks":true`, refused: "skipChecks needs an agent"},
+		{name: "skipChecks with a command", body: `"command":"ls","skipChecks":true`, refused: "skipChecks needs an agent"},
+		{name: "unknown agent", body: `"agent":"other"`, found: []string{"claude"}, refused: "unknown agent"},
+		{name: "not on this host", body: `"agent":"codex"`, found: []string{"claude"}, refused: "codex was not found on this host"},
+		{name: "name in use", body: `"agent":"claude"`, found: []string{"claude"}, fails: tmux.ErrSessionExists, wantCode: http.StatusConflict,
+			refused: "a session with that name already exists"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var created []string
+			var mark tmux.Mark
+			h := CreateSessionHandler(createTestCfg(dir), func(context.Context, string, string, string, string) error {
+				t.Error("created an ordinary session")
+				return nil
+			}, Conversations{
+				Program: "/opt/agent mon/agent",
+				Sockets: "/home/dev/.agentmon/conversations",
+				Found:   func() []string { return c.found },
+				Create: func(_ context.Context, socket, name, cwd, command string, m tmux.Mark) error {
+					created, mark = []string{socket, name, cwd, command}, m
+					return c.fails
+				},
+			})
+			rr := httptest.NewRecorder()
+			body := `{"name":"talk","cwd":"` + link + `",` + c.body + `}`
+			h(rr, httptest.NewRequest(http.MethodPost, "/sessions", strings.NewReader(body)))
+			if c.refused != "" {
+				code := cmp.Or(c.wantCode, http.StatusBadRequest)
+				if rr.Code != code || strings.TrimSpace(rr.Body.String()) != `{"error":"`+c.refused+`"}` {
+					t.Errorf("answered %d %s, want %d %s", rr.Code, rr.Body, code, c.refused)
+				}
+				if c.fails == nil && created != nil {
+					t.Errorf("created %q", created)
+				}
+				return
+			}
+			if rr.Code != http.StatusOK {
+				t.Fatalf("answered %d %s", rr.Code, rr.Body)
+			}
+			agent := strings.Fields(c.name)[0]
+			if ok, _ := regexp.MatchString(`^/home/dev/\.agentmon/conversations/[0-9a-f]{8}\.sock$`, mark.Socket); !ok || mark.Agent != agent {
+				t.Errorf("mark = %+v", mark)
+			}
+			command := conversation.PaneCommand("/opt/agent mon/agent", mark, conversation.Start{Folder: folder, Mode: c.wantMode}, nil)
+			if want := []string{"sock-1", "talk", folder, command}; !slices.Equal(created, want) {
+				t.Errorf("created %q, want %q", created, want)
 			}
 		})
 	}

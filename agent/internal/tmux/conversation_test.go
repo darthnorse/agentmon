@@ -1,0 +1,121 @@
+package tmux
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+
+	"agentmon/shared"
+)
+
+const conversationSocket = "agentmon-conversation-test"
+
+// ownTmux gives a test a tmux server of its own, which has not started yet.
+func ownTmux(t *testing.T) (home string) {
+	t.Helper()
+	requireTmux(t)
+	home = t.TempDir()
+	t.Setenv("HOME", home)
+	kill := func() { exec.Command("tmux", "-L", conversationSocket, "kill-server").Run() }
+	kill()
+	t.Cleanup(kill)
+	return home
+}
+
+func TestAConversationIsMarked(t *testing.T) {
+	home := ownTmux(t)
+	ctx := context.Background()
+	for _, name := range []string{"talk-2", "talking"} {
+		if err := CreateSession(ctx, ExecRunner, conversationSocket, name, home, "sleep 600"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mark := Mark{Agent: "claude", Socket: filepath.Join(home, "it's a", "1.sock")}
+	if err := CreateConversation(ctx, ExecRunner, conversationSocket, "talk", home, "sleep 600", mark); err != nil {
+		t.Fatal(err)
+	}
+	if err := CreateConversation(ctx, ExecRunner, conversationSocket, "talking", home, "sleep 600", mark); !errors.Is(err, ErrSessionExists) {
+		t.Errorf("a name in use gives %v", err)
+	}
+
+	found, err := DiscoverDetailed(ctx, ExecRunner, DiscoverOpts{SocketName: conversationSocket})
+	if err != nil || len(found.Sessions) != 3 {
+		t.Fatalf("found %+v, %v", found, err)
+	}
+	want := map[string]Mark{}
+	for _, session := range found.Sessions {
+		pane := session.Windows[0].Panes[0]
+		agent := ""
+		if session.Name == "talk" {
+			agent, want[pane.ID] = "claude", mark
+		}
+		if pane.Conversation != agent {
+			t.Errorf("%s: conversation = %q, want %q", session.Name, pane.Conversation, agent)
+		}
+	}
+	if !maps.Equal(found.Conversations, want) {
+		t.Errorf("conversations = %v, want %v", found.Conversations, want)
+	}
+}
+
+func TestPanesOfATmuxWithoutTheMarks(t *testing.T) {
+	run := fakeRunner(t, p("$1", "proj")+"\n", map[string]string{
+		"$1": p("@1", "0", "main", "1", "%0", "zsh", "/srv", "1", "80", "24", "", "") + "\n",
+	}, nil)
+	found, err := DiscoverDetailed(context.Background(), run, DiscoverOpts{})
+	if err != nil || found.Partial || len(found.Conversations) != 0 {
+		t.Fatalf("found %+v, %v", found, err)
+	}
+	want := shared.Pane{ID: "%0", Command: "zsh", Cwd: "/srv", Width: 80, Height: 24}
+	if got := found.Sessions[0].Windows[0].Panes[0]; got != want {
+		t.Errorf("pane = %+v, want %+v", got, want)
+	}
+}
+
+func TestLoginShellRunsAQuotedPath(t *testing.T) {
+	folder := filepath.Join(t.TempDir(), `it's a "$HOME" folder`)
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	program := filepath.Join(folder, "program")
+	if err := os.WriteFile(program, []byte("#!/bin/sh\nprintf '%s|' \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"bash", "zsh"} {
+		t.Run(name, func(t *testing.T) {
+			shell, err := exec.LookPath(name)
+			if err != nil {
+				t.Skip(name + " is not installed")
+			}
+			cmd := exec.Command(shell, "-c", LoginShell(Quote(program, "it's", "", "a  b")))
+			cmd.Env = []string{"HOME=" + t.TempDir(), "SHELL=" + shell, "PATH=/usr/bin:/bin"}
+			if out, err := cmd.Output(); err != nil || string(out) != "it's||a  b|" {
+				t.Errorf("got %q, %v", out, err)
+			}
+		})
+	}
+}
+
+func TestDefaultShell(t *testing.T) {
+	home := ownTmux(t)
+	ctx := context.Background()
+	if err := os.WriteFile(filepath.Join(home, ".tmux.conf"), []byte("set -g default-shell /bin/sh\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if shell, err := DefaultShell(ctx, ExecRunner, conversationSocket); err != nil || shell != "/bin/sh" {
+		t.Errorf("without a server: %q, %v", shell, err)
+	}
+	if err := CreateSession(ctx, ExecRunner, conversationSocket, "s", home, "sleep 600"); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := ExecRunner(ctx, "-L", conversationSocket, "set-option", "-g", "default-shell", "/bin/bash"); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if shell, err := DefaultShell(ctx, ExecRunner, conversationSocket); err != nil || shell != "/bin/bash" {
+		t.Errorf("with a server: %q, %v", shell, err)
+	}
+}

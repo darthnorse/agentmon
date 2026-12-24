@@ -3,11 +3,14 @@ package conversation
 import (
 	"context"
 	"os"
+	"os/exec"
 	"slices"
 	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"agentmon/agent/internal/tmux"
 )
 
 func TestOnlyWhatHasNotEndedIsKilled(t *testing.T) {
@@ -40,4 +43,19 @@ func TestNothingStartsOnceTheSessionIsKilled(t *testing.T) {
 		t.Error(err)
 	}
 	wantCalls(t, a)
+}
+
+func TestPaneCommand(t *testing.T) {
+	mark := tmux.Mark{Agent: "claude", Socket: "/s/1.sock"}
+	for want, got := range map[string]string{
+		`--agent claude --socket /s/1.sock --folder /it's here`: PaneCommand("echo", mark, Start{Folder: "/it's here"}, nil),
+		`--agent claude --socket /s/1.sock --id 1-2 --folder /w --model opus[1m] --mode plan --after 12,34`: PaneCommand("echo", mark,
+			Start{ID: "1-2", Folder: "/w", Model: "opus[1m]", Mode: "plan"}, []int{12, 34}),
+	} {
+		cmd := exec.Command("bash", "-c", got)
+		cmd.Env = []string{"HOME=" + t.TempDir(), "SHELL=/bin/bash", "PATH=/usr/bin:/bin"}
+		if out, err := cmd.Output(); err != nil || string(out) != "conversation "+want+"\n" {
+			t.Errorf("%s runs %q, %v; want %q", got, out, err, want)
+		}
+	}
 }

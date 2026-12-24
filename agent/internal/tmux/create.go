@@ -37,6 +37,10 @@ func CreateSession(ctx context.Context, run Runner, socket, name, cwd, command s
 		// is silently misparsed as an environment assignment).
 		args = append(args, "--", command)
 	}
+	return newSession(ctx, run, args, command)
+}
+
+func newSession(ctx context.Context, run Runner, args []string, command string) error {
 	out, err := run(ctx, args...)
 	if err != nil {
 		// ExecRunner folds stderr into the error string; a fake Runner may

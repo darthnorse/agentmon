@@ -10,12 +10,12 @@ import (
 
 const (
 	plansOnly   = "plan"
-	skipsChecks = "never/danger-full-access"
+	SkipsChecks = "never/danger-full-access"
 )
 
 var usualModes = []conversation.Mode{
 	{ID: "on-request/workspace-write", Name: "Works in this folder"},
-	{ID: skipsChecks, Name: "Skips all checks"},
+	{ID: SkipsChecks, Name: "Skips all checks"},
 	{ID: plansOnly, Name: "Plans only"},
 }
 

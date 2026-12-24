@@ -1,10 +1,15 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -13,6 +18,7 @@ import (
 
 	"agentmon/agent/internal/conversation"
 	"agentmon/agent/internal/conversation/conversationtest"
+	"agentmon/shared"
 )
 
 func TestMain(m *testing.M) { conversationtest.Main(m) }
@@ -396,6 +402,124 @@ func TestAProgramThatIsNotThere(t *testing.T) {
 	a.UntilRefused("The agent is not running.")
 	if reason := a.Now().EndedBecause; reason != "claude was not found on this host" {
 		t.Errorf("reason after a restart = %s", reason)
+	}
+}
+
+// createdSession lets the agent itself create session s, on a host where no tmux
+// runs yet and only the user's profile knows where the programs are.
+func createdSession(t *testing.T, request string) (p *pane, created shared.Session) {
+	t.Helper()
+	tmuxPath, err := exec.LookPath("tmux")
+	if err != nil {
+		t.Skip("tmux not installed")
+	}
+	agent, err := builtAgent()
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := newHome(t)
+	p = &pane{t: t, server: filepath.Base(home), home: home}
+	port, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := port.Addr().String()
+	port.Close()
+	config := filepath.Join(home, "agent.toml")
+	for path, text := range map[string]string{
+		config: fmt.Sprintf("listen = %q\nserver_id = \"test\"\nhub_token = \"env:TOKEN\"\ndirective_key = \"env:TOKEN\"\n[[targets]]\nlabel = \"default\"\nsocket_name = %q\n",
+			address, p.server),
+		filepath.Join(home, ".bash_profile"): "PATH=" + standIn() + ":$PATH\necho Welcome\n",
+	} {
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	programs := t.TempDir()
+	if err := os.Symlink(tmuxPath, filepath.Join(programs, "tmux")); err != nil {
+		t.Fatal(err)
+	}
+	running := exec.Command(agent, "--config", config)
+	running.Env = []string{"TMUX_TMPDIR=" + home, "HOME=" + home, "PATH=" + programs + ":/usr/bin:/bin", "SHELL=/bin/bash", "LANG=en_US.UTF-8", "TOKEN=secret"}
+	var log strings.Builder
+	running.Stderr = &log
+	if err := running.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		running.Process.Kill()
+		running.Wait()
+		if t.Failed() {
+			t.Logf("the agent's log:\n%s", &log)
+		}
+		started := p.processes()
+		p.command("kill-server").Run()
+		p.untilGone(started)
+	})
+
+	ask := func(method, path, body string, answer any) error {
+		r, err := http.NewRequest(method, "http://"+address+path, strings.NewReader(body))
+		if err != nil {
+			return err
+		}
+		r.Header.Set("Authorization", "Bearer secret")
+		response, err := http.DefaultClient.Do(r)
+		if err != nil {
+			return err
+		}
+		defer response.Body.Close()
+		if response.StatusCode != http.StatusOK {
+			text, _ := io.ReadAll(response.Body)
+			return fmt.Errorf("%s: %s", response.Status, text)
+		}
+		return json.NewDecoder(response.Body).Decode(answer)
+	}
+	conversationtest.Eventually(t, "both programs", func() bool {
+		var health shared.AgentHealth
+		err := ask("GET", "/healthz", "", &health)
+		return err == nil && health.Conversations != nil && slices.Equal(*health.Conversations, []string{"claude", "codex"})
+	})
+	var name shared.CreateSessionResponse
+	if err := ask("POST", "/sessions", request, &name); err != nil {
+		t.Fatal(err)
+	}
+	var list shared.SessionList
+	if err := ask("GET", "/sessions", "", &list); err != nil || len(list.Sessions) != 1 {
+		t.Fatalf("sessions = %+v, %v", list, err)
+	}
+	p.socket = strings.TrimSpace(p.tmux("show-options", "-pv", "-t", "s", "@agentmon_socket"))
+	return p, list.Sessions[0]
+}
+
+func TestCreatedConversations(t *testing.T) {
+	t.Parallel()
+	for agent, c := range map[string]struct{ request, options string }{
+		"claude": {`{"name":"s","agent":"claude","skipChecks":true}`, " --mode bypassPermissions"},
+		"codex":  {`{"name":"s","agent":"codex"}`, ""},
+	} {
+		t.Run(agent, func(t *testing.T) {
+			t.Parallel()
+			p, session := createdSession(t, c.request)
+			if got := session.Windows[0].Panes[0].Conversation; got != agent {
+				t.Errorf("conversation = %q", got)
+			}
+			conversationtest.Eventually(t, "the socket", func() bool { _, err := os.Stat(p.socket); return err == nil })
+			for path, want := range map[string]os.FileMode{p.socket: 0o600, filepath.Dir(p.socket): 0o700} {
+				if info, err := os.Stat(path); err != nil || info.Mode().Perm() != want {
+					t.Errorf("%s: %v, %v", path, info.Mode(), err)
+				}
+			}
+			a := p.started()
+			if now := a.Now(); now.Agent != agent || now.Folder != p.home || c.options != "" && now.Mode != "bypassPermissions" {
+				t.Errorf("started %s in %s, mode %s", now.Agent, now.Folder, now.Mode)
+			}
+			command := p.processes()[p.process("agentmon-agent conversation")]
+			if want := " conversation --agent " + agent + " --socket " + p.socket + " --folder " + p.home + c.options; !strings.HasSuffix(strings.Trim(command, "'"), want) {
+				t.Errorf("the program runs as %s, want %s", command, want)
+			}
+			a.Say("hello")
+			p.untilShown("You wrote: hello")
+		})
 	}
 }
 

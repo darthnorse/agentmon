@@ -49,6 +49,8 @@ type Session struct {
 	Windows []Window `json:"windows"`
 	// SizedBy counts the attached clients currently imposing a size on the session.
 	SizedBy int `json:"sizedBy,omitempty"`
+	// CanConverse says that this terminal can be opened as a conversation.
+	CanConverse bool `json:"canConverse,omitempty"`
 }
 
 type Window struct {
@@ -64,6 +66,8 @@ type Pane struct {
 	Cwd     string `json:"cwd"`
 	Width   int    `json:"width,omitempty"`
 	Height  int    `json:"height,omitempty"`
+	// Conversation is claude or codex for a pane that is a conversation.
+	Conversation string `json:"conversation,omitempty"`
 }
 
 // CreateSessionRequest is the body of POST /sessions (agent) and
@@ -71,11 +75,26 @@ type Pane struct {
 // ValidateSessionName; Cwd is optional (agent allow-lists it); Command is
 // optional — when non-empty the agent runs it as the tmux session's
 // shell-command (the session ends when it exits; design doc D13: no new
-// capability beyond session-create + send-keys).
+// capability beyond session-create + send-keys). Agent (claude or codex) makes
+// the session a conversation instead, and cannot be combined with Command.
+// SkipChecks starts that in the program's mode without any checks; left out, it
+// starts in the host's own mode.
 type CreateSessionRequest struct {
 	Name    string `json:"name"`
 	Cwd     string `json:"cwd,omitempty"`
 	Command string `json:"command,omitempty"`
+
+	Agent      string `json:"agent,omitempty"`
+	SkipChecks bool   `json:"skipChecks,omitempty"`
+}
+
+// AgentHealth is what the hub reads of the agent's GET /healthz.
+type AgentHealth struct {
+	OK      bool   `json:"ok"`
+	Version string `json:"version"`
+	// Conversations lists which of claude and codex the host has. It is nil for
+	// an agent that is too old for conversations.
+	Conversations *[]string `json:"conversations,omitempty"`
 }
 
 // CreateSessionResponse is the agent's POST /sessions success body. The hub

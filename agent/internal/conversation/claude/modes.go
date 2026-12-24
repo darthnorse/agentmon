@@ -21,7 +21,7 @@ const (
 	editsFreely = "acceptEdits"
 	plansOnly   = "plan"
 	automatic   = "auto"
-	skipsChecks = "bypassPermissions"
+	SkipsChecks = "bypassPermissions"
 )
 
 var modeNames = map[string]string{
@@ -29,7 +29,7 @@ var modeNames = map[string]string{
 	editsFreely: "Edits freely",
 	plansOnly:   "Plans only",
 	automatic:   "Automatic",
-	skipsChecks: "Skips all checks",
+	SkipsChecks: "Skips all checks",
 }
 
 // ModeName is what the user reads for one of Claude's permission modes, which
@@ -51,7 +51,7 @@ func offered(available []string, current string) []conversation.Mode {
 	}
 	modes := make([]conversation.Mode, len(available))
 	for i, id := range available {
-		modes[i] = conversation.Mode{ID: id, Name: ModeName(id), Unsafe: id == skipsChecks}
+		modes[i] = conversation.Mode{ID: id, Name: ModeName(id), Unsafe: id == SkipsChecks}
 	}
 	return modes
 }
@@ -76,7 +76,7 @@ func availableModes(settings []string) []string {
 		modes = append(modes, automatic)
 	}
 	if s.Permissions.Bypass != off {
-		modes = append(modes, skipsChecks)
+		modes = append(modes, SkipsChecks)
 	}
 	return modes
 }

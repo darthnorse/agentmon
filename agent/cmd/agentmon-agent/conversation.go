@@ -1,18 +1,24 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
+	"agentmon/agent/internal/api"
 	"agentmon/agent/internal/conversation"
 	"agentmon/agent/internal/conversation/claude"
 	"agentmon/agent/internal/conversation/codex"
+	"agentmon/agent/internal/tmux"
 )
 
 // conversationMain runs `agentmon-agent conversation`, the program in the pane
@@ -62,4 +68,49 @@ func conversationMain(args []string, stdout io.Writer) error {
 		}
 	}
 	return p.Run(stdout)
+}
+
+// hostConversations keeps looking for the programs that this host has, with the
+// shell that new panes on the tmux socket get. It has none until the first
+// search has ended.
+func hostConversations(tmuxSocket string) api.Conversations {
+	var found atomic.Pointer[[]string]
+	found.Store(&[]string{})
+	c := api.Conversations{
+		Found: func() []string { return *found.Load() },
+		Create: func(ctx context.Context, socket, name, cwd, command string, m tmux.Mark) error {
+			return tmux.CreateConversation(ctx, tmux.ExecRunner, socket, name, cwd, command, m)
+		},
+	}
+	home, err := os.UserHomeDir()
+	if err == nil {
+		c.Sockets = filepath.Join(home, ".agentmon", "conversations")
+		// Only now: an update replaces the file, and Linux then gives another path.
+		c.Program, err = os.Executable()
+	}
+	if err != nil {
+		log.Printf("conversations disabled: %v", err)
+		return c
+	}
+	go func() {
+		for ; ; time.Sleep(5 * time.Minute) {
+			programs, err := findPrograms(tmuxSocket)
+			if err != nil {
+				log.Printf("conversations: looking for programs: %v", err)
+				continue
+			}
+			found.Store(&programs)
+		}
+	}()
+	return c
+}
+
+func findPrograms(tmuxSocket string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	shell, err := tmux.DefaultShell(ctx, tmux.ExecRunner, tmuxSocket)
+	if err != nil {
+		return nil, err
+	}
+	return conversation.Find(context.Background(), shell), nil
 }

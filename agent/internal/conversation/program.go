@@ -7,8 +7,12 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
+
+	"agentmon/agent/internal/tmux"
 )
 
 // Program is a conversation that runs in a terminal of its own.
@@ -41,6 +45,24 @@ func (p Program) Run(stdout io.Writer) error {
 	defer p.Adapter.Close()
 	s := &server{c: p.Conversation, a: p.Adapter}
 	return s.serve(ctx, p.Socket, func() { s.startAfter(p.After, p.Start) })
+}
+
+// PaneCommand is what a pane runs to be a conversation. agentmon is the path of
+// the agent itself, and after is as in Program.
+func PaneCommand(agentmon string, m tmux.Mark, s Start, after []int) string {
+	processes := make([]string, len(after))
+	for i, pid := range after {
+		processes[i] = strconv.Itoa(pid)
+	}
+	args := []string{agentmon, "conversation", "--agent", m.Agent, "--socket", m.Socket}
+	for _, option := range [][2]string{
+		{"--id", s.ID}, {"--folder", s.Folder}, {"--model", s.Model}, {"--mode", s.Mode}, {"--after", strings.Join(processes, ",")},
+	} {
+		if option[1] != "" {
+			args = append(args, option[:]...)
+		}
+	}
+	return tmux.LoginShell(tmux.Quote(args...))
 }
 
 func (s *server) startAfter(processes []int, first Start) {
