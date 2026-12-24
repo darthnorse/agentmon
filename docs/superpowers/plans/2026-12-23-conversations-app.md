@@ -209,6 +209,7 @@ public enum ConversationEvent { case connecting, open, message(IncomingMessage),
   - Two hosts: text typed in one is only in its own draft. Moving a window from grid to focus keeps the text view, its cursor and its undo.
   - The button: stop while working with an empty box, otherwise send. Disabled while sending, not `live`, or while a file is uploading. A finished upload that belongs to another window changes nothing here.
   - Esc, in the box: `stop()` while working, otherwise nothing.
+  - A conversation's text view has no `inputAccessoryView`, with or without a hardware keyboard; a terminal keeps its key row.
   - Placeholder `Message <name>`, or `Or tell <name> what to do` while a request waits.
 - [ ] **Step 2: Run.** Expected: FAIL.
 - [ ] **Step 3: Implement.** Use one field for both boxes on iPhone and iPad for now, with closures instead of the router. The box: at most 744 wide, corner radius 24, up to six lines, with +, text, mode, and the button. The mode is only a label until Task 8. Files, pasting and dropping go through `workspace.attach` for this window's `ref`. The key row does not appear above a conversation's keyboard. `WideLayout` shows the shared box only for an active terminal.
@@ -229,7 +230,7 @@ public enum ConversationEvent { case connecting, open, message(IncomingMessage),
   - Phases: `Reconnecting…` after the present 400 ms delay, with messages kept and buttons off. `ended` status: the reason and `Start again`. A notice that offers `terminal`: its text, and from Task 10 the button. `tooMany`: the text that terminals show.
   - Minimum height of a conversation tile: header + message box + 8 lines at the chosen text size.
 - [ ] **Step 2: Run.** Expected: FAIL.
-- [ ] **Step 3: Implement** with a `LazyVStack` in a `ScrollView`, column at most 720 wide, 13 between entries. The grid uses the larger of the two minimum heights when both kinds are open. VoiceOver reads the owner's messages as `You: …`.
+- [ ] **Step 3: Implement** with a `LazyVStack` in a `ScrollView`, column at most 720 wide, 13 between entries. Dragging the messages down hides the on-screen keyboard (`scrollDismissesKeyboard(.interactively)`), as there is no key row with a button for it. The grid uses the larger of the two minimum heights when both kinds are open. VoiceOver reads the owner's messages as `You: …`.
 - [ ] **Step 4: Try it** on the Mac and an iPad simulator against `AGENTMON_CONVERSATIONS="a:claude b:claude c:codex" dev-hub.sh`. Send `steps`, `long` and `helpers`, and compare with the mockup. Scrolling 500 items while `long` runs must stay smooth.
 - [ ] **Step 5: Run** the gate. Expected: PASS.
 - [ ] **Step 6: Commit** `feat(apple): the conversation window`.
