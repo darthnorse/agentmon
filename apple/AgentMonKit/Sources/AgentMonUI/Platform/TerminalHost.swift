@@ -149,6 +149,15 @@ extension TerminalContainer {
         if view.getSelection()?.isEmpty == false { view.copy(self) }
     }
 
+    /// The empty room below the last line and the cursor, as in a new shell.
+    var roomBelowText: CGFloat {
+        guard let container = view.container, let screen = view.terminalContentSnapshot(region: .viewport) else { return 0 }
+        let text = screen.rows.lastIndex { $0.text.contains { !$0.isWhitespace } } ?? 0
+        let last = max(text, screen.cursorRow - screen.capturedRange.lowerBound)
+        guard screen.rows.indices.contains(last) else { return 0 }
+        return max(0, container.bounds.height - container.distanceFromTop(CGFloat(last + 1) * cellSize.height, in: view))
+    }
+
     var question: Question { Question(view.terminalContentSnapshot(region: .viewport)?.rows.map(\.text) ?? []) }
 
     var cellSize: CGSize {

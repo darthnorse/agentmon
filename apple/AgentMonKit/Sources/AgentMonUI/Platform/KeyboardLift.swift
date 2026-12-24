@@ -1,3 +1,4 @@
+import AgentMonCore
 import SwiftUI
 
 /// How far to move content up so its bottom clears the on-screen keyboard. Worked
@@ -28,6 +29,26 @@ struct KeyboardLifted<Content: View>: View {
                 .clipped()
                 .ignoresSafeArea(.keyboard)
         #endif
+    }
+}
+
+/// Moves the windows up only as far as the active one needs: what is typed into a
+/// new shell stands at its top, and would leave the screen.
+struct LiftedForActive: ViewModifier {
+    let lift: CGFloat
+    /// The room between the active window and the keyboard's side of the screen.
+    var spaceBelow: CGFloat = 0
+    let workspace: Workspace
+
+    func body(content: Content) -> some View { content.offset(y: -max(0, lift - spaceBelow - roomInTerminal)) }
+
+    private var roomInTerminal: CGFloat {
+        // Its revision goes up with everything drawn. A file on its way is shown at
+        // the bottom.
+        guard lift > 0, let ref = workspace.active, let terminal = workspace.terminal(for: ref), terminal.revision > 0,
+            workspace.typedFiles[ref] == nil
+        else { return 0 }
+        return TerminalHost.host(for: terminal).roomBelowText
     }
 }
 

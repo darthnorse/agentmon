@@ -25,7 +25,7 @@ struct SessionScreen: View {
                 }
                 .onWindowClick { workspace.activate(ref, takesKeyboard: $0) }
                 .id(ref)
-                .offset(y: -lift)
+                .modifier(LiftedForActive(lift: lift, workspace: workspace))
             }
         }
         .foregroundStyle(Palette.text)

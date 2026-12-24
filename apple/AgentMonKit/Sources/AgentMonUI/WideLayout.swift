@@ -18,9 +18,7 @@ struct WideLayout: View {
             VStack(spacing: 0) {
                 header.zIndex(1)
                 KeyboardLifted { lift in
-                    // Only as far as the active tile needs, or one at the top would
-                    // leave the screen.
-                    stage.offset(y: -max(0, lift - spaceBelow))
+                    stage.modifier(LiftedForActive(lift: lift, spaceBelow: spaceBelow, workspace: workspace))
                 }
             }
         }

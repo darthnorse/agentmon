@@ -29,7 +29,7 @@ import XCTest
         for round in 1...20 {
             app.terminal.tap()
             XCTAssertTrue(waitUntil { app.escapeKey.isHittable }, "round \(round)")
-            XCTAssertEqual(app.terminal.frame.size, start.size, "round \(round)")
+            XCTAssertEqual(app.terminal.frame, start, "round \(round): its few lines are at the top")
             app.hideKeyboard()
             XCTAssertTrue(waitUntil { app.terminal.frame == start }, "round \(round): \(app.terminal.frame), not \(start)")
         }
@@ -74,7 +74,6 @@ import XCTest
         app.terminal.tap()
         XCTAssertTrue(waitUntil { app.keyboards.firstMatch.isHittable })
         XCTAssertFalse(app.escapeKey.exists)
-        XCTAssertTrue(waitUntil { app.terminal.frame.maxY <= app.keyboards.firstMatch.frame.minY })
     }
 
     func testTurningTheDeviceAfterTheKeyboardLeavesTheTerminalInPlace() {
@@ -102,6 +101,7 @@ import XCTest
         let line = box.frame.height
         box.typeText("one\ntwo\nthree\nfour")
         XCTAssertTrue(waitUntil { box.frame.height > line * 1.5 })
+        XCTAssertLessThanOrEqual(box.frame.maxY, app.keyboards.firstMatch.frame.minY)
         RunLoop.current.run(until: .now + 2)
         XCTAssertEqual(app.terminal.frame.size, terminal)
         app.buttons["Send to \(Hub.conversation)"].tap()

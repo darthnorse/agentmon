@@ -152,6 +152,23 @@ import TestSupport
         try await eventually { keys.log == ["open", "resize \(fitting.cols)x\(fitting.rows)"] }
     }
 
+    @Test func theRoomBelowTheTextEndsAtTheLastLineOrTheCursor() {
+        let (host, session, _) = open(GridSize(cols: 40, rows: 20))
+        let row = host.cellSize.height
+        let container = TerminalContainer(frame: NSRect(x: 0, y: 0, width: host.view.frame.width, height: row * 20))
+        container.show(host, session)
+        container.layoutSubtreeIfNeeded()
+        func rows() -> Int { Int((host.roomBelowText / row).rounded()) }
+        feed(host, "$ ")
+        #expect(rows() == 19)
+        feed(host, "cat\r\n\r\n")
+        #expect(rows() == 17, "the cursor")
+        feed(host, "\u{1b}[20;1Hstatus\u{1b}[H")
+        #expect(rows() == 0, "a line below the cursor")
+        feed(host, "\u{1b}[2J" + (1...50).map { "line \($0)" }.joined(separator: "\r\n"))
+        #expect(rows() == 0, "more than fits")
+    }
+
     @Test func aSessionSizedElsewhereIsScaledToTheWidthAndPinnedToTheBottom() {
         let (host, session, _) = open(GridSize(cols: 200, rows: 50))
         let container = TerminalContainer(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
