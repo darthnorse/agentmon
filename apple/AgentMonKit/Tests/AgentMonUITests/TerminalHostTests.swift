@@ -155,7 +155,10 @@ import TestSupport
     @Test func theRoomBelowTheTextEndsAtTheLastLineOrTheCursor() {
         let (host, session, _) = open(GridSize(cols: 40, rows: 20))
         let row = host.cellSize.height
-        let container = TerminalContainer(frame: NSRect(x: 0, y: 0, width: host.view.frame.width, height: row * 20))
+        let frame = NSRect(x: 0, y: 0, width: host.view.frame.width, height: row * 20)
+        let container = TerminalContainer(frame: frame)
+        let window = NSWindow(contentRect: frame, styleMask: [], backing: .buffered, defer: true)
+        window.contentView?.addSubview(container)
         container.show(host, session)
         container.layoutSubtreeIfNeeded()
         func rows() -> Int { Int((host.roomBelowText / row).rounded()) }
