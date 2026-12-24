@@ -11,13 +11,14 @@ import (
 	"strings"
 
 	"agentmon/agent/internal/conversation"
+	claudecode "agentmon/agent/internal/conversation/claude"
 )
 
 // claudeInTerminal takes an id that Claude would refuse for a new one.
 func claudeInTerminal(args []string) {
 	c := newClaude(args)
 	hook := func(event, mode string) {
-		runHooks(filepath.Join(claudeHome(), "settings.json"), event, c.session, c.model, mode)
+		runHooks(filepath.Join(claudecode.Home(), "settings.json"), event, c.session, c.model, mode)
 	}
 	var said []string
 	for _, record := range records(c.history) {

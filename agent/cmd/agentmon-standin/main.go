@@ -9,7 +9,6 @@ package main
 
 import (
 	"bufio"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -28,6 +27,7 @@ import (
 	"time"
 
 	"agentmon/agent/internal/conversation"
+	claudecode "agentmon/agent/internal/conversation/claude"
 	"agentmon/agent/internal/conversation/testdata"
 )
 
@@ -610,16 +610,12 @@ func (c *claude) write(m message) {
 	os.Stdout.Write(append(data, '\n'))
 }
 
-func claudeHome() string {
-	return cmp.Or(os.Getenv("CLAUDE_CONFIG_DIR"), filepath.Join(os.Getenv("HOME"), ".claude"))
-}
-
 var notInFolderNames = regexp.MustCompile(`[^a-zA-Z0-9]`)
 
 // openHistory finds a conversation only from the folder it was started in, as
 // Claude does.
 func (c *claude) openHistory(resume string) {
-	project := filepath.Join(claudeHome(), "projects", notInFolderNames.ReplaceAllString(c.folder, "-"))
+	project := filepath.Join(claudecode.Home(), "projects", notInFolderNames.ReplaceAllString(c.folder, "-"))
 	if resume != "" {
 		c.session = resume
 	} else if c.session == "" {
