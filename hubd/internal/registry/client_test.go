@@ -215,6 +215,22 @@ func TestClientCreateSessionInvalidOn400(t *testing.T) {
 	}
 }
 
+func TestClientCreateSessionKeepsTheAgentsReason(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		w.Write([]byte(`{"error":"codex was not found on this host"}`))
+	}))
+	defer ts.Close()
+	_, err := NewClient(2*time.Second).CreateSession(context.Background(), db.Server{ID: "s", URL: ts.URL}, "", shared.CreateSessionRequest{Name: "x"})
+	var refusal *Refusal
+	if !errors.As(err, &refusal) || refusal.Status != http.StatusBadRequest || refusal.Reason != "codex was not found on this host" {
+		t.Fatalf("err = %#v, want the agent's status and reason", err)
+	}
+	if !errors.Is(err, ErrInvalidSession) || err.Error() != ErrInvalidSession.Error() {
+		t.Errorf("err = %v, want it to read as ErrInvalidSession in an epic's note", err)
+	}
+}
+
 func TestClientCreateSessionExistsOn409(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusConflict)

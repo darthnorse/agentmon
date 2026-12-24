@@ -87,8 +87,8 @@ type relayMsg struct {
 // For a terminal, when Deps.Bcast is non-nil, the handler also resolves which
 // session owns paneID (one HTTP call to d.Agent.Sessions), subscribes to the
 // broadcaster, and enables the injection of {t:"state"} JSON text frames
-// interleaved with binary terminal frames.  If the session lookup fails or the pane is not found, terminal bytes are
-// still relayed normally without state frames.
+// interleaved with binary terminal frames.  If the session lookup fails or the
+// pane is not found, terminal bytes are still relayed normally without state frames.
 func (d Deps) PaneRelayHandler(address PaneAddress) http.HandlerFunc {
 	up := websocket.Upgrader{
 		CheckOrigin: func(r *http.Request) bool { return authn.CheckOrigin(r, d.ExternalOrigin) },

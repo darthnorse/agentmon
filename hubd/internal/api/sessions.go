@@ -139,7 +139,10 @@ func (d Deps) ServerCreateSessionHandler() http.HandlerFunc {
 		}
 		resp, err := d.Agent.CreateSession(r.Context(), srv, target, req)
 		if err != nil {
+			var refusal *registry.Refusal
 			switch {
+			case req.Agent != "" && errors.As(err, &refusal):
+				writeJSONError(w, refusal.Status, refusal.Reason)
 			case errors.Is(err, registry.ErrSessionExists):
 				writeJSONError(w, http.StatusConflict, "session already exists")
 			case errors.Is(err, registry.ErrInvalidSession):

@@ -29,6 +29,31 @@ var (
 	ErrNoSession = errors.New("no such session")
 )
 
+// Refusal is an agent's answer that gave a reason. Its text stays that of Err,
+// as the notes of epics show it.
+type Refusal struct {
+	Err    error
+	Status int
+	Reason string
+}
+
+func (r *Refusal) Error() string { return r.Err.Error() }
+func (r *Refusal) Unwrap() error { return r.Err }
+
+// maxReason leaves room for a long path in the reason.
+const maxReason = 8 << 10
+
+// refused is err, as a Refusal if the agent gave a reason.
+func refused(resp *http.Response, err error) error {
+	var answer struct {
+		Error string `json:"error"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, maxReason)).Decode(&answer) != nil || answer.Error == "" {
+		return err
+	}
+	return &Refusal{Err: err, Status: resp.StatusCode, Reason: answer.Error}
+}
+
 func NewClient(timeout time.Duration) *Client {
 	return &Client{HTTP: &http.Client{Timeout: timeout}}
 }
@@ -136,7 +161,7 @@ func (c *Client) CreateSession(ctx context.Context, srv db.Server, target string
 		}
 		return out, nil
 	case http.StatusBadRequest:
-		return shared.CreateSessionResponse{}, ErrInvalidSession
+		return shared.CreateSessionResponse{}, refused(resp, ErrInvalidSession)
 	case http.StatusConflict:
 		return shared.CreateSessionResponse{}, ErrSessionExists
 	default:

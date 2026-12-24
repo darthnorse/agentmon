@@ -974,6 +974,42 @@ func doKillAs(t *testing.T, d Deps, p authz.Principal, id, body string) *httptes
 	return rr
 }
 
+func TestServerCreatePassesOnWhyAnAgentRefused(t *testing.T) {
+	const (
+		conversation = `{"name":"newproj","agent":"codex"}`
+		notFound     = `{"error":"codex was not found on this host"}`
+		general      = `{"error":"invalid session request"}`
+	)
+	for name, c := range map[string]struct{ body, agentAnswers, want string }{
+		"program": {conversation, notFound, notFound},
+		"folder": {conversation, `{"error":"cwd \"/srv\" is outside the allowed session_dirs"}`,
+			`{"error":"cwd \"/srv\" is outside the allowed session_dirs"}`},
+		"terminal":     {`{"name":"newproj"}`, notFound, general},
+		"no JSON":      {conversation, "bad request", general},
+		"no reason":    {conversation, `{}`, general},
+		"endless text": {conversation, `{"error":"` + strings.Repeat("a", 1<<20) + `"}`, general},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mux := http.NewServeMux()
+			mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(`{"ok":true,"conversations":[]}`))
+			})
+			mux.HandleFunc("POST /sessions", func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(c.agentAnswers))
+			})
+			agent := httptest.NewServer(mux)
+			defer agent.Close()
+			d := depsWith(db.Server{ID: "server-a", URL: agent.URL, Bearer: "tok-a", Status: "active"})
+			r, w := createReq(t, "server-a", "", c.body)
+			d.ServerCreateSessionHandler()(w, r)
+			if got := strings.TrimSpace(w.Body.String()); w.Code != http.StatusBadRequest || got != c.want {
+				t.Errorf("answered %d %.200s, want 400 %s", w.Code, got, c.want)
+			}
+		})
+	}
+}
+
 func TestServerCreateConversation(t *testing.T) {
 	const wanted = `{"name":"newproj","agent":"claude","skipChecks":true}`
 	for name, c := range map[string]struct {
