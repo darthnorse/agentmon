@@ -54,9 +54,9 @@ import TestSupport
 
     // MARK: What is on screen
 
-    private func open(_ items: [Item], earlier: Bool = false, isPreview: Bool = false) async throws {
+    private func open(_ items: [Item], earlier: Bool = false) async throws {
         session.role = .visible
-        screen.show(MessageList(session: session, fontSize: 15, isPreview: isPreview).environment(InputRouter()))
+        screen.show(MessageList(session: session, fontSize: 15).environment(InputRouter()))
         try state(items: items, earlier: earlier)
         try await screen.rests()
     }
@@ -234,11 +234,6 @@ import TestSupport
         try await screen.rests()
         #expect(asked == ["s9", "s8"])
         expectTheEnd()
-    }
-
-    @Test func aPreviewAsksForNothing() async throws {
-        try await open([message(3)], earlier: true, isPreview: true)
-        #expect(asked == [])
     }
 
     /// The id of an activity is that of its first step, which is another one then.

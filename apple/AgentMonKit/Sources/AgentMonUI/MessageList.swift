@@ -12,7 +12,6 @@ struct MessageList: View {
 
     let session: ConversationSession
     let fontSize: Double
-    var isPreview = false
     @ScaledMetric private var scale = 1.0
     @State private var rows = Rows()
     @State private var position = ScrollPosition(idType: Entry.ID.self, edge: .bottom)
@@ -63,7 +62,7 @@ struct MessageList: View {
         .onChange(of: session.items.first?.id) { firstItemChanged(from: $0, to: $1) }
         .overlay(alignment: .bottom) {
             ZStack {
-                if !reader.isAtEnd, !isPreview {
+                if !reader.isAtEnd {
                     Button(action: goToEnd) { Label("Latest", systemImage: "arrow.down") }
                         .buttonStyle(PillButtonStyle())
                         .padding(8)
@@ -165,7 +164,7 @@ struct MessageList: View {
     private func loadEarlier() {
         // Messages that just came are not laid out yet, and then it is empty.
         let empty = Self.margins.top + Self.margins.bottom - Self.spacing
-        guard !isPreview, let geometry = reader.geometry, geometry.content > empty else { return }
+        guard let geometry = reader.geometry, geometry.content > empty else { return }
         // One that follows its end is on its way there.
         let offset = reader.isAtEnd ? geometry.content - geometry.height : geometry.offset
         if offset < geometry.height { session.loadEarlier() }

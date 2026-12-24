@@ -10,6 +10,8 @@ struct RequestCard: View {
     let request: Item.Request
     let look: TextLook
     var armedAfter = Duration.seconds(0.5)
+    /// On the home list, and not in the session's window with its message box.
+    var isOnHome = false
     @Environment(InputRouter.self) private var router
     /// The requests that waited when the buttons began to work. Once one of them is
     /// answered, the card of another can move under the finger that pressed.
@@ -59,7 +61,7 @@ struct RequestCard: View {
             }
             .disabled(!takesAnswer || armed != waiting)
             .opacity(takesAnswer ? 1 : 0.5)
-            if request.ask == .question {
+            if request.ask == .question, !isOnHome {
                 Text(canPick ? "Or write your own answer in the message box." : "Write your answer in the message box.")
                     .font(.system(size: look.size - 2))
                     .foregroundStyle(Palette.secondaryText)
@@ -123,7 +125,7 @@ struct RequestCard: View {
     /// The one that is allowed by keyboard: here, so that it waits as the button does, and
     /// only where it can be read.
     private var isNext: Bool {
-        showsChoices && session.allowable?.id == id && router.session?.conversation === session
+        !isOnHome && showsChoices && session.allowable?.id == id && router.session?.conversation === session
     }
 
     func isLight(_ choice: Item.Choice) -> Bool { choice.isAllow && request.warning == nil }
@@ -136,6 +138,15 @@ struct RequestCard: View {
 
     /// One press is the whole answer.
     private var answersAtOnce: Bool { request.questions.count == 1 && !request.questions[0].several }
+
+    /// Whether a button is all it takes, without a plan to read or a message to write.
+    var isAnsweredAtOnce: Bool {
+        switch request.ask {
+        case .command, .edit, .tool: true
+        case .question: canPick && answersAtOnce
+        case .plan: false
+        }
+    }
 
     var hasSend: Bool { request.ask == .question && canPick && !answersAtOnce }
 

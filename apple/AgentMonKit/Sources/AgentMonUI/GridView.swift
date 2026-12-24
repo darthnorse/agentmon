@@ -81,6 +81,7 @@ private struct RailItem: View {
     var body: some View {
         let state = app.state(of: ref)
         let name = app.name(of: ref)
+        let session = workspace.session(for: ref)
         Button { workspace.activate(ref) } label: {
             VStack(spacing: 0) {
                 HStack(spacing: 8) {
@@ -91,10 +92,14 @@ private struct RailItem: View {
                 }
                 .padding(.horizontal, 13)
                 .frame(height: SessionTile.headerHeight)
-                if app.fleet?.row(for: ref)?.pane.size != nil {
-                    SessionWindow(app: app, workspace: workspace, ref: ref, isPreview: true)
-                        .frame(height: 150)
-                        .allowsHitTesting(false)
+                switch session {
+                case .conversation(let session): GlanceText(session: session)
+                case .terminal(let session):
+                    if app.fleet?.row(for: ref)?.pane.size != nil {
+                        TerminalPane(workspace: workspace, session: session, settings: app.settings, isPreview: true)
+                            .frame(height: 150)
+                            .allowsHitTesting(false)
+                    }
                 }
             }
             .foregroundStyle(Palette.text)
@@ -106,6 +111,7 @@ private struct RailItem: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(sessionLabel(name, state, host: app.host(of: ref)))
+        .accessibilityValue(session.conversation.flatMap { glance($0.items) } ?? "")
         .accessibilityAddTraits(.isButton)
     }
 }

@@ -6,17 +6,15 @@ struct ConversationView: View {
     let app: AppModel
     let workspace: Workspace
     let ref: PaneRef
-    var isPreview = false
     var onClose: (() -> Void)?
 
     var body: some View {
         if let session = workspace.conversation(for: ref) {
             VStack(spacing: 0) {
-                MessageList(session: session, fontSize: app.settings.conversationFontSize, isPreview: isPreview)
+                MessageList(session: session, fontSize: app.settings.conversationFontSize)
                     .overlay { PaneCondition(phase: session.phase, onClose: onClose) }
                     .id(ObjectIdentifier(session))
-                // The text view is in one place only.
-                if !isPreview { Composer(app: app, workspace: workspace, ref: ref) }
+                Composer(app: app, workspace: workspace, ref: ref)
             }
             .onFileDrop { workspace.attach($0, to: ref) }
         }

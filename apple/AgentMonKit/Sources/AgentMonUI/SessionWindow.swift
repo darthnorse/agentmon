@@ -6,17 +6,14 @@ struct SessionWindow: View {
     let app: AppModel
     let workspace: Workspace
     let ref: PaneRef
-    var isPreview = false
     var onClose: (() -> Void)?
 
     var body: some View {
         switch workspace.session(for: ref) {
         case .terminal(let session):
-            TerminalPane(
-                workspace: workspace, session: session, settings: app.settings, isPreview: isPreview,
-                onClose: onClose)
+            TerminalPane(workspace: workspace, session: session, settings: app.settings, onClose: onClose)
         case .conversation:
-            ConversationView(app: app, workspace: workspace, ref: ref, isPreview: isPreview, onClose: onClose)
+            ConversationView(app: app, workspace: workspace, ref: ref, onClose: onClose)
         }
     }
 }

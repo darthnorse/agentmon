@@ -33,8 +33,10 @@ struct HomePreview: View {
     let app: AppModel
     let workspace: Workspace
     let row: SessionRow
+    var armedAfter = Duration.seconds(1)
     /// Another session or question can take this place just as a key is pressed.
     @State private var isArmed = false
+    @ScaledMetric private var scale = 1.0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -48,15 +50,28 @@ struct HomePreview: View {
                     }
                     .padding(.horizontal, 14)
                     .frame(minHeight: 46)
-                    if session != nil { text }
+                    switch session {
+                    case .terminal: text
+                    case .conversation(let session): if card(session) == nil { GlanceText(session: session) }
+                    case nil: EmptyView()
+                    }
                 }
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
             .contextMenu { SessionActions(row: row) }
             .accessibilityLabel(sessionLabel(row.session.name, .blocked, host: row.server.name))
-            .accessibilityValue(question.lines.joined(separator: "\n"))
-            if let session { keys(session) }
+            .accessibilityValue(value)
+            switch session {
+            case .terminal(let session): keys(session)
+            case .conversation(let session):
+                // Two conversations can use the same id for a request.
+                card(session)?.padding(9).id(ObjectIdentifier(session))
+                if session.phase == .live, let refusal = session.refusal {
+                    MessageNote(text: refusal).frame(maxWidth: .infinity, alignment: .leading)
+                }
+            case nil: EmptyView()
+            }
         }
         .foregroundStyle(Palette.text)
         .background(Palette.card)
@@ -64,21 +79,33 @@ struct HomePreview: View {
         .task(id: isDrawn ? row.ref : nil) {
             isArmed = false
             guard isDrawn else { return }
-            try? await Task.sleep(for: .seconds(1))
+            try? await Task.sleep(for: armedAfter)
             isArmed = !Task.isCancelled
         }
     }
 
-    /// Nil for a conversation, and for an older agent, which doesn't say how wide its
-    /// lines are.
-    private var session: TerminalSession? {
-        row.pane.size != nil && workspace.preview == row.ref ? workspace.terminal(for: row.ref) : nil
+    /// Nil for an older agent, which doesn't say how wide its lines are.
+    private var session: OpenSession? {
+        row.pane.size != nil && workspace.preview == row.ref ? workspace.session(for: row.ref) : nil
     }
 
-    private var isDrawn: Bool { session?.isDrawn == true }
+    private var isDrawn: Bool { session?.terminal?.isDrawn == true }
+
+    private func card(_ session: ConversationSession) -> RequestCard? {
+        guard let item = session.waiting.first, let request = item.request else { return nil }
+        let card = RequestCard(
+            session: session, id: item.id, request: request,
+            look: TextLook(size: app.settings.conversationFontSize * scale), armedAfter: armedAfter, isOnHome: true)
+        return card.isAnsweredAtOnce ? card : nil
+    }
+
+    private var value: String {
+        guard let session = session?.conversation else { return question.lines.joined(separator: "\n") }
+        return card(session) == nil ? glance(session.items) ?? "" : ""
+    }
 
     private var question: Question {
-        guard let session, session.revision > 0 else { return Question([]) }
+        guard let session = session?.terminal, session.revision > 0 else { return Question([]) }
         return TerminalHost.host(for: session).question
     }
 
