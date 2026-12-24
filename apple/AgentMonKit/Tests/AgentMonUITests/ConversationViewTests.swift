@@ -520,10 +520,20 @@ private struct AboveABox: View {
             }
         }
 
-        func says(_ text: String) -> Bool {
-            elements.contains {
+        func element(saying text: String) -> AnyObject? {
+            elements.first {
                 let value: (() -> Any?)? = $0.accessibilityValue
                 return $0.accessibilityLabel?() == text || value?() as? String == text
+            }
+        }
+
+        func says(_ text: String) -> Bool { element(saying: text) != nil }
+
+        /// Those within the list, such as the one around a long command.
+        func scrollBoxes(to offset: CGFloat) {
+            for box in all(NSScrollView.self, in: scrollView.documentView!) {
+                box.contentView.scroll(to: NSPoint(x: 0, y: offset))
+                box.reflectScrolledClipView(box.contentView)
             }
         }
 

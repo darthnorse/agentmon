@@ -224,7 +224,7 @@ import TestSupport
         it.connect([text("z")], earlier: true)
         it.receive(.full(message(id, "hi")))
         it.receive(.refused(id: id, reason: "Claude is not running."))
-        #expect(it.session.refusal == "Claude is not running.")
+        #expect(it.session.refusal?.reason == "Claude is not running.")
         #expect(it.log == ["confirmed hi", "taken back hi"])
     }
 
@@ -247,7 +247,7 @@ import TestSupport
         let id = it.send("hi")
         it.receive(.refused(id: id, reason: "The agent is not running."))
         #expect(!it.session.isSending)
-        #expect(it.session.refusal == "The agent is not running.")
+        #expect(it.session.refusal?.reason == "The agent is not running.")
         #expect(it.log == [])
     }
 
@@ -259,7 +259,7 @@ import TestSupport
         it.receive(.state(state(), items: [], earlier: false))
         it.receive(.refused(id: first, reason: "Claude is not running."))
         #expect(it.log == ["confirmed one", "taken back one"])
-        #expect(it.session.refusal == "Claude is not running.")
+        #expect(it.session.refusal?.reason == "Claude is not running.")
         #expect(it.session.isSending)
         it.receive(.item(message(second, "two")))
         #expect(it.log.last == "confirmed two")
@@ -296,11 +296,11 @@ import TestSupport
         let it = Fixture([request("r")])
         it.session.answer("r", choice: "allow", answers: nil)
         it.receive(.refused(id: "r", reason: "This no longer waits for an answer."))
-        #expect(it.session.refusal == "This no longer waits for an answer.")
+        #expect(it.session.refusal == .init(id: "r", reason: "This no longer waits for an answer."))
         it.session.stop()
         #expect(it.session.refusal == nil)
         it.receive(.refused(id: "", reason: "No"))
-        #expect(it.session.refusal == "No")
+        #expect(it.session.refusal?.reason == "No")
     }
 
     @Test func aRefusedAnswerToWhatWasAnsweredElsewhereSaysSo() {
@@ -309,7 +309,7 @@ import TestSupport
             it.session.answer("r", choice: "allow", answers: nil)
             it.receive(.item(request("r", outcome: outcome)))
             it.receive(.refused(id: "r", reason: "No longer waits"))
-            #expect(it.session.refusal == refusal)
+            #expect(it.session.refusal?.reason == refusal)
         }
     }
 

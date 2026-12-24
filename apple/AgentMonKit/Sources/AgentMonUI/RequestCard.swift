@@ -136,19 +136,7 @@ struct RequestCard: View {
     /// they can only be answered with a message.
     private var canPick: Bool { request.questions.allSatisfy { !$0.options.isEmpty } }
 
-    /// One press is the whole answer.
-    private var answersAtOnce: Bool { request.questions.count == 1 && !request.questions[0].several }
-
-    /// Whether a button is all it takes, without a plan to read or a message to write.
-    var isAnsweredAtOnce: Bool {
-        switch request.ask {
-        case .command, .edit, .tool: true
-        case .question: canPick && answersAtOnce
-        case .plan: false
-        }
-    }
-
-    var hasSend: Bool { request.ask == .question && canPick && !answersAtOnce }
+    var hasSend: Bool { request.ask == .question && canPick && !request.isAnsweredAtOnce }
 
     var picked: [[String]] { session.picked[id] ?? request.questions.map { _ in [] } }
 
@@ -157,7 +145,7 @@ struct RequestCard: View {
     func send() { session.answer(id, choice: nil, answers: picked) }
 
     func pick(_ option: String, at index: Int) {
-        if answersAtOnce { return session.answer(id, choice: nil, answers: [[option]]) }
+        if request.isAnsweredAtOnce { return session.answer(id, choice: nil, answers: [[option]]) }
         var picked = picked
         let question = request.questions[index], before = picked[index]
         picked[index] =

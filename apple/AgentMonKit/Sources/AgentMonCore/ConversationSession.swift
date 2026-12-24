@@ -11,8 +11,8 @@ import Observation
     public private(set) var state: ConversationState?
     public private(set) var items: [Item] = []
     public private(set) var hasEarlier = false
-    /// Why the host refused something, until the next action.
-    public private(set) var refusal: String?
+    /// What the host refused last, until the next action.
+    public private(set) var refusal: Refusal?
     public private(set) var isSending = false
     public var isWorking: Bool { state?.status == .working }
     /// Whether `send` would send anything.
@@ -32,6 +32,12 @@ import Observation
 
     public var role = TerminalSession.Role.closed {
         didSet { if role != oldValue { updateConnection() } }
+    }
+
+    public struct Refusal: Equatable, Sendable {
+        /// Of the request or the message. Empty for anything else.
+        public let id: String
+        public let reason: String
     }
 
     private struct Message {
@@ -298,7 +304,7 @@ import Observation
             return
         }
         let outcome = index(of: id).flatMap { items[$0].request?.outcome }
-        refusal = outcome == nil || outcome == "cancelled" ? reason : "Already answered"
+        refusal = Refusal(id: id, reason: outcome == nil || outcome == "cancelled" ? reason : "Already answered")
         if id == unconfirmed?.id { isSending = false }
         confirmed.removeValue(forKey: id)?.takenBack()
         settle(OutgoingMessage(.open, id: id), with: nil)

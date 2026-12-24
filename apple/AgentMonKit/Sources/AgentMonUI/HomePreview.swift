@@ -39,6 +39,8 @@ struct HomePreview: View {
     @ScaledMetric private var scale = 1.0
 
     var body: some View {
+        let item = session?.conversation?.waiting.first.flatMap { $0.request?.isAnsweredAtOnce == true ? $0 : nil }
+        let summary = item == nil ? session?.conversation.flatMap { glance($0.items) } : nil
         VStack(spacing: 0) {
             Button { workspace.openSession(row.ref) } label: {
                 VStack(spacing: 0) {
@@ -52,7 +54,8 @@ struct HomePreview: View {
                     .frame(minHeight: 46)
                     switch session {
                     case .terminal: text
-                    case .conversation(let session): if card(session) == nil { GlanceText(session: session) }
+                    case .conversation(let session):
+                        if item == nil { GlanceText(text: summary, phase: session.phase).lineLimit(6) }
                     case nil: EmptyView()
                     }
                 }
@@ -61,14 +64,24 @@ struct HomePreview: View {
             .buttonStyle(.plain)
             .contextMenu { SessionActions(row: row) }
             .accessibilityLabel(sessionLabel(row.session.name, .blocked, host: row.server.name))
-            .accessibilityValue(value)
+            .accessibilityValue(session?.terminal == nil ? summary ?? "" : question.lines.joined(separator: "\n"))
             switch session {
             case .terminal(let session): keys(session)
             case .conversation(let session):
-                // Two conversations can use the same id for a request.
-                card(session)?.padding(9).id(ObjectIdentifier(session))
-                if session.phase == .live, let refusal = session.refusal {
-                    MessageNote(text: refusal).frame(maxWidth: .infinity, alignment: .leading)
+                if let item, let request = item.request {
+                    RequestCard(
+                        session: session, id: item.id, request: request,
+                        look: TextLook(size: app.settings.conversationFontSize * scale), armedAfter: armedAfter,
+                        isOnHome: true
+                    )
+                    .id(item.id)
+                    // Two conversations can use the same id for a request.
+                    .id(ObjectIdentifier(session))
+                    .padding(9)
+                    .overlay { PaneCondition(phase: session.phase, onClose: nil) }
+                    if let refusal = session.refusal, refusal.id == item.id {
+                        MessageNote(text: refusal.reason).frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
             case nil: EmptyView()
             }
@@ -90,19 +103,6 @@ struct HomePreview: View {
     }
 
     private var isDrawn: Bool { session?.terminal?.isDrawn == true }
-
-    private func card(_ session: ConversationSession) -> RequestCard? {
-        guard let item = session.waiting.first, let request = item.request else { return nil }
-        let card = RequestCard(
-            session: session, id: item.id, request: request,
-            look: TextLook(size: app.settings.conversationFontSize * scale), armedAfter: armedAfter, isOnHome: true)
-        return card.isAnsweredAtOnce ? card : nil
-    }
-
-    private var value: String {
-        guard let session = session?.conversation else { return question.lines.joined(separator: "\n") }
-        return card(session) == nil ? glance(session.items) ?? "" : ""
-    }
 
     private var question: Question {
         guard let session = session?.terminal, session.revision > 0 else { return Question([]) }

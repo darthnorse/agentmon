@@ -333,7 +333,7 @@ import TestSupport
         host(one).sync()
         #expect(box(one).text == "look\nnext")
         #expect(box(one).selection == NSRange(location: 7, length: 1))
-        #expect(workspace.conversation(for: one)?.refusal == "No.")
+        #expect(workspace.conversation(for: one)?.refusal?.reason == "No.")
         #expect(draft(two) == "")
     }
 

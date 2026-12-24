@@ -74,6 +74,8 @@ struct FocusView: View {
 
 /// A look at a session without taking its size. Tapping swaps it in.
 private struct RailItem: View {
+    private static let contentHeight: CGFloat = 150
+
     let app: AppModel
     let workspace: Workspace
     let ref: PaneRef
@@ -82,6 +84,7 @@ private struct RailItem: View {
         let state = app.state(of: ref)
         let name = app.name(of: ref)
         let session = workspace.session(for: ref)
+        let text = session.conversation.flatMap { glance($0.items) }
         Button { workspace.activate(ref) } label: {
             VStack(spacing: 0) {
                 HStack(spacing: 8) {
@@ -93,11 +96,13 @@ private struct RailItem: View {
                 .padding(.horizontal, 13)
                 .frame(height: SessionTile.headerHeight)
                 switch session {
-                case .conversation(let session): GlanceText(session: session)
+                case .conversation(let session):
+                    // Of one height, or the items below would move while text arrives.
+                    GlanceText(text: text, phase: session.phase).frame(height: Self.contentHeight, alignment: .top)
                 case .terminal(let session):
                     if app.fleet?.row(for: ref)?.pane.size != nil {
                         TerminalPane(workspace: workspace, session: session, settings: app.settings, isPreview: true)
-                            .frame(height: 150)
+                            .frame(height: Self.contentHeight)
                             .allowsHitTesting(false)
                     }
                 }
@@ -111,7 +116,7 @@ private struct RailItem: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(sessionLabel(name, state, host: app.host(of: ref)))
-        .accessibilityValue(session.conversation.flatMap { glance($0.items) } ?? "")
+        .accessibilityValue(text ?? "")
         .accessibilityAddTraits(.isButton)
     }
 }

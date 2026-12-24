@@ -75,7 +75,7 @@ struct Composer: View {
     }
 
     func note(_ session: ConversationSession) -> String? {
-        session.phase == .live ? session.refusal : draft.isEmpty ? nil : "Not connected"
+        session.phase == .live ? session.refusal?.reason : draft.isEmpty ? nil : "Not connected"
     }
 
     private func attach(_ files: [IncomingFile]) { workspace.attach(files, to: ref) }

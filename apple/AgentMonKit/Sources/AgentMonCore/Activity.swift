@@ -53,6 +53,11 @@ extension Item.Request {
         }
     }
 
+    /// Whether one press is the whole answer, with no plan to read and nothing to write.
+    public var isAnsweredAtOnce: Bool {
+        questions.isEmpty ? isApproval : questions.count == 1 && !questions[0].several && !questions[0].options.isEmpty
+    }
+
     fileprivate var isAllowed: Bool { isApproval && (outcome == "allow" || outcome == "always") }
 
     fileprivate func isAbout(_ step: Item.Step) -> Bool {

@@ -15,9 +15,14 @@ func glance(_ items: [Item]) -> String? {
 }
 
 private func words(_ request: Item.Request) -> String {
-    if request.ask == .command, let command = request.command { return "Wants to run: " + shortened(command).unhidden() }
-    let details = request.ask == .question ? request.questions.map(\.text) : request.changes.map { $0.path.unhidden() }
-    return shortened(([request.title] + details).filter { !$0.isEmpty }.joined(separator: "\n")).unhidden(inProse: true)
+    let subject =
+        if request.ask == .command, let command = request.command {
+            ["Wants to run: " + shortened(command).unhidden()]
+        } else {
+            [request.title] + request.questions.map(\.text) + request.changes.map { $0.path.unhidden() }
+        }
+    let parts = [request.warning ?? ""] + subject
+    return shortened(parts.filter { !$0.isEmpty }.joined(separator: "\n")).unhidden(inProse: true)
 }
 
 /// More than there is room for, and little to read again with every word that arrives.
@@ -37,17 +42,17 @@ private func withoutMarkdown(_ text: String) -> String {
 }
 
 struct GlanceText: View {
-    let session: ConversationSession
+    let text: String?
+    let phase: ConversationSession.Phase
 
     var body: some View {
-        Text(glance(session.items) ?? " ")
+        Text(text ?? " ")
             .textSize(14)
             .foregroundStyle(Palette.secondaryText)
-            .lineLimit(6)
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, minHeight: 40, alignment: .topLeading)
             .padding(.horizontal, 14)
             .padding(.bottom, 12)
-            .overlay { PaneCondition(phase: session.phase, onClose: nil) }
+            .overlay { PaneCondition(phase: phase, onClose: nil) }
     }
 }

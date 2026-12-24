@@ -21,6 +21,13 @@ import TestSupport
         #expect(glance([request(command), request(.init(ask: .plan, title: "Later"))]) == "Wants to run: make all")
     }
 
+    @Test func aWarningComesBeforeWhatItIsAbout() {
+        let flagged = Item.Request(ask: .command, title: "", command: "rm -rf *", warning: "Dangerous rm operation")
+        #expect(glance([request(flagged)]) == "Dangerous rm operation\nWants to run: rm -rf *")
+        let tool = Item.Request(ask: .tool, title: "Claude wants to use a tool", warning: "Careful")
+        #expect(glance([request(tool)]) == "Careful\nClaude wants to use a tool")
+    }
+
     @Test func otherRequestsSayWhatTheyAreAbout() {
         let changes = ["a.go", "b.go"].map { Item.Change(path: $0, diff: "+secret") }
         #expect(glance([request(.init(ask: .edit, title: "Claude wants to edit", changes: changes))]) == "Claude wants to edit\na.go\nb.go")
@@ -90,11 +97,12 @@ import TestSupport
 
         private func request(_ request: Item.Request) -> Item { Item(id: "r", kind: .request, request: request) }
 
-        private func command(_ command: String) -> Item {
-            request(
-                .init(
-                    ask: .command, title: "Claude wants to run a command", command: command,
-                    choices: [.init(id: "allow", label: "Allow \(command)", detail: "")]))
+        private func command(_ command: String, id: String = "r", outcome: String? = nil) -> Item {
+            let choice = Item.Choice(id: "allow", label: "Allow \(command.prefix(4))", detail: "")
+            return Item(
+                id: id, kind: .request,
+                request: .init(
+                    ask: .command, title: "Claude wants to run a command", command: command, choices: [choice], outcome: outcome))
         }
 
         private func question(_ options: String..., several: Bool = false) -> Item.Question {
@@ -155,6 +163,43 @@ import TestSupport
             #expect(answers(one) + answers(two) == [])
         }
 
+        @Test func theNextRequestIsShownFromItsStart() async throws {
+            func lines(_ word: String) -> String { (0..<60).map { "\(word) \($0)" }.joined(separator: "\n") }
+            let first = lines("make"), second = lines("echo")
+            try await showHome([command(first, id: "a"), command(second, id: "b")])
+            let top = try #require(screen.place("make 0"))
+            screen.scrollBoxes(to: 300)
+            try await eventually { self.screen.place("make 0") == top - 300 }
+            connections.all[one]?.onEvent?(.message(.item(command(first, id: "a", outcome: "allow"))))
+            try await eventually { self.screen.place("echo 0") != nil }
+            try await screen.rests()
+            #expect(screen.place("echo 0") == top)
+        }
+
+        @Test func aRefusalStandsOnlyUnderItsOwnRequest() async throws {
+            try await showHome([command("make", id: "a"), command("echo", id: "b")])
+            func refuse(_ id: String) { connections.all[one]?.onEvent?(.message(.refused(id: id, reason: "No \(id)"))) }
+            refuse("m")
+            refuse("b")
+            refuse("")
+            try await screen.rests()
+            #expect(!screen.spoken.contains { $0.hasPrefix("No ") })
+            refuse("a")
+            try await eventually { self.screen.says("No a") }
+            connections.all[one]?.onEvent?(.message(.item(command("make", id: "a", outcome: "allow"))))
+            refuse("a")
+            try await eventually { self.works("Allow echo") }
+            #expect(!screen.says("Already answered") && !screen.says("No a"))
+        }
+
+        @Test func aCardWithoutConnectionSaysSo() async throws {
+            try await showHome([command("make")])
+            #expect(!screen.says("Reconnecting…"))
+            connections.all[one]?.onEvent?(.dropped)
+            try await eventually { self.screen.says("Reconnecting…") }
+            #expect(!works("Allow make"))
+        }
+
         @Test func oneQuestionIsAnsweredAtHome() async throws {
             try await showHome([request(.init(ask: .question, title: "Claude asks", questions: [question("Red", "Blue")]))])
             #expect(!screen.spoken.contains { $0.contains("message box") })
@@ -170,9 +215,10 @@ import TestSupport
                 (.question, [question("Red", several: true)]), (.question, [question()]),
             ] {
                 let request = Item.Request(ask: ask, title: "Look at this", text: "Three columns", choices: [allow], questions: questions)
-                try await showHome([self.request(request)])
+                try await showHome([self.request(request), command("make", id: "later")])
                 #expect(screen.spoken.contains { $0.hasPrefix("Look at this") }, "\(ask) \(questions)")
                 #expect(screen.button("Yes") == nil && screen.button("Red") == nil && screen.button("Send") == nil)
+                #expect(screen.button("Allow make") == nil, "the oldest comes first")
             }
         }
 
@@ -201,8 +247,13 @@ import TestSupport
             try say([command("make")], in: two)
             screen.show(FocusView(app: app, workspace: workspace, width: 1000).environment(router).environment(SessionManager()))
             try await eventually { self.screen.spoken.contains("Wants to run: make") }
-            try say([Item(id: "m", kind: .text, text: "**Done**")], in: two)
-            try await eventually { self.screen.spoken.contains("Done") }
+            let height = try #require(screen.element(saying: "Wants to run: make")?.accessibilityFrame?().height)
+            for text in ["Done", (0..<60).map { "word\($0)" }.joined(separator: " ")] {
+                try say([Item(id: "m", kind: .text, text: "**\(text)**")], in: two)
+                try await eventually { self.screen.element(saying: text) != nil }
+                try await screen.rests()
+                #expect(screen.element(saying: text)?.accessibilityFrame?().height == height)
+            }
         }
     }
 
