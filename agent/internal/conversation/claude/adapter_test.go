@@ -112,6 +112,51 @@ func TestRestartBeforeAnyMessage(t *testing.T) {
 	a.Check("user hello", "text You wrote: hello")
 }
 
+func TestARestartGoesOnAfterAClear(t *testing.T) {
+	a := open(t, conversationtest.Script(t, `echo "$@" >>args
+[ -e again ] && exec cat >/dev/null
+touch again
+next() { read message; id=$(echo "$message" | sed 's/.*"uuid":"\([^"]*\)".*/\1/'); echo '{"type":"command_lifecycle","command_uuid":"'$id'","state":"started"}'; }
+read initialize; next; cat <<'E'
+{"type":"system","subtype":"init","session_id":"OLD"}
+{"type":"assistant","session_id":"OLD","message":{"id":"r1","content":[{"type":"text","text":"hello"}]}}
+{"type":"result","subtype":"success","session_id":"OLD"}
+E
+next; cat <<'E'
+{"type":"conversation_reset","session_id":"OLD","new_conversation_id":"OTHER"}
+{"type":"system","subtype":"background_tasks_changed","tasks":[],"session_id":"OLD"}
+{"type":"system","subtype":"init","session_id":"NEW"}
+{"type":"result","subtype":"success","session_id":"NEW"}
+E
+next; mkdir -p "$HOME/.claude/projects/p"; cat >"$HOME/.claude/projects/p/NEW.jsonl" <<E
+{"type":"user","uuid":"$id","cwd":"$PWD","message":{"content":"after"}}
+{"type":"assistant","uuid":"a2","parentUuid":"$id","message":{"id":"r2","content":[{"type":"text","text":"hello again"}]}}
+E
+cat <<'E'
+{"type":"system","subtype":"init","session_id":"NEW"}
+{"type":"assistant","session_id":"NEW","message":{"id":"r2","content":[{"type":"text","text":"hello again"}]}}
+{"type":"result","subtype":"success","session_id":"NEW"}
+E
+exec cat >/dev/null`), conversation.Start{})
+	for i, text := range []string{"before", "/clear", "after"} {
+		a.Say(text)
+		a.Until("the end of "+text, func() bool { return a.State.Turns == uint64(i+1) })
+	}
+	want := []string{"user before", "text hello", "user /clear", "user after", "text hello again"}
+	a.Check(want...)
+	if id := a.Now().ID; id != "NEW" {
+		t.Errorf("the id is %s", id)
+	}
+	a.Tell(conversation.FromApp{T: "restart"})
+	a.Until("the restart", func() bool { return a.State.Status == "idle" })
+	a.Check(want...)
+	conversationtest.Eventually(t, "--resume NEW", func() bool {
+		return strings.HasSuffix(conversationtest.Contents(t, filepath.Join(a.Folder, "args")), " --resume NEW\n")
+	})
+	a.Tell(conversation.FromApp{T: "quit"})
+	a.Until("the answer", func() bool { return strings.Contains(a.Received.String(), `{"t":"quit","id":"NEW"`) })
+}
+
 func TestATurnThatStartsByItself(t *testing.T) {
 	a := open(t, conversationtest.Claude, conversation.Start{})
 	a.Say("wakes")

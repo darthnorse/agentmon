@@ -208,6 +208,7 @@ func TestConversations(t *testing.T) {
 				"message while it works":    interrupting,
 				"stop":                      stop,
 				"killed and resumed":        killed,
+				"clear":                     cleared,
 				"mode and model":            modeAndModel,
 				"terminal and back":         terminalAndBack,
 			} {
@@ -494,6 +495,35 @@ func killed(t *testing.T, program string) {
 		t.Errorf("shows %q, was %q", shown, before)
 	}
 	k.remembers(2)
+}
+
+func cleared(t *testing.T, program string) {
+	if program == "codex" {
+		t.Skip("Codex has no message that clears a conversation")
+	}
+	k := begin(t, program, false)
+	before := k.Now().ID
+	k.Say("Remember the word walrus, and reply with ok only.")
+	k.ended(1)
+	k.Say("/clear")
+	k.ended(2)
+	k.Say("Remember the word river, and reply with ok only.")
+	k.ended(3)
+	shown := k.Shown()
+	k.Tell(conversation.FromApp{T: "restart"})
+	k.Until("the new start", func() bool { return k.State.Status == conversation.StatusIdle })
+	if now := k.Shown(); !slices.Equal(now, shown) {
+		t.Errorf("shows %q, was %q", now, shown)
+	}
+	if k.Now().ID == before {
+		t.Error("it still has the id from before")
+	}
+	k.Say("Which words did I ask you to remember? Reply with those words only.")
+	k.ended(4)
+	k.lastSays("river")
+	if strings.Contains(strings.ToLower(k.last()), "walrus") {
+		t.Errorf("it goes on from before: %q", k.Shown())
+	}
 }
 
 func modeAndModel(t *testing.T, program string) {

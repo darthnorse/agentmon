@@ -196,6 +196,7 @@ type message struct {
 	Type      string          `json:"type"`
 	Subtype   string          `json:"subtype"`
 	UUID      string          `json:"uuid"`
+	Session   string          `json:"session_id"`
 	Helper    string          `json:"parent_tool_use_id"` // set on what a helper says
 	Message   reply           `json:"message"`
 	Error     string          `json:"error"`
@@ -282,6 +283,11 @@ func (r *run) handle(m message) {
 	case "system":
 		switch m.Subtype {
 		case "init":
+			// The first to have the id that Claude goes on with after /clear, which is
+			// not the new_conversation_id of conversation_reset.
+			if m.Session != "" {
+				r.c.Update(func(state *conversation.State) { state.ID = m.Session })
+			}
 			r.inMode(m.Mode)
 			r.withModel(m.Model)
 			r.asked.Turn(conversation.StatusWorking)
