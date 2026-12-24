@@ -76,8 +76,25 @@ private func request(
         #expect(shape(ran, refused, ask) == ["ran: ran", "ask"])
         #expect(shape(step(.run, "make", .done, id: "ran"), ask) == ["ran: ran", "ask"])
         #expect(shape(step(.run, "make all", .failed), ask) == ["make all: make all", "ask"])
-        #expect(shape(ran, said("go", .user), ask) == ["ran: ran", "go", "ask"])
         #expect(shape(ran, refused, ask, request("again", .command, "deny", command: "make")) == ["ask", "again"])
+    }
+
+    /// The host lists a message that was sent while the agent works after the steps
+    /// that wait then.
+    @Test func aMessageInBetweenDoesNotHideWhatWasRefused() {
+        let rm = step(.run, "rm -rf build", .failed)
+        let allowed = request("allowed", .command, "allow", command: "make")
+        let ask = request("ask", .command, "deny", command: "rm -rf build")
+        #expect(
+            shape(step(.run, "make"), rm, allowed, said("wait", .user), ask) == ["make: make allowed", "wait", "ask"])
+        #expect(summary([step(.run, "make"), allowed]) == "Ran make")
+    }
+
+    @Test func theSameCommandCanBeRefusedTwice() {
+        func rm(_ id: String) -> Item { step(.run, "rm", .failed, id: id) }
+        func ask(_ id: String) -> Item { request(id, .command, "deny", command: "rm") }
+        #expect(shape(rm("1"), ask("a"), said("no", .user), rm("2"), ask("b")) == ["a", "no", "b"])
+        #expect(shape(rm("1"), rm("2"), ask("a"), said("no", .user), ask("b")) == ["a", "no", "b"])
     }
 
     @Test func refusedEditsAndToolsAreRecognised() {

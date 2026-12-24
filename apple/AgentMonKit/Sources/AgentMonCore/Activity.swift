@@ -34,7 +34,6 @@ private func refusedSteps(_ items: [Item]) -> Set<Int> {
     for (index, item) in items.enumerated() {
         guard let request = item.request, request.isApproval, request.outcome != nil, !request.isAllowed else { continue }
         for before in (0..<index).reversed() {
-            if items[before].kind == .user { break }
             guard let step = items[before].step, step.state != .done, !refused.contains(before), request.isAbout(step)
             else { continue }
             refused.insert(before)

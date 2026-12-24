@@ -224,7 +224,8 @@ private struct CopyButton: View {
 /// Laying out a grid takes longer the more cells it has, and happens for each row
 /// that arrives. One text view for each cell takes longer still.
 private struct TableView: View, Equatable {
-    static let mostCells = 60
+    /// With these, one more row takes 30 ms on an M-series Mac if every cell wraps.
+    static let mostCells = 300
 
     let rows: [[AttributedString]]
     let look: TextLook
