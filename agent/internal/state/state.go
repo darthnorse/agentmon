@@ -36,8 +36,8 @@ type Reported struct {
 }
 
 type paneState struct {
-	Reported        bool // by a conversation: hook events do not count
-	State           shared.State
+	Reported        bool         // by a conversation: hook events do not count
+	State           shared.State // "" until the first hook event after Keep
 	LastEvent       string
 	ClaudeSessionID string
 	Mode, Model     string // from the last event of this ClaudeSessionID that had them
@@ -134,7 +134,7 @@ func (m *Machine) Apply(ev Event) (shared.State, bool) {
 }
 
 // Report sets the state of a pane that is a conversation. Hook events for the
-// pane change nothing from then on, until Forget.
+// pane change nothing from then on, until Forget or Keep.
 func (m *Machine) Report(target, pane string, s Reported) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -159,9 +159,22 @@ func (m *Machine) Forget(target, pane string) {
 	}
 }
 
-// Known is what hooks said about the conversation in a terminal. The mode can be
-// out of date, as a change is only told with the next event. All are empty for
-// a pane that is a conversation here.
+// Keep is for a pane whose conversation goes on in a terminal. What it was is
+// Known until hooks say otherwise, as Claude tells its mode only with the first
+// message. The pane has no state until then.
+func (m *Machine) Keep(target, pane, id, mode, model string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	k := key{target, pane}
+	delete(m.panes, k)
+	if id != "" {
+		m.panes[k] = paneState{ClaudeSessionID: id, Mode: mode, Model: model}
+	}
+}
+
+// Known is what hooks, or Keep, said last about the conversation in a terminal.
+// The mode can be out of date, as a change is only told with the next event. All
+// are empty for a pane that is a conversation here.
 func (m *Machine) Known(target, pane string) (id, mode, model string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -176,8 +189,8 @@ func (m *Machine) Known(target, pane string) (id, mode, model string) {
 func (m *Machine) Pane(target, pane string) (shared.State, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	ps, ok := m.panes[key{target, pane}]
-	if !ok {
+	ps := m.panes[key{target, pane}]
+	if ps.State == "" {
 		return shared.StateUnknown, false
 	}
 	return ps.State, true
@@ -228,7 +241,7 @@ func (m *Machine) Snapshot(target string) []shared.PaneState {
 	defer m.mu.Unlock()
 	out := make([]shared.PaneState, 0, len(m.panes))
 	for k, ps := range m.panes {
-		if target != "" && k.target != target {
+		if target != "" && k.target != target || ps.State == "" {
 			continue
 		}
 		out = append(out, shared.PaneState{

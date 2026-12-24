@@ -92,6 +92,9 @@ type server struct {
 	// adapter has acted on it, across all connections.
 	acting sync.Mutex
 	over   bool // guarded by acting: the adapter must not be called again
+	// unopened is the id that the program was given, until it has started with it
+	// once. Guarded by acting.
+	unopened string
 
 	ctx context.Context // of the programs
 }
@@ -320,6 +323,7 @@ func (s *server) start(first Start) (started bool) {
 		s.c.SetStatus(StatusEnded)
 		return false
 	}
+	s.unopened = ""
 	return true
 }
 
@@ -340,7 +344,8 @@ func (s *server) sendUnread() error {
 }
 
 // quit may be repeated, as the agent does when it failed to go on after it. Its
-// answer has no id if there is nothing to resume.
+// answer has no id if there is nothing to resume. That is not known of a
+// conversation that never opened, which keeps the id it was given.
 func (s *server) quit(conn *websocket.Conn, l *listener, stop bool) error {
 	if conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(time.Second)) != nil {
 		// The agent gave up while this waited its turn, and will not put anything
@@ -356,7 +361,7 @@ func (s *server) quit(conn *websocket.Conn, l *listener, stop bool) error {
 	}
 	answer := QuitMessage{T: "quit", Start: s.c.State().Start}
 	if !s.c.begun() {
-		answer.ID = ""
+		answer.ID = s.unopened
 	}
 	s.c.reply(l, answer)
 	return nil

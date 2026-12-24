@@ -25,8 +25,7 @@ type adapter struct {
 	patience time.Duration // for Claude to take a message, to confirm a change, and to end
 	root     bool
 
-	run     *run   // nil unless the last start succeeded
-	created string // id of the conversation that began here, if one did
+	run *run // nil unless the last start succeeded
 }
 
 // New returns an adapter that runs command, the name or path of Claude Code.
@@ -38,7 +37,6 @@ func (a *adapter) Start(ctx context.Context, s conversation.Start) error {
 	a.run = nil
 	if s.ID == "" {
 		s.ID = conversation.NewID()
-		a.created = s.ID
 	}
 	items, folder, err := history(claudeHome(), s.ID)
 	s.Folder, s.Mode = cmp.Or(folder, s.Folder), usual(s.Mode)
@@ -48,14 +46,13 @@ func (a *adapter) Start(ctx context.Context, s conversation.Start) error {
 		state.Start = s
 		state.Modes = offered(modes, s.Mode)
 	})
-	stored := err == nil
-	switch {
-	case stored:
-		a.c.Restore(items)
-	case !errors.Is(err, fs.ErrNotExist):
+	// Claude stores nothing before the first message, though a terminal has an id.
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
-	case s.ID != a.created:
-		return fmt.Errorf("Claude has no conversation %s on this host", s.ID)
+	}
+	stored := err == nil
+	if stored {
+		a.c.Restore(items)
 	}
 	r, err := a.start(s, stored)
 	if err != nil {

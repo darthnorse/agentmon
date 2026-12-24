@@ -117,14 +117,17 @@ func (c Conversations) view(ctx context.Context, run tmux.Runner, m *state.Machi
 			return fmt.Errorf("%w %w", errNoAnswer, err)
 		}
 		if req.View == shared.ViewConversation {
-			err = c.converse(ctx, run, opts.SocketName, pane, mark.Agent, start, nil)
-		} else {
-			err = tmux.Respawn(ctx, run, opts.SocketName, pane, start.Folder, terminalCommand(mark.Agent, start, c.Root), nil)
-		}
-		if err == nil {
+			if err := c.converse(ctx, run, opts.SocketName, pane, mark.Agent, start, nil); err != nil {
+				return err
+			}
 			m.Forget(opts.TargetLabel, pane)
+			return nil
 		}
-		return err
+		if err := tmux.Respawn(ctx, run, opts.SocketName, pane, start.Folder, terminalCommand(mark.Agent, start, c.Root), nil); err != nil {
+			return err
+		}
+		m.Keep(opts.TargetLabel, pane, start.ID, start.Mode, start.Model)
+		return nil
 	}
 
 	if req.View == shared.ViewTerminal {

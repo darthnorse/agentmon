@@ -239,11 +239,29 @@ exit 1`), conversation.Start{})
 	a.Check("user first", "user (unread) second", "notice Claude ended: Broken (offers restart)")
 }
 
-func TestNoSuchConversation(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("CLAUDE_CONFIG_DIR", "")
+func TestAnIDWithoutAHistoryStartsFresh(t *testing.T) {
+	conversationtest.NewHome(t)
+	id := conversation.NewID()
+	a := open(t, conversationtest.Claude, conversation.Start{ID: id})
+	a.Say("hello")
+	a.Until("the reply", func() bool { return a.State.Turns == 1 })
+	a.Check("user hello", "text You wrote: hello")
+	if now := a.Now().ID; now != id {
+		t.Errorf("the id is %s, want %s", now, id)
+	}
+}
+
+func TestAHistoryThatCannotBeReadEndsTheStart(t *testing.T) {
+	conversationtest.NewHome(t)
+	projects := filepath.Join(claudeHome(), "projects")
+	if err := os.MkdirAll(filepath.Dir(projects), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(projects, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	err := New(conversation.New("claude", time.Now), conversationtest.Claude).Start(t.Context(), conversation.Start{ID: "abc", Folder: t.TempDir()})
-	if err == nil || err.Error() != "Claude has no conversation abc on this host" {
+	if err == nil || !strings.Contains(err.Error(), projects) {
 		t.Errorf("error %v", err)
 	}
 }

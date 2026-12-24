@@ -223,6 +223,21 @@ func TestATerminalKeepsItsStateWhenTheConversationIsDropped(t *testing.T) {
 	}
 }
 
+func TestWhatIsKeptOfAConversationOutlivesTheNextSync(t *testing.T) {
+	c := New("claude", time.Now)
+	_, path := serve(t, c)
+	m := state.New(nil)
+	w := NewWatcher(m)
+	w.Sync("dev", marks(path))
+	untilState(t, m, "%1", shared.StateIdle)
+
+	m.Keep("dev", "%1", "one", "plan", "opus")
+	w.Sync("dev", nil)
+	if id, mode, model := m.Known("dev", "%1"); id != "one" || mode != "plan" || model != "opus" {
+		t.Errorf("known: %q, %q, %q", id, mode, model)
+	}
+}
+
 func TestAnotherConversationInTheSamePane(t *testing.T) {
 	first, second := New("claude", time.Now), New("claude", time.Now)
 	_, path := serve(t, first)

@@ -374,8 +374,10 @@ func TestATerminalBecomesAConversation(t *testing.T) {
 			id := talked(h.converse(c.agent, conversation.Start{})).Now().ID
 			h.switched(toTerminal)
 			h.untilShown("resume " + id)
-			c.event.Target, c.event.Pane, c.event.Name, c.event.ClaudeSessionID = "default", h.pane("pane_id"), "Stop", id
-			h.machine.Apply(c.event)
+			c.event.Target, c.event.Pane, c.event.Name = "default", h.pane("pane_id"), "Stop"
+			for _, c.event.ClaudeSessionID = range []string{"another", id} { // the first makes it forget the conversation
+				h.machine.Apply(c.event)
+			}
 			listed, err := exec.Command("ps", "-o", "pid=", "-t", h.pane("pane_tty")).Output()
 			if err != nil {
 				t.Fatal(err)
@@ -411,6 +413,62 @@ func TestATerminalBecomesAConversation(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTheModeSurvivesAVisitToTheTerminal(t *testing.T) {
+	t.Parallel()
+	for name, started := range map[string]bool{"with a SessionStart": true, "without any hook event": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newViewHost(t)
+			id := talked(h.converse("claude", conversation.Start{Model: "opus", Mode: "bypassPermissions"})).Now().ID
+			h.switched(toTerminal)
+			h.untilShown("resume " + id)
+			if started {
+				h.machine.Apply(state.Event{Target: "default", Pane: h.pane("pane_id"), Name: "SessionStart", ClaudeSessionID: id})
+			}
+			h.switched(toConversation)
+			h.connect()
+			running, err := exec.Command("ps", "-axww", "-o", "command=").Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := " --socket " + h.mark().Socket + " --id " + id + " --folder " + h.folder + " --model opus --mode bypassPermissions --after "
+			if !strings.Contains(string(running), want) {
+				t.Errorf("no program runs with%s", want)
+			}
+		})
+	}
+}
+
+func TestATerminalWithoutAMessageBecomesAConversation(t *testing.T) {
+	t.Parallel()
+	h := newViewHost(t)
+	h.tmux("new-session", "-d", "-s", "s", "-c", h.folder)
+	h.tmux("send-keys", "-t", "=s:", "claude", "Enter")
+	conversationtest.Eventually(t, "claude", func() bool { return h.pane("pane_current_command") == "claude" })
+	id := conversation.NewID()
+	h.machine.Apply(state.Event{Target: "default", Pane: h.pane("pane_id"), Name: "SessionStart", ClaudeSessionID: id})
+	h.switched(toConversation)
+	if now := talked(h.connect()).Now(); now.ID != id {
+		t.Errorf("the id is %s, want %s", now.ID, id)
+	}
+}
+
+func TestACodexConversationThatDoesNotOpenKeepsItsID(t *testing.T) {
+	t.Parallel()
+	h := newViewHost(t)
+	mark := tmux.Mark{Agent: "codex", Socket: filepath.Join(h.conversations.Sockets, "1.sock")}
+	command := conversation.PaneCommand(h.conversations.Program, mark, conversation.Start{ID: "gone", Folder: h.folder}, nil)
+	if err := tmux.CreateConversation(context.Background(), h.run, h.target.SocketName, "s", h.home, command, mark); err != nil {
+		t.Fatal(err)
+	}
+	for _, view := range []string{toConversation, toTerminal} {
+		a := conversationtest.Connect(t, h.mark().Socket)
+		a.Until("the failure", func() bool { return a.State.EndedBecause == "no rollout found for thread id gone" })
+		h.switched(view)
+	}
+	h.untilShown("codex, in " + h.folder + ":\nresume gone\n")
 }
 
 func TestTerminalsThatStayTerminals(t *testing.T) {

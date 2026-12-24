@@ -557,6 +557,42 @@ func TestQuitHasNoIDWithoutAMessage(t *testing.T) {
 	}
 }
 
+func TestQuitKeepsTheIDOfWhatNeverOpened(t *testing.T) {
+	for name, tc := range map[string]struct {
+		given  string
+		opens  bool // when it is started again
+		wantID string
+	}{
+		"resumed":              {"abc", false, "abc"},
+		"new":                  {"", false, ""},
+		"opened after a while": {"abc", true, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := New("codex", time.Now)
+			a, path := &fakeAdapter{c: c, fail: errors.New("no answer")}, socketPath(t)
+			s := &server{c: c, a: a}
+			ctx, cancel := context.WithCancel(t.Context())
+			served := make(chan error, 1)
+			go func() {
+				served <- s.serve(ctx, path, func() {
+					s.startAfter(nil, Start{ID: tc.given})
+					c.Update(func(state *State) { state.ID = "of the last start" })
+				})
+			}()
+			defer func() { cancel(); <-served }()
+			eventually(t, "the failure", func() bool { return c.State().Status == StatusEnded })
+			if tc.opens {
+				a.failWith(nil)
+				say(t, connect(t, path), FromApp{T: "restart"})
+				eventually(t, "the start", func() bool { return c.State().Status == StatusIdle })
+			}
+			if got, err := Quit(t.Context(), path, false); err != nil || got.ID != tc.wantID {
+				t.Errorf("got %+v, %v, want the id %q", got, err, tc.wantID)
+			}
+		})
+	}
+}
+
 func TestQuitGivesTheReasonOfARefusal(t *testing.T) {
 	c := New("claude", time.Now)
 	c.SetStatus(StatusWorking)

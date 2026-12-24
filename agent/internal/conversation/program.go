@@ -66,6 +66,7 @@ func PaneCommand(agentmon string, m tmux.Mark, s Start, after []int) string {
 }
 
 func (s *server) startAfter(processes []int, first Start) {
+	s.unopened = first.ID
 	waitFor(s.ctx, processes, syscall.Kill)
 	s.over = s.ctx.Err() != nil
 	if !s.over {

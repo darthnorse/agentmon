@@ -289,6 +289,50 @@ func TestAConversationIsNotKnownFromHooks(t *testing.T) {
 	}
 }
 
+func TestKeptIsKnownUntilHooksSayOtherwise(t *testing.T) {
+	for name, c := range map[string]struct {
+		keep            string
+		event           Event
+		id, mode, model string
+	}{
+		"no event":           {"one", Event{}, "one", "plan", "opus"},
+		"the same id":        {"one", Event{Name: "SessionStart", ClaudeSessionID: "one"}, "one", "plan", "opus"},
+		"another mode":       {"one", Event{Name: "Stop", ClaudeSessionID: "one", Mode: "default"}, "one", "default", "opus"},
+		"another id":         {"one", Event{Name: "SessionStart", ClaudeSessionID: "two"}, "two", "", ""},
+		"the end":            {"one", Event{Name: "SessionEnd", ClaudeSessionID: "one"}, "", "", ""},
+		"nothing kept":       {"", Event{}, "", "", ""},
+		"nothing, and an id": {"", Event{Name: "SessionStart", ClaudeSessionID: "two"}, "two", "", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := New(fixedNow())
+			m.Apply(Event{Target: "dev", Pane: "%0", Name: "Stop", ClaudeSessionID: "old", Mode: "acceptEdits", Model: "haiku"})
+			m.Report("dev", "%0", Reported{State: shared.StateDone, Turns: 3, Changes: 7, ID: "one"})
+			m.Keep("dev", "%0", c.keep, "plan", "opus")
+			if got := m.Snapshot("dev"); len(got) != 0 {
+				t.Errorf("snapshot = %+v", got)
+			}
+			if got, known := m.Pane("dev", "%0"); known || got != shared.StateUnknown {
+				t.Errorf("the pane is %s, %v", got, known)
+			}
+			if got := m.Rollup("dev", []string{"%0"}); got != shared.StateUnknown {
+				t.Errorf("rolled up to %s", got)
+			}
+			if c.event.Name != "" {
+				c.event.Target, c.event.Pane = "dev", "%0"
+				m.Apply(c.event)
+			}
+			if id, mode, model := m.Known("dev", "%0"); id != c.id || mode != c.mode || model != c.model {
+				t.Errorf("known: %q, %q, %q", id, mode, model)
+			}
+			if c.event.Name == "SessionStart" {
+				if got := m.Snapshot("dev"); len(got) != 1 || got[0].State != shared.StateIdle || got[0].TransitionSeq != 1 || got[0].DoneSeq != 0 {
+					t.Errorf("snapshot after the event = %+v", got)
+				}
+			}
+		})
+	}
+}
+
 func TestReconcileGoesByWhenAReportArrived(t *testing.T) {
 	now := fixedNow()()
 	m := New(func() time.Time { return now })
