@@ -1,5 +1,7 @@
 import Foundation
 import Markdown
+import cmark_gfm
+import cmark_gfm_extensions
 
 /// A part of an agent's text that is drawn in its own way.
 enum Block: Equatable {
@@ -28,79 +30,70 @@ enum LineKey: AttributedStringKey {
     static let name = "AgentMonLine"
 }
 
-func blocks(_ markdown: String) -> [Block] {
+/// While it is being written, its last table shows whole rows, and does so from its
+/// first line on.
+func blocks(_ markdown: String, isBeingWritten: Bool = false) -> [Block] {
     var writer = Writer()
-    if isNestedTooDeeply(markdown) {
+    guard var document = parse(markdown) else {
         writer.write(markdown)
         writer.endText()
         return writer.blocks
     }
-    var document = parse(markdown)
-    if document.childCount > 0, document.child(at: document.childCount - 1) is Paragraph,
-        let finished = finishingTable(markdown)
+    if isBeingWritten, document.childCount > 0, document.child(at: document.childCount - 1) is Paragraph,
+        let finished = finishingTable(markdown).flatMap(parse)
     {
-        document = parse(finished)
+        document = finished
     }
     for child in document.children { writer.add(child) }
     writer.endText()
+    if isBeingWritten, markdown.last?.isNewline == false, case .table(let rows) = writer.blocks.last, rows.count > 1 {
+        writer.blocks[writer.blocks.count - 1] = .table(rows.dropLast())
+    }
     return writer.blocks
 }
 
-private func parse(_ markdown: String) -> Document {
+/// Nil if it nests so deeply that swift-markdown, which calls itself for every level,
+/// could need more stack than an iPhone's main thread has. It would for some hundreds.
+private func parse(_ markdown: String) -> Document? {
+    if isDeeper(than: 50, markdown) { return nil }
     // Quotes and dashes have to survive being copied into a shell.
-    Document(parsing: markdown, options: .disableSmartOpts)
+    return Document(parsing: markdown, options: .disableSmartOpts)
 }
 
-/// swift-markdown calls itself for every level, and an iPhone's main thread has room
-/// for a few hundred. cmark itself stops at a hundred lists. This counts what could
-/// be levels, in a line for quotes and in a paragraph for the rest.
-private func isNestedTooDeeply(_ markdown: String) -> Bool {
-    let limit = 50
-    let bytes = Array(markdown.utf8)
-    var quotes = 0, opened = 0, closed = 0
-    var isMargin = true
-    var at = 0
-    while at < bytes.count {
-        let mark = bytes[at]
-        var end = at + 1
-        while end < bytes.count, bytes[end] == mark, mark.isEmphasis { end += 1 }
-        let before = at == 0 ? UInt8(ascii: " ") : bytes[at - 1]
-        let after = end == bytes.count ? UInt8(ascii: " ") : bytes[end]
+/// Asks cmark for the same tree as swift-markdown does.
+private func isDeeper(than limit: Int, _ markdown: String) -> Bool {
+    cmark_gfm_core_extensions_ensure_registered()
+    let parser = cmark_parser_new(CMARK_OPT_TABLE_SPANS)
+    defer { cmark_parser_free(parser) }
+    for name in ["table", "strikethrough", "tasklist"] {
+        cmark_parser_attach_syntax_extension(parser, cmark_find_syntax_extension(name))
+    }
+    cmark_parser_feed(parser, markdown, markdown.utf8.count)
+    let root = cmark_parser_finish(parser)
+    defer { cmark_node_free(root) }
 
-        switch mark {
-        case UInt8(ascii: "\n"):
-            if isMargin { (opened, closed) = (0, 0) }
-            (quotes, isMargin) = (0, true)
-        case UInt8(ascii: ">") where isMargin:
-            quotes += 1
-        case UInt8(ascii: "!") where after == UInt8(ascii: "["):
-            opened += 1
-        case UInt8(ascii: "]"):
-            closed += 1
-        case _ where mark.isEmphasis:
-            if !after.isSpace, before.isSpace || before.isPunctuation && !after.isPunctuation { opened += end - at }
-            if !before.isSpace, after.isSpace || after.isPunctuation && !before.isPunctuation { closed += end - at }
-        default: break
+    var node = root
+    var depth = 0
+    while let current = node {
+        if let child = cmark_node_first_child(current) {
+            depth += 1
+            if depth > limit { return true }
+            node = child
+            continue
         }
-        if quotes > limit || min(opened, closed) > limit { return true }
-        if !mark.isSpace, !mark.isPunctuation || mark.isEmphasis { isMargin = false }
-        at = end
+        var last = current
+        while cmark_node_next(last) == nil, let parent = cmark_node_parent(last) {
+            last = parent
+            depth -= 1
+        }
+        node = cmark_node_next(last)
     }
     return false
 }
 
-extension UInt8 {
-    fileprivate var isSpace: Bool { self == 0x20 || (0x09...0x0D).contains(self) }
-    fileprivate var isEmphasis: Bool { self == UInt8(ascii: "*") || self == UInt8(ascii: "_") || self == UInt8(ascii: "~") }
-    fileprivate var isPunctuation: Bool {
-        (0x21...0x2F).contains(self) || (0x3A...0x40).contains(self) || (0x5B...0x60).contains(self)
-            || (0x7B...0x7E).contains(self)
-    }
-}
-
 /// A table is one only from its second line on. Nil if the last line doesn't begin one.
 private func finishingTable(_ markdown: String) -> String? {
-    var lines = markdown.split(separator: "\n", omittingEmptySubsequences: false)
+    var lines = markdown.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
     while lines.last?.isBlank == true { lines.removeLast() }
     if lines.count > 1, lines.last!.allSatisfy("|:- ".contains), lines[lines.count - 2].startsRow { lines.removeLast() }
     guard let head = lines.last, head.startsRow else { return nil }
@@ -122,6 +115,10 @@ extension Substring {
         let row = drop { $0 == " " }
         return row.first == "|" && row.contains { !"|:- ".contains($0) }
     }
+}
+
+extension String {
+    var withoutLastNewline: String { last?.isNewline == true ? String(dropLast()) : self }
 }
 
 private struct Writer {
@@ -155,8 +152,8 @@ private struct Writer {
             line = outside
         case let code as CodeBlock:
             endText()
-            let text = code.code.hasSuffix("\n") ? String(code.code.dropLast()) : code.code
-            blocks.append(.code(language: code.language?.split(separator: " ").first.map(String.init), text))
+            blocks.append(
+                .code(language: code.language?.split(separator: " ").first.map(String.init), code.code.withoutLastNewline))
         case let table as Table:
             endText()
             let rows = [Array(table.head.cells)] + table.body.rows.map { Array($0.cells) }

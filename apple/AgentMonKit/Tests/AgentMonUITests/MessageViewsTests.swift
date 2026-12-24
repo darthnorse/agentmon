@@ -72,6 +72,39 @@ import TestSupport
         #expect(font(6).isFixedPitch)
         #expect(font(8).fontDescriptor.symbolicTraits.contains(.italic))
     }
+
+    @Test func aHugeLineIsShortened() {
+        let line = String(repeating: "x", count: 1 << 20)
+        for text in [look.code(line), look.diff("+" + line), look.table([[AttributedString(line)]])] {
+            #expect(text.length < 10_000)
+            #expect(text.string.hasSuffix(" more characters)"))
+        }
+        #expect(look.code("a\n\(line)\r\nb").string.hasPrefix("a\nxxx"))
+        #expect(look.code("a\n\(line)\r\nb").string.hasSuffix(" more characters)\nb"))
+        let zalgo = "e" + String(repeating: "\u{301}", count: 1 << 20)
+        #expect(look.code(zalgo).length < 10_000)
+        let lines = String(repeating: "a line of the usual length\n", count: 1000)
+        #expect(look.code(lines).string == lines)
+        #expect(look.plain(line).string == line)
+    }
+
+    @Test func soAreVeryManyLines() {
+        let lines = String(repeating: "\n", count: 100_000)
+        for text in [look.code(lines).string, look.diff(lines).string] {
+            #expect(text.hasSuffix(" more lines)"))
+            #expect(text.utf8.count < 10_000)
+        }
+    }
+
+    @Test(arguments: ["\n", "\r\n"])
+    func changedLinesStandOut(newline: String) {
+        let diff = look.diff(["@@ -1,2 +1,2 @@", " a", "-b", "+c"].joined(separator: newline))
+        let colors = ["@", "a", "b", "c"].map {
+            diff.attribute(.foregroundColor, at: (diff.string as NSString).range(of: $0).location, effectiveRange: nil) as! NSColor
+        }
+        #expect(colors[0] == colors[1])
+        #expect(colors[2] != colors[1] && colors[2] == colors[3])
+    }
 }
 
 @MainActor @Observable private final class Growing {
@@ -143,5 +176,40 @@ private struct GrowingText: View {
         #expect(frame.width <= 500 * 0.82 - 28)
         #expect(frame.width > 340)
         #expect(frame.maxX <= 500 - 14 && frame.maxX > 450)
+    }
+    private func table(rows: Int) -> String {
+        "| A | B |\n|---|---|\n" + (1...rows).map { "| **a\($0)** | [b](https://b.example) |\n" }.joined()
+    }
+
+    @Test func aLongTableIsOneText() throws {
+        host(BlocksView(text: table(rows: 3), look: TextLook(size: 15)))
+        #expect(texts.isEmpty)
+        host(BlocksView(text: table(rows: 300), look: TextLook(size: 15)))
+        let text = try #require(texts.first)
+        #expect(texts.count == 1)
+        #expect(text.string.hasPrefix("A\tB\na1\tb\na2\tb\n"))
+        #expect(text.string.hasSuffix("a300\tb"))
+        #expect(text.frame.height > 300 * 15)
+        #expect(text.textStorage!.attribute(.link, at: 7, effectiveRange: nil) as? URL == URL(string: "https://b.example"))
+    }
+
+    @Test func itsColumnsAreAsWideAsTheirWidestCell() throws {
+        let look = TextLook(size: 15)
+        let table = look.table([["a", "b"], ["a much longer cell", "b"]].map { $0.map { AttributedString($0) } })
+        let style = try #require(table.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
+        #expect(style.tabStops[0].location > look.plain("a much longer cell").size().width)
+    }
+
+    @Test func onlyWholeOutputHasACopyButton() {
+        func widths(cut: Bool) -> [CGFloat] {
+            var step = Item.Step(verb: .edit, title: "make", state: .done)
+            step.output = "one"
+            step.changes = [.init(path: "a", diff: "+a")]
+            step.cut = cut
+            host(StepView(session: session, id: "a", listed: step, look: TextLook(size: 15)))
+            return texts.compactMap { $0.enclosingScrollView?.frame.width }
+        }
+        #expect(widths(cut: false) == [436, 436])
+        #expect(widths(cut: true) == [472, 472])
     }
 }

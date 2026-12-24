@@ -11,12 +11,17 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/migueldeicaza/SwiftTerm", exact: "1.99.6"),
         .package(url: "https://github.com/swiftlang/swift-markdown", exact: "0.9.0"),
+        .package(url: "https://github.com/swiftlang/swift-cmark.git", exact: "0.9.0"),
     ],
     targets: [
         .target(name: "AgentMonCore"),
         .target(
             name: "AgentMonUI",
-            dependencies: ["AgentMonCore", "SwiftTerm", .product(name: "Markdown", package: "swift-markdown")]
+            dependencies: [
+                "AgentMonCore", "SwiftTerm", .product(name: "Markdown", package: "swift-markdown"),
+                .product(name: "cmark-gfm", package: "swift-cmark"),
+                .product(name: "cmark-gfm-extensions", package: "swift-cmark"),
+            ]
         ),
         .target(name: "TestSupport", dependencies: ["AgentMonCore"], path: "Tests/TestSupport"),
         .testTarget(name: "AgentMonCoreTests", dependencies: ["AgentMonCore", "TestSupport"]),

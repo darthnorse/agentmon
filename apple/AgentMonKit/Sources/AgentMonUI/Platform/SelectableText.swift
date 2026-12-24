@@ -170,19 +170,48 @@ extension NSAttributedString {
 
 // MARK: Looks
 
+/// A line of a megabyte that does not wrap takes an iPhone seconds to lay out, and so
+/// do a hundred thousand short ones.
+private let mostInLine = 5000
+private let mostLines = 5000
+
+private func shortened(_ text: String) -> String {
+    let lines = text.utf8.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
+    if lines.count <= mostLines, lines.allSatisfy({ $0.count <= mostInLine }) { return text }
+    var shown = lines.prefix(mostLines).map { line in
+        let all = Substring(line).unicodeScalars
+        let start = all.prefix(mostInLine)
+        return String(start) + more(all[start.endIndex...].count, "characters")
+    }
+    if lines.count > mostLines { shown.append(more(lines.count - mostLines, "lines")) }
+    return shown.joined(separator: "\n")
+}
+
+private func shortened(_ cell: AttributedString, to limit: Int) -> AttributedString {
+    let all = cell.unicodeScalars
+    guard let end = all.index(all.startIndex, offsetBy: limit, limitedBy: all.endIndex), end < all.endIndex else { return cell }
+    return AttributedString(cell[..<end]) + AttributedString(more(all[end...].count, "characters"))
+}
+
+private func more(_ count: Int, _ what: String) -> String { count == 0 ? "" : "… (\(count.formatted()) more \(what))" }
+
 /// How the text of a conversation is drawn at the size that was chosen for it.
 struct TextLook: Hashable {
     let size: CGFloat
 
+    static let columnGap: CGFloat = 18
+
     private var indent: CGFloat { (size * 1.5).rounded() }
 
-    func text(_ text: AttributedString) -> NSAttributedString {
+    func text(_ text: AttributedString, isBold: Bool = false) -> NSAttributedString {
         let result = NSMutableAttributedString()
         for run in text.runs {
+            var intent = run.inlinePresentationIntent ?? []
+            if isBold { intent.insert(.stronglyEmphasized) }
             result.append(
                 NSAttributedString(
                     string: String(text[run.range].characters),
-                    attributes: attributes(run[LineKey.self] ?? Line(), run.inlinePresentationIntent ?? [], run.link)))
+                    attributes: attributes(run[LineKey.self] ?? Line(), intent, run.link)))
         }
         return result
     }
@@ -197,16 +226,51 @@ struct TextLook: Hashable {
     }
 
     func code(_ text: String, _ color: Color = Palette.code) -> NSAttributedString {
-        NSAttributedString(string: text, attributes: codeAttributes(color))
+        NSAttributedString(string: shortened(text), attributes: codeAttributes(color))
+    }
+
+    /// Its columns are tab stops. A cell does not wrap.
+    func table(_ rows: [[AttributedString]]) -> NSAttributedString {
+        let cells = rows.enumerated().map { row, cells in
+            cells.map { text(shortened($0, to: mostInLine / cells.count), isBold: row == 0) }
+        }
+        var widths: [CGFloat] = []
+        for row in cells {
+            for (column, cell) in row.enumerated() {
+                if column == widths.count { widths.append(0) }
+                widths[column] = max(widths[column], cell.size().width.rounded(.up))
+            }
+        }
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = (size * 0.45).rounded()
+        var end: CGFloat = 0
+        style.tabStops = widths.map { width in
+            end += width + TextLook.columnGap
+            return NSTextTab(textAlignment: .left, location: end)
+        }
+
+        let result = NSMutableAttributedString()
+        for (row, cells) in cells.enumerated() {
+            if row > 0 { result.append(NSAttributedString(string: "\n")) }
+            for (column, cell) in cells.enumerated() {
+                if column > 0 { result.append(NSAttributedString(string: "\t")) }
+                result.append(cell)
+            }
+        }
+        result.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: result.length))
+        return result
     }
 
     /// The changed lines stand out from those around them, without colour, which
     /// means status.
     func diff(_ text: String) -> NSAttributedString {
         let result = NSMutableAttributedString()
-        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+        for line in shortened(text).split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
             let isChanged = line.first == "+" || line.first == "-"
-            result.append(code((result.length == 0 ? "" : "\n") + line, isChanged ? Palette.text : Palette.secondaryText))
+            result.append(
+                NSAttributedString(
+                    string: (result.length == 0 ? "" : "\n") + line,
+                    attributes: codeAttributes(isChanged ? Palette.text : Palette.secondaryText)))
         }
         return result
     }

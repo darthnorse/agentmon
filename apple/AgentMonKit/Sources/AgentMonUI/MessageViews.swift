@@ -16,7 +16,12 @@ struct EntryView: View {
             switch item.kind {
             case .user: OwnMessage(text: item.text, isUnread: item.unread, look: look)
             case .text: AgentText(text: item.text, isBeingWritten: isBeingWritten, look: look)
-            case .request: Text(item.request?.title ?? "").font(.system(size: look.size, weight: .semibold))
+            case .request:
+                if let answer = item.request?.answer {
+                    Answer(text: answer, look: look)
+                } else {
+                    Text(item.request?.title ?? "").font(.system(size: look.size, weight: .semibold))
+                }
             case .notice: Notice(text: item.text, look: look)
             case .step: EmptyView()
             }
@@ -75,6 +80,18 @@ private struct Notice: View {
     }
 }
 
+/// What the owner decided.
+private struct Answer: View {
+    let text: String
+    let look: TextLook
+
+    var body: some View {
+        QuietLine(symbol: "person", look: look) {
+            SelectableText(text: TextLook(size: look.size - 1).plain(text, Palette.secondaryText))
+        }
+    }
+}
+
 private struct QuietLine<Content: View>: View {
     let symbol: String
     let look: TextLook
@@ -106,9 +123,11 @@ struct AgentText: View {
     private var isPaced: Bool { isBeingWritten && !reducesMotion }
 
     var body: some View {
-        BlocksView(text: isPaced ? shown.map { String(text.prefix($0)) } ?? text : text, look: look)
-            .equatable()
-            .task(id: isPaced ? text : nil) { await catchUp() }
+        BlocksView(
+            text: isPaced ? shown.map { String(text.prefix($0)) } ?? text : text, isBeingWritten: isBeingWritten, look: look
+        )
+        .equatable()
+        .task(id: isPaced ? text : nil) { await catchUp() }
     }
 
     private func catchUp() async {
@@ -135,18 +154,19 @@ struct AgentText: View {
 /// Reads its text again only when that has changed.
 struct BlocksView: View, Equatable {
     let text: String
+    var isBeingWritten = false
     let look: TextLook
 
     var body: some View {
         VStack(alignment: .leading, spacing: (look.size * 0.7).rounded()) {
-            ForEach(Array(blocks(text).enumerated()), id: \.offset) { _, block in
+            ForEach(Array(blocks(text, isBeingWritten: isBeingWritten).enumerated()), id: \.offset) { _, block in
                 switch block {
                 case .text(let text): SelectableText(text: look.text(text), fills: true)
                 case .code(let language, let code):
                     CodeBox(text: look.code(code), copied: code)
                         .accessibilityElement(children: .contain)
                         .accessibilityLabel(["Code", language].compactMap(\.self).joined(separator: ", "))
-                case .table(let rows): TableView(rows: rows, look: look)
+                case .table(let rows): TableView(rows: rows, look: look).equatable()
                 }
             }
         }
@@ -157,7 +177,8 @@ struct BlocksView: View, Equatable {
 /// Scrolls sideways, as wrapped code is hard to read.
 private struct CodeBox: View {
     let text: NSAttributedString
-    let copied: String
+    /// All of it. Nil if that is not known yet.
+    let copied: String?
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -165,9 +186,9 @@ private struct CodeBox: View {
                 SelectableText(text: text).padding(.vertical, 11)
             }
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-            CopyButton(text: copied)
+            if let copied { CopyButton(text: copied) }
         }
-        .padding(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 2))
+        .padding(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: copied == nil ? 14 : 2))
         .background(Palette.background, in: .rect(cornerRadius: 12))
         .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.ring) }
     }
@@ -200,33 +221,49 @@ private struct CopyButton: View {
     }
 }
 
-/// Its cells are not `SelectableText`, as a table can have hundreds, and that many
-/// text views take seconds to appear. On an iPhone a cell is copied as a whole.
-private struct TableView: View {
+/// Laying out a grid takes longer the more cells it has, and happens for each row
+/// that arrives. One text view for each cell takes longer still.
+private struct TableView: View, Equatable {
+    static let mostCells = 60
+
+    let rows: [[AttributedString]]
+    let look: TextLook
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            if rows.count * rows[0].count > Self.mostCells {
+                SelectableText(text: look.table(rows))
+            } else {
+                TableGrid(rows: rows, look: look)
+            }
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+    }
+}
+
+/// Its cells wrap. On an iPhone a cell is copied as a whole.
+private struct TableGrid: View {
     let rows: [[AttributedString]]
     let look: TextLook
     @Environment(InputRouter.self) private var router
 
     var body: some View {
-        ScrollView(.horizontal) {
-            Grid(alignment: .topLeading, horizontalSpacing: 18, verticalSpacing: 7) {
-                ForEach(rows.indices, id: \.self) { row in
-                    GridRow {
-                        ForEach(rows[row].indices, id: \.self) { column in
-                            Narrowed(limit: look.size * 22) {
-                                Text(underlined(rows[row][column])).fontWeight(row == 0 ? .semibold : nil)
-                            }
+        Grid(alignment: .topLeading, horizontalSpacing: TextLook.columnGap, verticalSpacing: 7) {
+            ForEach(rows.indices, id: \.self) { row in
+                GridRow {
+                    ForEach(rows[row].indices, id: \.self) { column in
+                        Narrowed(limit: look.size * 22) {
+                            Text(underlined(rows[row][column])).fontWeight(row == 0 ? .semibold : nil)
                         }
                     }
-                    if row == 0 { Divider().overlay(Palette.divider).gridCellUnsizedAxes(.horizontal) }
                 }
+                if row == 0 { Divider().overlay(Palette.divider).gridCellUnsizedAxes(.horizontal) }
             }
-            .font(.system(size: look.size))
-            .foregroundStyle(Palette.text)
-            .tint(Palette.text)
-            .textSelection(.enabled)
         }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .font(.system(size: look.size))
+        .foregroundStyle(Palette.text)
+        .tint(Palette.text)
+        .textSelection(.enabled)
         .environment(\.openURL, OpenURLAction { url in
             router.follow(url.absoluteString)
             return .handled
@@ -249,12 +286,15 @@ private struct ActivityView: View {
     let look: TextLook
     @State private var isOpen = false
 
-    private var isRunning: Bool { items.contains { $0.step?.state == .running } }
+    private var symbol: String {
+        if items.contains(where: { $0.step?.state == .running }) { return "ellipsis" }
+        return hasFailed(items) ? "xmark" : "checkmark"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Button { isOpen.toggle() } label: {
-                QuietLine(symbol: isRunning ? "ellipsis" : "checkmark", look: look) {
+                QuietLine(symbol: symbol, look: look) {
                     Text(summary(items)).lineLimit(1).truncationMode(.middle)
                     Image(systemName: "chevron.right")
                         .imageScale(.small)
@@ -270,7 +310,7 @@ private struct ActivityView: View {
                     if let step = item.step {
                         StepView(session: session, id: item.id, listed: step, look: look)
                     } else {
-                        QuietLine(symbol: "person", look: look) { Text(item.request?.title ?? "") }
+                        Answer(text: item.request?.answer ?? "", look: look)
                     }
                 }
                 .padding(.leading, look.size + 8)
@@ -280,7 +320,7 @@ private struct ActivityView: View {
     }
 }
 
-private struct StepView: View {
+struct StepView: View {
     let session: ConversationSession
     let id: String
     /// Its output and changes may be cut.
@@ -306,10 +346,10 @@ private struct StepView: View {
             }
             ForEach(step.changes, id: \.self) { change in
                 SelectableText(text: small.plain(change.path, Palette.secondaryText))
-                CodeBox(text: small.diff(change.diff.withoutLastNewline), copied: change.diff)
+                CodeBox(text: small.diff(change.diff.withoutLastNewline), copied: step.cut ? nil : change.diff)
             }
             if let output = step.output, !output.isEmpty {
-                CodeBox(text: small.code(output.withoutLastNewline, Palette.secondaryText), copied: output)
+                CodeBox(text: small.code(output.withoutLastNewline, Palette.secondaryText), copied: step.cut ? nil : output)
             }
             if step.cut {
                 Button("Show all") { showAll() }
@@ -331,8 +371,4 @@ private struct StepView: View {
             isAsking = false
         }
     }
-}
-
-extension String {
-    fileprivate var withoutLastNewline: String { last?.isNewline == true ? String(dropLast()) : self }
 }

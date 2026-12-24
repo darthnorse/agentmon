@@ -5,8 +5,8 @@ import Testing
 
 @Suite struct MarkdownTests {
     /// Each block's text, with the marks that say how it looks.
-    private func shown(_ markdown: String) -> [String] {
-        blocks(markdown).map {
+    private func shown(_ markdown: String, isBeingWritten: Bool = false) -> [String] {
+        blocks(markdown, isBeingWritten: isBeingWritten).map {
             switch $0 {
             case .text(let text): marked(text)
             case .code(let language, let code): "[\(language ?? "")]\n\(code)"
@@ -135,44 +135,124 @@ import Testing
     @Test(arguments: [
         ("| A", "| A |"), ("| A | B |", "| A | B |"), ("| A | B |\n", "| A | B |"), ("| A | B |\n|", "| A | B |"),
         ("| A | B |\n| :-", "| A | B |"), ("| A | B |\n|---|--", "| A | B |"), ("| A | B |\n|---|---|", "| A | B |"),
-        ("| A | B |\n|---|---|\n| 1", "| A | B |\n| 1 |  |"), ("| a \\| b | `c` |", "| a | b | <c c> |"),
+        ("| a \\| b | `c` |", "| a | b | <c c> |"),
     ])
     func aTableStillBeingWritten(written: String, table: String) {
-        #expect(shown("So:\n\n" + written) == ["So:", table])
-        #expect(shown("So:\n" + written) == ["So:", table])
+        #expect(shown("So:\n\n" + written, isBeingWritten: true) == ["So:", table])
+        #expect(shown("So:\n" + written, isBeingWritten: true) == ["So:", table])
+    }
+
+    /// As every change to a table lays all of it out again.
+    @Test func aRowBeingWrittenShowsWhenItIsWhole() {
+        let head = "| A | B |\n|---|---|\n"
+        for row in ["| 1", "| 1 | 2", "| 1 | 2 |"] {
+            #expect(shown(head + "| 0 | 0 |\n" + row, isBeingWritten: true) == ["| A | B |\n| 0 | 0 |"])
+            #expect(shown(head + row, isBeingWritten: true) == ["| A | B |"])
+        }
+        #expect(shown(head + "| 1 | 2 |\n", isBeingWritten: true) == ["| A | B |\n| 1 | 2 |"])
+        #expect(shown(head + "| 1 | 2 |") == ["| A | B |\n| 1 | 2 |"])
+        #expect(shown(head + "| 1 | 2 |\n\nend", isBeingWritten: true) == ["| A | B |\n| 1 | 2 |", "end"])
+    }
+
+    @Test func aFinishedTextDoesNotTurnIntoATable() {
+        #expect(shown("Use this:\n\n| grep -v x |") == ["Use this:\n| grep -v x |"])
+        #expect(shown("| a |") == ["| a |"])
     }
 
     @Test func aLineWithABarElsewhereIsNoTable() {
-        #expect(shown("| a |\n\nend") == ["| a |\nend"])
-        #expect(shown("a | b") == ["a | b"])
-        #expect(shown("```\n| a |") == ["[]\n| a |"])
-        #expect(shown("|") == ["|"])
+        #expect(shown("| a |\n\nend", isBeingWritten: true) == ["| a |\nend"])
+        #expect(shown("a | b", isBeingWritten: true) == ["a | b"])
+        #expect(shown("```\n| a |", isBeingWritten: true) == ["[]\n| a |"])
+        #expect(shown("|", isBeingWritten: true) == ["|"])
     }
 
-    /// On a stack like that of an iPhone's main thread, as this crashed the app.
+    /// On a stack like that of an iPhone's main thread, where deep texts crashed the app.
+    private func onSmallStack<Result: Sendable>(_ work: @escaping @Sendable () -> Result) async -> Result {
+        await withCheckedContinuation { done in
+            let thread = Thread { done.resume(returning: work()) }
+            thread.stackSize = 1 << 20
+            thread.start()
+        }
+    }
+
     @Test(arguments: [
         (">", ""), ("> - ", ""), ("> 1. ", ""), ("- ", ""), ("*a ", " a*"), ("**a ", " a**"), ("_a ", " a_"),
         ("~~a ", " a~~"), ("*a **a ", " a** a*"), ("(*a ", " a*)"), ("*a\n", " a*\n"), ("![", "](https://a.example)"),
         ("[", "](https://a.example)"), ("[![", "](https://a.example)](https://a.example)"), ("<b>", "</b>"), ("**", "**"),
-        ("*a_a~~a", "a~~a_a*"),
+        ("*a_a~~a", "a~~a_a*"), ("\u{A0}*a", "a*\u{A0}"), ("，**a", "a**，"),
     ])
     func deepNestingIsHarmless(open: String, close: String) async {
-        for count in [40, 400, 10_000] {
+        for count in [40, 400, 3000, 10_000] {
             let text = String(repeating: open, count: count) + "x" + String(repeating: close, count: count)
-            let isShown = await withCheckedContinuation { done in
-                let thread = Thread { done.resume(returning: !blocks(text).isEmpty) }
-                thread.stackSize = 1 << 20
-                thread.start()
-            }
-            #expect(isShown)
+            #expect(await onSmallStack { !blocks(text).isEmpty })
         }
     }
 
+    /// cmark allows a hundred lists in a line, but more in several.
+    private static let nestedLists = (0..<12).map {
+        String(repeating: " ", count: 198 * $0) + String(repeating: "- ", count: 99) + "a"
+    }.joined(separator: "\n")
+
+    /// Inside the code span nothing nests, but the cells of a table end that.
+    private static let nestedInACell =
+        "| ` | " + String(repeating: "*a ", count: 3000) + String(repeating: "a* ", count: 3000) + "` |"
+
+    @Test(arguments: [
+        String(repeating: "\u{A0}*a", count: 10_000) + String(repeating: "a*\u{A0}", count: 10_000),
+        String(repeating: "，**a", count: 3000) + String(repeating: "a**，", count: 3000), nestedLists,
+        String(repeating: ">", count: 60) + " a",
+    ])
+    func whatNestsTooDeeplyIsPlain(text: String) async {
+        for isBeingWritten in [false, true] {
+            let blocks = await onSmallStack { blocks(text, isBeingWritten: isBeingWritten) }
+            guard case .text(let plain)? = blocks.first, blocks.count == 1 else {
+                Issue.record("not plain")
+                return
+            }
+            #expect(String(plain.characters) == text)
+        }
+    }
+
+    @Test func aTableIsFinishedOnlyIfThatDoesNotNestTooDeeply() async {
+        #expect(await onSmallStack { !blocks(Self.nestedInACell, isBeingWritten: true).isEmpty })
+    }
+
+    @Test func anyMixOfMarksIsHarmless() async {
+        let parts = [
+            "*", "**", "_", "~~", "`", "```\n", "[", "](https://a.example)", "![", ">", "> ", "- ", "1. ", "# ", "|", "|-|\n",
+            "<b>", "a", " a", "a ", "\n", "\n\n", "  ", "    ", "\t", "\u{A0}", "，", "\\", "\r\n",
+        ]
+        #expect(
+            await onSmallStack {
+                var random = SplitMix(state: 20_261_223)
+                for _ in 0..<400 {
+                    var text = ""
+                    for _ in 0..<Int.random(in: 1...40, using: &random) {
+                        let part = (0...Int.random(in: 0...2, using: &random)).map { _ in parts.randomElement(using: &random)! }
+                        let most = [1, 10, 200, 1000].randomElement(using: &random)!
+                        text += String(repeating: part.joined(), count: Int.random(in: 1...most, using: &random))
+                    }
+                    _ = blocks(text)
+                    _ = blocks(text, isBeingWritten: true)
+                }
+                return true
+            })
+    }
+
     @Test func manyMarksThatDoNotNestStillWork() {
-        let code = String(repeating: "/* one */ int *a; char* b; // .*\n", count: 20)
+        let list = (1...200).map { "- **Name \($0)**: what it does" }
+        #expect(shown(list.joined(separator: "\n")) == [(1...200).map { "•\t<b Name \($0)>: what it does" }.joined(separator: "\n")])
+
+        let rows = (1...100).map { "| **a\($0)** | `x` |" }
+        #expect(
+            shown("| A | B |\n|---|---|\n" + rows.joined(separator: "\n"))
+                == ["| A | B |\n" + (1...100).map { "| <b a\($0)> | <c x> |" }.joined(separator: "\n")])
+
+        let code = String(repeating: "x[0] = *p + *q;\n", count: 60)
         #expect(shown("**b**\n```c\n\(code)```") == ["<b b>", "[c]\n\(code.dropLast())"])
-        #expect(shown(String(repeating: "**b** ", count: 40) + "\n\n" + String(repeating: "*i* ", count: 40)).count == 1)
+        #expect(shown(String(repeating: "**b** ", count: 100)) == [String(repeating: "<b b> ", count: 100).dropLast() + ""])
         #expect(shown(">>> a") == ["a"])
+        #expect(lines(String(repeating: ">", count: 40) + " a").map(\.indent) == [40])
     }
 
     @Test func aLongTextIsQuick() {
@@ -204,7 +284,19 @@ import Testing
         #else
             let limit = Duration.milliseconds(100)
         #endif
-        let took = (0..<3).map { _ in ContinuousClock().measure { _ = blocks(text) } }.min()!
+        let took = (0..<5).map { _ in ContinuousClock().measure { _ = blocks(text) } }.min()!
         #expect(took < limit)
+    }
+}
+
+private struct SplitMix: RandomNumberGenerator {
+    var state: UInt64
+
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
     }
 }
