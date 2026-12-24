@@ -19,7 +19,7 @@ sessions=(asks)
 conversations=()
 for i in $(seq $#); do
   sessions+=("device$i" "claude$i" "side$i"{a,b,c,d,e})
-  conversations+=("talk$i:claude")
+  conversations+=("talk$i:claude" "talk${i}b:claude")
 done
 
 export AGENTMON_PASSWORD=dev-password AGENTMON_KEYS=$out/keys AGENTMON_SESSIONS="${sessions[*]}"

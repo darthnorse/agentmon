@@ -10,6 +10,7 @@ import XCTest
     static let claude = session.replacingOccurrences(of: "device", with: "claude")
     /// With a stand-in for Claude, which plays the recording that a message names.
     static let conversation = session.replacingOccurrences(of: "device", with: "talk")
+    static let conversation2 = conversation + "b"
     /// Five more that only this device opens.
     static let others = ["a", "b", "c", "d", "e"].map {
         session.replacingOccurrences(of: "device", with: "side") + $0
