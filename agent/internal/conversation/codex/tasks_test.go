@@ -95,7 +95,7 @@ func TestATaskThatCodexDoesNotStop(t *testing.T) {
 		{"", errNoAnswer.Error(), "stopped"},
 	} {
 		a := open(t, conversationtest.Script(t, begins+says(turnBegins, itemIs("started", serving("c1", `"101"`)), turnEnds("completed"))+
-			"read terminate; "+c.answer+"\nwhile [ ! -e go ]; do sleep 0.01; done\n"+
+			"read terminate; "+c.answer+"\n"+conversationtest.WaitFor("go")+
 			says(itemIs("completed", strings.Replace(serving("c1", `"101"`), "inProgress", "failed", 1)))+"exec cat >/dev/null"), conversation.Start{})
 		a.UntilTask("serve c1", "running")
 		if c.answer == "" {

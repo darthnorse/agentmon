@@ -39,7 +39,7 @@ func standinWithLog(t *testing.T, s conversation.Start) app {
 
 // begins is a program up to where it waits for the user, with thread t1. Our
 // requests are numbered, so the first turn/start has id 5.
-const begins = `read initialize; echo '{"id":1,"result":{}}'; read initialized
+var begins = `read initialize; echo '{"id":1,"result":{}}'; read initialized
 read thread; echo '{"id":2,"result":{"thread":{"id":"t1"},"model":"big","cwd":"/work","approvalPolicy":"on-request","sandbox":{"type":"workspaceWrite"},"reasoningEffort":"high"}}'
 read models; read skills
 ` + conversationtest.WhenConnected
@@ -420,8 +420,7 @@ func TestAProgramThatDoesNotReadIsEnded(t *testing.T) {
 func answersLate(t *testing.T, before, answer string) app {
 	t.Helper()
 	a := open(t, conversationtest.Script(t, begins+before+`read message; echo "$message" >log
-while [ ! -e go ]; do sleep 0.01; done
-echo '{"id":5,`+answer+`}'
+`+conversationtest.WaitFor("go")+`echo '{"id":5,`+answer+`}'
 id=$(echo "$message" | sed 's/.*"clientUserMessageId":"\([^"]*\)".*/\1/')
 `+strings.ReplaceAll("echo '"+turnBegins, "u1", "u2")+`'
 echo '{"method":"item/started","params":{"threadId":"t1","turnId":"u2","item":{"type":"userMessage","clientId":"'$id'","content":[{"type":"text","text":"hello"}]}}}'

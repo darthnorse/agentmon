@@ -15,7 +15,7 @@ const (
 
 var usualModes = []conversation.Mode{
 	{ID: "on-request/workspace-write", Name: "Works in this folder"},
-	{ID: skipsChecks, Name: "Skips all checks", Unsafe: true},
+	{ID: skipsChecks, Name: "Skips all checks"},
 	{ID: plansOnly, Name: "Plans only"},
 }
 
@@ -25,8 +25,11 @@ func offered(inUse ...string) []conversation.Mode {
 	modes := slices.Clone(usualModes)
 	for _, id := range inUse {
 		if id != "" && !offers(modes, id) {
-			modes = append(modes, conversation.Mode{ID: id, Name: id, Unsafe: strings.HasSuffix(id, "/danger-full-access")})
+			modes = append(modes, conversation.Mode{ID: id, Name: id})
 		}
+	}
+	for i := range modes {
+		modes[i].Unsafe = strings.HasSuffix(modes[i].ID, "/danger-full-access")
 	}
 	return modes
 }

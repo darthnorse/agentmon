@@ -378,7 +378,10 @@ func Script(t *testing.T, body string) string {
 }
 
 // WhenConnected is for a script, and waits until the app sees what it does.
-const WhenConnected = "while [ ! -e connected ]; do sleep 0.01; done\n"
+var WhenConnected = WaitFor("connected")
+
+// WaitFor is for a script, and waits until its folder has this file.
+func WaitFor(file string) string { return "while [ ! -e " + file + " ]; do sleep 0.01; done\n" }
 
 // Contents waits until a file has a whole line.
 func Contents(t *testing.T, path string) string {

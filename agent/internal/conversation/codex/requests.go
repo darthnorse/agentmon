@@ -135,6 +135,7 @@ func (r *run) settle(q *request, outcome string, answers ...[]string) {
 func (r *run) askAgain(q *request) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	q.answering = false
 	r.ask(q)
 }
 

@@ -488,11 +488,10 @@ func TestATurnThatEndsBeforeTheCardThatBeganItIsSettled(t *testing.T) {
 }
 
 func TestATurnThatEndsWhileARefusedAnswerWaitsAgain(t *testing.T) {
-	waitFor := func(file string) string { return "while [ ! -e " + file + " ]; do sleep 0.01; done\n" }
 	for _, late := range []bool{false, true} {
 		a := open(t, conversationtest.Script(t, begins+says(turnBegins, itemIs("completed", aPlan), turnEnds("completed"))+
-			"read message\n"+waitFor("go")+says(`{"id":5,"error":{"code":-32600,"message":"not now"}}`)+
-			waitFor("refused")+says(inU2(turnBegins), inU2(turnEnds("completed")), `{"method":"warning","params":{"threadId":"t1","message":"After it"}}`)+
+			"read message\n"+conversationtest.WaitFor("go")+says(`{"id":5,"error":{"code":-32600,"message":"not now"}}`)+
+			conversationtest.WaitFor("refused")+says(inU2(turnBegins), inU2(turnEnds("completed")), `{"method":"warning","params":{"threadId":"t1","message":"After it"}}`)+
 			"exec cat >log"), conversation.Start{})
 		id, _ := a.Request()
 		if late {
@@ -606,7 +605,7 @@ func TestAnAnswerThatCodexDoesNotGet(t *testing.T) {
 		} else {
 			a.Answer(id, "allow")
 		}
-		a.UntilRefused(errNotRunning.Error())
+		a.UntilRefused("Codex is not running.")
 		if waiting, got := a.Request(); waiting != id || got.Answers != nil {
 			t.Errorf("%s waits with %+v", waiting, got)
 		}

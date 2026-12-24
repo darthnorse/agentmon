@@ -10,8 +10,8 @@ import (
 )
 
 // open begins a thread, or resumes one and gives its history to the
-// conversation.
-func (r *run) open(s conversation.Start, resume bool, patience time.Duration) error {
+// conversation. With shown, that has the thread's items already.
+func (r *run) open(s conversation.Start, resume, shown bool, patience time.Duration) error {
 	err := r.call(patience, patience, "initialize", map[string]any{
 		"clientInfo":   map[string]any{"name": "agentmon", "title": "AgentMon", "version": "1"},
 		"capabilities": map[string]any{"experimentalApi": true},
@@ -76,17 +76,16 @@ func (r *run) open(s conversation.Start, resume bool, patience time.Duration) er
 			return err
 		}
 		items := past(turns)
-		if r.shown && history != "paginated" {
+		if shown && history != "paginated" {
 			// The replies have other ids here than they had live.
 			items = slices.DeleteFunc(items, func(item conversation.Item) bool { return item.Kind != "user" })
 		}
 		r.c.Restore(items)
 	}
-	r.shown = true
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.Reason != "" {
-		return errNotRunning
+		return errNoAnswer
 	}
 	r.recorded = resume
 	r.Opened = true

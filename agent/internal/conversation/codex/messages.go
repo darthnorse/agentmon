@@ -105,12 +105,7 @@ func (r *run) deliver(m *said, answered []*request, patience time.Duration, undo
 		return err
 	case <-time.After(2 * patience): // to take it, and to answer
 	}
-	go func() {
-		r.unlessTaken(m, <-done, func() {
-			r.mark(answered, false)
-			undo()
-		})
-	}()
+	go func() { r.unlessTaken(m, <-done, undo) }()
 	return nil
 }
 

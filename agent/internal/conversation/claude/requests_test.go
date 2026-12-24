@@ -533,7 +533,7 @@ func TestChangingModeAndModel(t *testing.T) {
 func TestAChangeCountsOnceClaudeConfirmsIt(t *testing.T) {
 	confirm := `echo "$change" | sed 's/.*"request_id":"\([^"]*\)".*/{"type":"control_response","response":{"subtype":"SUBTYPE","request_id":"\1","response":{"mode":"plan"}}}/'`
 	a := open(t, conversationtest.Script(t, `read initialize
-read change; while [ ! -e go ]; do sleep 0.01; done; `+strings.Replace(confirm, "SUBTYPE", "success", 1)+`
+read change; `+conversationtest.WaitFor("go")+strings.Replace(confirm, "SUBTYPE", "success", 1)+`
 read change; `+strings.Replace(confirm, "SUBTYPE", "error", 1)+`
 exec cat >/dev/null`), conversation.Start{Mode: "default", Model: "haiku"})
 	a.adapter.patience = 50 * time.Millisecond

@@ -12,11 +12,8 @@ import (
 	"agentmon/agent/internal/conversation"
 )
 
-// Shown to the user as they are.
-var (
-	errNotRunning = errors.New("Codex is not running.")
-	errNoAnswer   = errors.New("Codex did not answer.")
-)
+// Shown to the user as it is.
+var errNoAnswer = errors.New("Codex did not answer.")
 
 type adapter struct {
 	c        *conversation.Conversation
@@ -60,15 +57,13 @@ func (a *adapter) Start(ctx context.Context, s conversation.Start) error {
 	}
 	r := &run{
 		c: a.c, process: process, sent: map[string]func(message){}, asked: conversation.NewAsked[*request](a.c),
-		items: newItems(a.c.Put), files: map[[2]string][]change{}, settings: settings{modes: map[string]permissions{}, unplanned: a.unplanned}, skills: map[string]string{}, shown: a.shown,
+		items: newItems(a.c.Put), files: map[[2]string][]change{}, settings: settings{modes: map[string]permissions{}, unplanned: a.unplanned}, skills: map[string]string{},
 		tasks: tasks{outputs: map[string]string{}, stopping: map[string]bool{}},
 	}
 	maps.Copy(r.modes, a.modes)
 	r.Run = conversation.NewRun(a.c, process, &r.mu)
 	conversation.Listen(ctx, r.Run, a.patience, r.handle, r.ended)
-	err = r.open(s, resumed, a.loading)
-	a.shown = r.shown
-	if err != nil {
+	if err := r.open(s, resumed, a.shown, a.loading); err != nil {
 		r.Close(a.patience)
 		if r.Reason != "" {
 			return errors.New(r.Reason)
@@ -78,7 +73,7 @@ func (a *adapter) Start(ctx context.Context, s conversation.Start) error {
 	if !resumed {
 		a.empty = r.thread
 	}
-	a.run = r
+	a.run, a.shown = r, true
 	r.askWhatCanBeChosen(a.c.State().Folder, a.patience)
 	return nil
 }
@@ -131,7 +126,6 @@ type run struct {
 	turn     string // id of the one that runs, or empty
 	stopped  string // id of the turn that the user stopped last
 	recorded bool   // the thread has a message
-	shown    bool   // the conversation has the thread's items
 	unread   []*said
 	asked    conversation.Asked[*request]
 	sent     map[string]func(message) // our requests that Codex has not answered
