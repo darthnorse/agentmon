@@ -113,13 +113,11 @@ func (d Deps) ServerCreateSessionHandler() http.HandlerFunc {
 			// An old agent would ignore the field and open a plain shell. The poller's
 			// copy can be older than an update of the agent.
 			health, err := d.Agent.Health(r.Context(), srv)
-			if err != nil {
-				log.Printf("create-session: agent %s: %v", id, err)
-				writeJSONError(w, http.StatusBadGateway, "agent unavailable")
-				return
+			if err == nil && health.Conversations == nil {
+				err = registry.ErrConversationsUnsupported
 			}
-			if health.Conversations == nil {
-				writeJSONError(w, http.StatusNotImplemented, conversationsUnsupported)
+			if err != nil {
+				writeAgentError(w, "create-session", id, err)
 				return
 			}
 		}

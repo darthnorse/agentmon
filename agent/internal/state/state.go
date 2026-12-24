@@ -35,18 +35,9 @@ type Reported struct {
 	Since          time.Time // when the state began
 }
 
-// program is whether Claude or Codex runs in a terminal.
-type program int
-
-const (
-	unseen  program = iota // as the login shell comes first after Keep
-	running                // seen, or heard by a hook
-	gone                   // until the next hook event, as another could follow
-)
-
 type paneState struct {
-	Reported        bool // by a conversation: hook events do not count
-	Program         program
+	Reported        bool         // by a conversation: hook events do not count
+	Seen            bool         // the program, since Keep: the login shell comes first
 	State           shared.State // "" until the first hook event after Keep
 	LastEvent       string
 	ClaudeSessionID string
@@ -132,10 +123,10 @@ func (m *Machine) Apply(ev Event) (shared.State, bool) {
 	}
 	ps.State = next
 	ps.LastEvent = ev.Name
-	if ev.ClaudeSessionID != ps.ClaudeSessionID || ps.Program == gone {
+	if ev.ClaudeSessionID != ps.ClaudeSessionID {
 		ps.Mode, ps.Model = "", ""
 	}
-	ps.Program = running
+	ps.Seen = true
 	ps.ClaudeSessionID = ev.ClaudeSessionID
 	ps.Mode, ps.Model = cmp.Or(ev.Mode, ps.Mode), cmp.Or(ev.Model, ps.Model)
 	ps.Epoch = ev.Epoch
@@ -191,7 +182,7 @@ func (m *Machine) Known(target, pane string) (id, mode, model string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	ps := m.panes[key{target, pane}]
-	if ps.Reported || ps.Program == gone {
+	if ps.Reported {
 		return "", "", ""
 	}
 	return ps.ClaudeSessionID, ps.Mode, ps.Model
@@ -239,11 +230,11 @@ func (m *Machine) Reconcile(target string, live map[string]bool, observedBefore 
 		switch {
 		case !found:
 			delete(m.panes, k)
-		case runs && ps.Program == unseen:
-			ps.Program = running
+		case runs:
+			ps.Seen = true
 			m.panes[k] = ps
-		case !runs && ps.Program == running:
-			ps.Program = gone
+		case ps.Seen:
+			ps.ClaudeSessionID, ps.Mode, ps.Model = "", "", ""
 			m.panes[k] = ps
 		}
 	}
