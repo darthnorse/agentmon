@@ -61,7 +61,6 @@ type backoffState struct {
 
 const programsEvery = time.Minute
 
-// programs is which programs for conversations a server said it has.
 type programs struct {
 	asked time.Time
 	found *[]string

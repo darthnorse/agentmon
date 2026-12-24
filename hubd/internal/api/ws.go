@@ -224,7 +224,6 @@ func (d Deps) PaneRelayHandler(address PaneAddress) http.HandlerFunc {
 	}
 }
 
-// writeAgentError passes on why an agent refused something about conversations.
 func writeAgentError(w http.ResponseWriter, op, serverID string, err error) {
 	var refusal *registry.Refusal
 	switch {
