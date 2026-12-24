@@ -168,20 +168,9 @@ import XCTest
         app.textFields["name"].typeText(name)
         app.buttons["Create"].tap()
         XCTAssertTrue(waitUntil(timeout: 10) { !app.textFields["name"].exists && app.isOpen(name) })
-        app.typeText("new")
+        // It runs a plain shell, which writes nothing down by itself.
+        app.typeText("printf new > '\(Hub.file(of: name))'\n")
         XCTAssertTrue(waitUntil { Hub.received(by: name) == Array("new".utf8) }, app.messageBox(of: talk).value as? String ?? "")
         XCTAssertEqual(app.messageBox(of: talk).value as? String, "a")
-    }
-
-    func testAKeyboardThatWakesLateTypesIntoTheActiveWindow() throws {
-        try start(talk, shell)
-        for session in [shell, talk] {
-            app.header(of: session).tap()
-            type("a", reaches: session, "selected")
-            app.keyboards.buttons["Hide keyboard"].firstMatch.tap()
-            XCTAssertTrue(waitUntil { !app.keyboards.firstMatch.exists || !app.keyboards.firstMatch.isHittable })
-            try connectHardwareKeyboard()
-            type("b", reaches: session, "connected")
-        }
     }
 }

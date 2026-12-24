@@ -19,8 +19,10 @@ import XCTest
     static var received: [UInt8] { received(by: session) }
 
     static func received(by session: String) -> [UInt8] {
-        Array(FileManager.default.contents(atPath: environment("AGENTMON_KEYS") + "/" + session) ?? Data())
+        Array(FileManager.default.contents(atPath: file(of: session)) ?? Data())
     }
+
+    static func file(of session: String) -> String { environment("AGENTMON_KEYS") + "/" + session }
 
     static func report(_ status: String, for session: String) {
         FileManager.default.createFile(
