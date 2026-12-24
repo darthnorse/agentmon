@@ -575,11 +575,11 @@ func terminalAndBack(t *testing.T, program string) {
 		k.screen(`› Ask Codex to do anything`)
 	}
 	k.screen(`walrus`)
-	k.press("-l", "Reply with the word birch only.")
-	k.screen(`^ *[❯›].Reply with the word birch`)
+	k.press("-l", "Which colour does a clear sky have by day? Reply with the colour only.")
+	k.screen(`^ *[❯›].Which colour does a clear sky`)
 	k.pause()
 	k.press("Enter")
-	k.screen(`^ *[⏺•●] (?i:birch)`)
+	k.screen(`^ *[⏺•●] (?i:blue)`)
 
 	mode := ""
 	if program == "codex" {
@@ -623,10 +623,12 @@ func terminalAndBack(t *testing.T, program string) {
 		t.Errorf("goes on as %+v, was %+v", now.Start, before.Start)
 	}
 	shown := k.Shown()
-	if last := len(shown) - 1; last >= 0 {
-		shown[last] = strings.TrimSuffix(strings.ToLower(shown[last]), ".")
+	for i, item := range shown {
+		if strings.HasPrefix(item, "text ") {
+			shown[i] = strings.TrimSuffix(strings.ToLower(item), ".")
+		}
 	}
-	if want := []string{"user Remember the word walrus, and reply with ok only.", "text ok", "user Reply with the word birch only.", "text birch"}; !slices.Equal(shown, want) {
+	if want := []string{"user Remember the word walrus, and reply with ok only.", "text ok", "user Which colour does a clear sky have by day? Reply with the colour only.", "text blue"}; !slices.Equal(shown, want) {
 		t.Errorf("shows\n  %s\nwant\n  %s", strings.Join(shown, "\n  "), strings.Join(want, "\n  "))
 	}
 	k.remembers(1)
