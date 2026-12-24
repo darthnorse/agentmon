@@ -231,7 +231,9 @@ import TestSupport
         }
 
         @Test func commandReturnAllowsNothingAtHome() async throws {
-            router.session = workspace.session(for: one)
+            router.serve(workspace)
+            workspace.activate(one)
+            #expect(router.session?.conversation === workspace.conversation(for: one))
             try await showHome([command("make")])
             try await eventually { self.works("Allow make") }
             _ = screen.pressCommandReturn()
