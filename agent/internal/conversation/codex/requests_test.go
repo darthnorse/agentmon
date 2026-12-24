@@ -284,7 +284,8 @@ func TestQuestionsInAMessage(t *testing.T) {
 	a.checkTold("turn/steer")
 
 	a.Answer(id, "", []string{"Blue"}, []string{"Home", "Menu"})
-	a.UntilStatus("idle", "working", "waiting", "working", "done")
+	a.Until("the end", func() bool { return a.State.Status == "done" })
+	a.CheckTurns(1)
 	a.Check("user questions", "request Codex has questions [answered]", "text Thank you, I have your answers.")
 	if answers := a.Items[1].Request.Answers; !reflect.DeepEqual(answers, [][]string{{"Blue"}, {"Home", "Menu"}}) {
 		t.Errorf("answers %v", answers)
@@ -295,7 +296,7 @@ func TestQuestionsInAMessage(t *testing.T) {
 	}
 
 	a.Tell(conversation.FromApp{T: "restart"})
-	a.UntilStatus("idle", "working", "waiting", "working", "done", "idle")
+	a.Until("the restart", func() bool { return a.State.Status == "idle" })
 	a.Check("user questions", "text Which colour should the button have?\nBlue\n\nWhere should it appear?\nHome, Menu",
 		"text Thank you, I have your answers.")
 }
@@ -306,7 +307,8 @@ func TestAMessageAloneAnswersQuestionsInAMessage(t *testing.T) {
 	id, _ := a.Request()
 	a.Say("Blue, please")
 	a.UntilOutcome(id, "refused")
-	a.UntilStatus("idle", "working", "waiting", "working", "done")
+	a.Until("the end", func() bool { return a.State.Status == "done" })
+	a.CheckTurns(1)
 	a.Check("user questions", "request Codex has questions [refused]", "user Blue, please", "text Thank you, I have your answers.")
 	if got := a.Told("turn/steer", 1); len(got) != 1 {
 		t.Errorf("Codex got %q", got)
@@ -318,11 +320,7 @@ const why = `{"type":"agentMessage","id":"m1","text":"Why?","delivery":"async","
 func TestAQuestionThatIsAnsweredAfterTheTurn(t *testing.T) {
 	a := asking(t, itemIs("completed", why), turnEnds("completed"))
 	id, _ := a.Request()
-	a.Until("the end of the turn", func() bool {
-		a.adapter.run.mu.Lock()
-		defer a.adapter.run.mu.Unlock()
-		return a.adapter.run.turn == ""
-	})
+	a.untilTurnEnds()
 	a.adapter.patience = 100 * time.Millisecond
 	a.Answer(id, "", []string{"Because"})
 	if got := a.Told("turn/start", 1)[0]; !strings.Contains(got, `Why?\nBecause`) {
@@ -342,11 +340,7 @@ func TestAnAnswerThatCodexConfirmsLate(t *testing.T) {
 			}
 			a := answersLate(t, says(turnBegins, itemIs("completed", item), turnEnds("completed")), confirms)
 			id, _ := a.Request()
-			a.Until("the end of the turn", func() bool {
-				a.adapter.run.mu.Lock()
-				defer a.adapter.run.mu.Unlock()
-				return a.adapter.run.turn == ""
-			})
+			a.untilTurnEnds()
 			answer := func() { a.Answer(id, "yes") }
 			outcome := "yes"
 			if item == why {
@@ -460,6 +454,76 @@ func TestAPlan(t *testing.T) {
 		a.Until("the restart", func() bool { return a.State.Status == "idle" })
 		a.Check("user plan", "text "+plan, "text You wrote: Implement the plan.")
 	}
+}
+
+func inU2(line string) string { return strings.ReplaceAll(line, "u1", "u2") }
+
+const aPlan = `{"type":"plan","id":"m1","text":"Do it"}`
+
+// A card that only a message answers is settled once Codex has answered
+// turn/start, here after the turn.
+func TestATurnThatEndsBeforeTheCardThatBeganItIsSettled(t *testing.T) {
+	for _, c := range []struct {
+		name, item, outcome string
+		answer              func(a app, id string)
+	}{
+		{"plan", aPlan, "yes", func(a app, id string) { a.Answer(id, "yes") }},
+		{"question", why, "answered", func(a app, id string) { a.Answer(id, "", []string{"Because"}) }},
+		{"message instead of a plan's answer", aPlan, "refused", func(a app, _ string) { a.Say("No") }},
+		{"message instead of a question's answer", why, "refused", func(a app, _ string) { a.Say("No") }},
+	} {
+		a := open(t, conversationtest.Script(t, begins+says(turnBegins, itemIs("completed", c.item), turnEnds("completed"))+
+			"read message\n"+says(inU2(turnBegins), inU2(turnEnds("completed")), `{"id":5,"result":{"turn":{"id":"u2"}}}`)+
+			"exec cat >log"), conversation.Start{})
+		id, _ := a.Request()
+		a.untilTurnEnds()
+		a.CheckTurns(0)
+		c.answer(a, id)
+		a.UntilOutcome(id, c.outcome)
+		a.afterThat()
+		if now := a.Now(); now.Status != "done" || now.Turns != 1 {
+			t.Errorf("%s: %s after %d turns", c.name, now.Status, now.Turns)
+		}
+	}
+}
+
+func TestATurnThatEndsWhileARefusedAnswerWaitsAgain(t *testing.T) {
+	waitFor := func(file string) string { return "while [ ! -e " + file + " ]; do sleep 0.01; done\n" }
+	for _, late := range []bool{false, true} {
+		a := open(t, conversationtest.Script(t, begins+says(turnBegins, itemIs("completed", aPlan), turnEnds("completed"))+
+			"read message\n"+waitFor("go")+says(`{"id":5,"error":{"code":-32600,"message":"not now"}}`)+
+			waitFor("refused")+says(inU2(turnBegins), inU2(turnEnds("completed")), `{"method":"warning","params":{"threadId":"t1","message":"After it"}}`)+
+			"exec cat >log"), conversation.Start{})
+		id, _ := a.Request()
+		if late {
+			a.adapter.patience = 50 * time.Millisecond
+			a.Answer(id, "yes")
+			a.UntilOutcome(id, "yes")
+			a.letGo()
+			a.UntilOutcome(id, "")
+		} else {
+			a.letGo()
+			a.Answer(id, "yes")
+			a.UntilRefused("not now")
+		}
+		a.create("refused")
+		a.Until("the end of the second turn", func() bool { return a.Items[len(a.Items)-1].Text == "After it" })
+		a.Answer(id, "keep")
+		a.UntilOutcome(id, "keep")
+		a.afterThat()
+		if now := a.Now(); now.Status != "idle" || now.Turns != 0 {
+			t.Errorf("late %v: %s after %d turns", late, now.Status, now.Turns)
+		}
+	}
+}
+
+func (a app) untilTurnEnds() {
+	a.T.Helper()
+	a.Until("the end of the turn", func() bool {
+		a.adapter.run.mu.Lock()
+		defer a.adapter.run.mu.Unlock()
+		return a.adapter.run.turn == ""
+	})
 }
 
 func TestAPlanThatIsNotImplemented(t *testing.T) {

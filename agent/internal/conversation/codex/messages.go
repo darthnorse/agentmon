@@ -63,9 +63,11 @@ func (r *run) call(toWrite, toAnswer time.Duration, method string, params any, a
 func (r *run) send(id, text string, patience time.Duration) error {
 	r.mu.Lock()
 	r.put(conversation.Item{ID: id, Kind: "user", Text: text, Unread: true})
-	var asked []*request
+	var asked, cards []*request
 	for _, q := range r.asked.All() {
-		if q.method == asksUser && q.card != nil {
+		if q.id == nil {
+			cards = append(cards, q)
+		} else if q.method == asksUser && q.card != nil {
 			// Codex reads no message while its tool waits.
 			q.answering = true
 			asked = append(asked, q)
@@ -78,7 +80,7 @@ func (r *run) send(id, text string, patience time.Duration) error {
 			return err
 		}
 	}
-	err := r.deliver(&said{id: id, text: text}, patience, func() { r.c.Remove(id) })
+	err := r.deliver(&said{id: id, text: text}, cards, patience, func() { r.c.Remove(id) })
 	if err != nil {
 		r.c.Remove(id)
 		for _, q := range asked {
@@ -89,17 +91,35 @@ func (r *run) send(id, text string, patience time.Duration) error {
 }
 
 // deliver counts a message that Codex took as delivered, also when it does not
-// say so in time. If it refuses the message later, undo is called.
-func (r *run) deliver(m *said, patience time.Duration, undo func()) error {
+// say so in time. If it refuses the message later, undo is called. The answered
+// are requests that wait for this message, and are settled after it.
+func (r *run) deliver(m *said, answered []*request, patience time.Duration, undo func()) error {
+	r.mark(answered, true)
 	done := make(chan error, 1)
 	go func() { done <- r.bring(m, patience) }()
 	select {
 	case err := <-done:
+		if err != nil {
+			r.mark(answered, false)
+		}
 		return err
 	case <-time.After(2 * patience): // to take it, and to answer
 	}
-	go func() { r.unlessTaken(m, <-done, undo) }()
+	go func() {
+		r.unlessTaken(m, <-done, func() {
+			r.mark(answered, false)
+			undo()
+		})
+	}()
 	return nil
+}
+
+func (r *run) mark(requests []*request, answering bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, q := range requests {
+		q.answering = answering
+	}
 }
 
 func (r *run) unlessTaken(m *said, err error, undo func()) {

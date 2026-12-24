@@ -76,7 +76,6 @@ read stop; read list; answer 8
 }
 
 func TestACommandThatNeverRanIsNotAskedAbout(t *testing.T) {
-	inU2 := func(line string) string { return strings.ReplaceAll(line, "u1", "u2") }
 	a := open(t, conversationtest.Script(t, begins+says(turnBegins, itemIs("started", serving("c1", "null")))+
 		`read stop; read list; echo '{"id":6,"result":{"data":[]}}'
 `+says(turnEnds("interrupted"))+"sleep 1.1\n"+says(inU2(turnBegins), inU2(itemIs("started", serving("c2", `"102"`))))+"exec cat >log"), conversation.Start{})

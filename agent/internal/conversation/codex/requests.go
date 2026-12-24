@@ -183,7 +183,7 @@ func (r *run) answerQuestions(q *request, a conversation.Answer, patience time.D
 		for i, answer := range a.Answers {
 			texts = append(texts, q.card.Questions[i].Text+"\n"+strings.Join(answer, ", "))
 		}
-		err = r.deliver(&said{id: q.item, text: answersHeader + strings.Join(texts, "\n\n")}, patience, func() { r.askAgain(q) })
+		err = r.deliver(&said{id: q.item, text: answersHeader + strings.Join(texts, "\n\n")}, []*request{q}, patience, func() { r.askAgain(q) })
 	} else {
 		answers := map[string]any{}
 		for i, answer := range a.Answers {
@@ -210,7 +210,7 @@ func (r *run) answerPlan(q *request, choice string, patience time.Duration) erro
 			r.plans = before
 			r.showMode()
 		}
-		err := r.deliver(&said{id: q.item, text: implement}, patience, func() {
+		err := r.deliver(&said{id: q.item, text: implement}, []*request{q}, patience, func() {
 			undo()
 			r.askAgain(q)
 		})

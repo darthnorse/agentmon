@@ -270,7 +270,7 @@ func (r *run) turnEnded(t turn) {
 		r.plan = nil
 	}
 	for _, q := range r.asked.All() {
-		if q.id == nil {
+		if q.id == nil && !q.answering {
 			status = conversation.StatusIdle // the user is called to answer instead
 		}
 	}

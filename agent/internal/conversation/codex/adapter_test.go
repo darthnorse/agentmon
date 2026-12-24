@@ -430,9 +430,11 @@ exec cat >>log`), conversation.Start{Mode: "plan"})
 	return a
 }
 
-func (a app) letGo() {
+func (a app) letGo() { a.create("go") }
+
+func (a app) create(file string) {
 	a.T.Helper()
-	if err := os.WriteFile(filepath.Join(a.Folder, "go"), nil, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(a.Folder, file), nil, 0o600); err != nil {
 		a.T.Fatal(err)
 	}
 }
