@@ -137,6 +137,7 @@ import XCTest
         app.openSession(shell)
         let keyboard = app.keyboards.firstMatch
         XCTAssertFalse(keyboard.exists && keyboard.isHittable, "opening a session opens no keyboard")
+        let top = app.terminal.frame.minY
 
         app.header(of: talk).tap()
         app.messageBox(of: talk).tap()
@@ -145,6 +146,7 @@ import XCTest
         app.header(of: shell).tap()
         type("b", reaches: shell, "from a box to a terminal")
         XCTAssertTrue(keyboard.isHittable)
+        XCTAssertTrue(waitUntil { app.terminal.frame.minY == top }, "its few lines stay in sight: \(app.terminal.frame.minY), not \(top)")
         app.header(of: talk).tap()
         type("c", reaches: talk, "from a terminal to a box")
         XCTAssertTrue(keyboard.isHittable)
