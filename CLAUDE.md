@@ -2,6 +2,8 @@
 
 Self-hosted fleet monitor + browser terminal for tmux-based agent sessions, plus a hub-native orchestrator that runs GitHub epics (plan → implement → review → PR → gate-merge). Go hub + agents, React/TS web UI.
 
+Read [`docs/PRINCIPLES.md`](docs/PRINCIPLES.md) before designing, building or reviewing anything: what AgentMon is for, what must never happen, and how it is built.
+
 ## Layout
 - `hubd/` — hub server: API, registry, embedded web UI, orchestrator. Go.
 - `agent/` — per-host agent: tmux bridge, lifecycle hooks, epic runner. Go.
