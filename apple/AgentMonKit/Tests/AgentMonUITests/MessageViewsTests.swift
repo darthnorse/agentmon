@@ -170,6 +170,11 @@ private struct GrowingText: View {
         #expect(texts.allSatisfy { $0.frame.height > 10 && $0.frame.width > 5 })
     }
 
+    @Test func aNoticeIsOnOneLineWithItsSymbol() {
+        let notice = NSHostingView(rootView: Notice(text: "Claude ended", look: TextLook(size: 15)).environment(router))
+        #expect(notice.fittingSize.height < 22)
+    }
+
     @Test func ownMessagesAreAtMost82PercentWide() {
         let item = Item(id: "a", kind: .user, text: String(repeating: "word ", count: 100))
         host(EntryView(session: session, entry: .message(item), isBeingWritten: false, look: TextLook(size: 15)))
@@ -210,7 +215,7 @@ private struct GrowingText: View {
             step.output = "one"
             step.changes = [.init(path: "a", diff: "+a")]
             step.cut = cut
-            host(StepView(session: session, id: "a", listed: step, look: TextLook(size: 15)))
+            host(StepView(session: session, id: "a", step: step, look: TextLook(size: 15)))
             return texts.compactMap { $0.enclosingScrollView?.frame.width }
         }
         #expect(widths(cut: false) == [436, 436])

@@ -6,6 +6,10 @@ struct Composer: View {
     let app: AppModel
     let workspace: Workspace
     let ref: PaneRef
+    /// With one line of text.
+    static let minHeight = MessageButton.length + padding.top + padding.bottom + margins.bottom
+    private static let padding = EdgeInsets(top: 3, leading: 2, bottom: 3, trailing: 6)
+    private static let margins = EdgeInsets(top: 0, leading: 10, bottom: 10, trailing: 10)
     @ScaledMetric private var scale = 1.0
 
     private var name: String { app.name(of: ref) }
@@ -17,16 +21,16 @@ struct Composer: View {
                 AttachmentList(app: app, workspace: workspace, ref: ref)
                 HStack(alignment: .bottom, spacing: 2) {
                     AttachButton(onPick: attach)
-                    field(session).frame(minWidth: 100)
+                    field(session)
                     mode(session)
                     button(session)
                 }
                 .limitsTextSize()
                 note(session).map(MessageNote.init)
             }
-            .padding(EdgeInsets(top: 3, leading: 2, bottom: 3, trailing: 6))
+            .padding(Self.padding)
             .raised(in: .rect(cornerRadius: 24))
-            .padding(EdgeInsets(top: 0, leading: 10, bottom: 10, trailing: 10))
+            .padding(Self.margins)
             .frame(maxWidth: 744)
         }
     }

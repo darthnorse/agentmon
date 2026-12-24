@@ -96,13 +96,28 @@ struct SelectableText {
         }
     }
 
+    /// The text view makes it as tall as itself, and a new height has all of the text
+    /// laid out again, for each word that is added.
+    private final class EndlessContainer: NSTextContainer {
+        override var size: CGSize {
+            get { super.size }
+            set { if newValue.width != size.width { super.size = CGSize(width: newValue.width, height: 1e7) } }
+        }
+    }
+
     final class SelectableTextView: UITextView, UITextViewDelegate {
         fileprivate(set) var shown = NSAttributedString()
         var onLink: ((String) -> Void)?
+        private var measured: [CGFloat: CGSize] = [:]
 
         convenience init() {
+            let container = EndlessContainer(size: .zero)
+            let layout = NSTextLayoutManager()
+            layout.textContainer = container
+            let storage = NSTextContentStorage()
+            storage.addTextLayoutManager(layout)
             // `init(usingTextLayoutManager:)` leaves the properties above without a value.
-            self.init(frame: .zero, textContainer: nil)
+            self.init(frame: .zero, textContainer: container)
             isEditable = false
             isScrollEnabled = false
             backgroundColor = nil
@@ -119,11 +134,18 @@ struct SelectableText {
             set { selectedRange = newValue }
         }
 
-        fileprivate func changed() {}
+        fileprivate func changed() { measured = [:] }
 
         func size(within width: CGFloat) -> CGSize {
-            let size = sizeThatFits(CGSize(width: min(width, 1e7), height: .greatestFiniteMagnitude))
-            return CGSize(width: size.width.rounded(.up), height: size.height.rounded(.up))
+            if let size = measured[width] { return size }
+            guard let layout = textLayoutManager else { return .zero }
+            textContainer.size.width = min(width, 1e7)
+            layout.ensureLayout(for: layout.documentRange)
+            let used = layout.usageBoundsForTextContainer
+            if frame.width > 0 { textContainer.size.width = frame.width }
+            let size = CGSize(width: used.maxX.rounded(.up), height: used.maxY.rounded(.up))
+            measured[width] = size
+            return size
         }
 
         func textView(_: UITextView, primaryActionFor item: UITextItem, defaultAction: UIAction) -> UIAction? {
@@ -223,6 +245,10 @@ struct TextLook: Hashable {
                 .font: PlatformFont.systemFont(ofSize: size), .foregroundColor: PlatformColor(color),
                 .paragraphStyle: style(Line()),
             ])
+    }
+
+    func height(ofLines count: Int) -> CGFloat {
+        plain(String(repeating: "\n", count: count - 1)).size().height.rounded(.up)
     }
 
     func code(_ text: String, _ color: Color = Palette.code) -> NSAttributedString {

@@ -6,6 +6,7 @@ struct GridView: View {
     let workspace: Workspace
     /// How far the active tile's bottom is from the bottom of the grid.
     @Binding var spaceBelowActive: CGFloat
+    @ScaledMetric private var scale = 1.0
 
     var body: some View {
         @Bindable var workspace = workspace
@@ -35,10 +36,15 @@ struct GridView: View {
         }
     }
 
-    /// Twelve rows of text and the header.
+    /// The header and what the kinds of session that are open need.
     private var minTileHeight: CGFloat {
-        SessionTile.headerHeight + 2 * TerminalPane.margin.height
-            + (TerminalHost.lineHeight(app.settings.fontSize) * 12).rounded(.up)
+        let terminal = 2 * TerminalPane.margin.height + (TerminalHost.lineHeight(app.settings.fontSize) * 12).rounded(.up)
+        let conversation = ConversationView.minHeight(fontSize: app.settings.conversationFontSize * scale)
+        let sessions = workspace.open.map(workspace.session)
+        return SessionTile.headerHeight
+            + max(
+                sessions.contains { $0.terminal != nil } ? terminal : 0,
+                sessions.contains { $0.conversation != nil } ? conversation : 0)
     }
 }
 

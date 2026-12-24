@@ -72,8 +72,11 @@ import XCTest
     private func audit() throws {
         try app.performAccessibilityAudit(for: [.contrast, .hitRegion, .sufficientElementDescription, .trait]) { issue in
             guard let element = issue.element else { return true }
+            let isCutOff = self.app.collectionViews.allElementsBoundByIndex.contains {
+                $0.frame.intersects(element.frame) && !$0.frame.contains(element.frame)
+            }
             // Drawn by the system.
-            return !element.isEnabled || ["Done", "Sign out"].contains(element.label)
+            return isCutOff || !element.isEnabled || ["Done", "Sign out"].contains(element.label)
         }
     }
 

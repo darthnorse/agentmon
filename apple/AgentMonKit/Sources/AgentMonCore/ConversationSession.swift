@@ -3,9 +3,7 @@ import Observation
 
 /// One open conversation: its items, and the way in for messages and answers.
 @MainActor @Observable public final class ConversationSession {
-    public enum Phase: Sendable {
-        case connecting, live, reconnecting, tooMany, ended
-    }
+    public typealias Phase = TerminalSession.Phase
 
     public let ref: PaneRef
     /// Live once the connection has said what the conversation is now.
@@ -30,6 +28,10 @@ import Observation
         let id, text: String
         let confirmed, takenBack: () -> Void
     }
+
+    /// Steps of the activities that show theirs. A view would forget it when it is
+    /// far off screen or in another layout.
+    public var opened: Set<Item.ID> = []
 
     /// The view of its message box, which lives as long as the session.
     @ObservationIgnored public var composer: AnyObject?
@@ -107,7 +109,9 @@ import Observation
         connection.send(OutgoingMessage(.older, before: first.id))
     }
 
-    /// The item with all of its output. Nil if the host does not answer.
+    /// The item with all of its output, which the list has from then on too. Nil if the
+    /// host does not answer.
+    @discardableResult
     public func whole(_ item: String) async -> Item? {
         guard case .full(let item) = await ask(OutgoingMessage(.open, id: item)) else { return nil }
         return item
@@ -215,6 +219,7 @@ import Observation
             }
             loadingBefore = nil
         case .full(let item):
+            if let index = index(of: item.id) { items[index] = item }
             confirm(item.id)
             settle(OutgoingMessage(.open, id: item.id), with: message)
         case .output(let task, _):

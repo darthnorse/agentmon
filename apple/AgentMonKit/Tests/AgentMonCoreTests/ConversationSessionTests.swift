@@ -360,7 +360,7 @@ import TestSupport
         #expect(await whole?.text == "all of it")
         #expect(await again?.text == "all of it")
         #expect(await output == "tick")
-        #expect(it.texts == ["a"])
+        #expect(it.texts == ["all of it"])
     }
 
     @Test(arguments: [

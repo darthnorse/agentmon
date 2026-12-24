@@ -8,6 +8,8 @@ import XCTest
     static let session = environment("AGENTMON_SESSION")
     /// Shows a reply of Claude's with a code block.
     static let claude = session.replacingOccurrences(of: "device", with: "claude")
+    /// With a stand-in for Claude, which plays the recording that a message names.
+    static let conversation = session.replacingOccurrences(of: "device", with: "talk")
     /// Five more that only this device opens.
     static let others = ["a", "b", "c", "d", "e"].map {
         session.replacingOccurrences(of: "device", with: "side") + $0
@@ -85,11 +87,28 @@ import XCTest
     }
 
     func openSession(_ name: String = Hub.session) {
-        let row = row(name)
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
-        for _ in 1...3 where !waitUntil(timeout: 1, { row.isHittable }) { swipeUp() }
-        row.tap()
+        tapRow(name)
         XCTAssertTrue(terminal.waitForExistence(timeout: 10))
+    }
+
+    func openConversation(_ name: String) {
+        tapRow(name)
+        XCTAssertTrue(messageBox(of: name).waitForExistence(timeout: 10))
+    }
+
+    func messageBox(of conversation: String) -> XCUIElement { textViews["message-" + conversation] }
+
+    /// - Returns: The first text in a conversation that starts so.
+    func text(_ start: String) -> XCUIElement {
+        textViews.matching(NSPredicate(format: "value BEGINSWITH %@", start)).firstMatch
+    }
+
+    private func tapRow(_ name: String) {
+        let row = row(name)
+        XCTAssertTrue(buttons.matching(NSPredicate(format: "label CONTAINS ', '")).firstMatch.waitForExistence(timeout: 10))
+        // A row far below the screen does not exist yet.
+        for _ in 1...3 where !waitUntil(timeout: 1, { row.exists && row.isHittable }) { swipeUp() }
+        row.tap()
     }
 
     func hideKeyboard() {

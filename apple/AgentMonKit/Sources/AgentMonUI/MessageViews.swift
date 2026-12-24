@@ -44,6 +44,9 @@ private struct OwnMessage: View {
                     .padding(.vertical, 9)
                     .background(Palette.selected, in: .rect(cornerRadius: 18))
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("You: \(text)")
+            .accessibilityAddTraits(.isStaticText)
             if isUnread {
                 Text("Read after the current step")
                     .font(.system(size: look.size - 2))
@@ -69,13 +72,13 @@ private struct Narrowed: Layout {
     }
 }
 
-private struct Notice: View {
+struct Notice: View {
     let text: String
     let look: TextLook
 
     var body: some View {
         QuietLine(symbol: "info.circle", look: look) {
-            SelectableText(text: TextLook(size: look.size - 1).plain(text, Palette.secondaryText))
+            QuietText(text: text, look: look)
         }
     }
 }
@@ -87,8 +90,19 @@ private struct Answer: View {
 
     var body: some View {
         QuietLine(symbol: "person", look: look) {
-            SelectableText(text: TextLook(size: look.size - 1).plain(text, Palette.secondaryText))
+            QuietText(text: text, look: look)
         }
+    }
+}
+
+private struct QuietText: View {
+    let text: String
+    let look: TextLook
+
+    var body: some View {
+        SelectableText(text: TextLook(size: look.size - 1).plain(text, Palette.secondaryText))
+            // A Mac's text view does not tell SwiftUI where its first line stands.
+            .alignmentGuide(.firstTextBaseline) { _ in PlatformFont.systemFont(ofSize: look.size - 1).ascender }
     }
 }
 
@@ -285,7 +299,8 @@ private struct ActivityView: View {
     let session: ConversationSession
     let items: [Item]
     let look: TextLook
-    @State private var isOpen = false
+
+    private var isOpen: Bool { items.contains { session.opened.contains($0.id) } }
 
     private var symbol: String {
         if items.contains(where: { $0.step?.state == .running }) { return "ellipsis" }
@@ -294,7 +309,7 @@ private struct ActivityView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Button { isOpen.toggle() } label: {
+            Button(action: toggle) {
                 QuietLine(symbol: symbol, look: look) {
                     Text(summary(items)).lineLimit(1).truncationMode(.middle)
                     Image(systemName: "chevron.right")
@@ -309,7 +324,7 @@ private struct ActivityView: View {
             if isOpen {
                 ForEach(items) { item in
                     if let step = item.step {
-                        StepView(session: session, id: item.id, listed: step, look: look)
+                        StepView(session: session, id: item.id, step: step, look: look)
                     } else {
                         Answer(text: item.request?.answer ?? "", look: look)
                     }
@@ -319,18 +334,20 @@ private struct ActivityView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+
+    private func toggle() {
+        if isOpen { session.opened.subtract(items.map(\.id)) } else { session.opened.insert(items[0].id) }
+    }
 }
 
 struct StepView: View {
     let session: ConversationSession
     let id: String
     /// Its output and changes may be cut.
-    let listed: Item.Step
+    let step: Item.Step
     let look: TextLook
-    @State private var whole: Item.Step?
     @State private var isAsking = false
 
-    private var step: Item.Step { whole ?? listed }
     private var small: TextLook { TextLook(size: look.size - 1) }
 
     var body: some View {
@@ -355,7 +372,7 @@ struct StepView: View {
             if step.cut {
                 Button("Show all") { showAll() }
                     .buttonStyle(PillButtonStyle())
-                    .disabled(isAsking)
+                    .disabled(isAsking || session.phase != .live)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -368,7 +385,7 @@ struct StepView: View {
     private func showAll() {
         isAsking = true
         Task {
-            whole = await session.whole(id)?.step
+            await session.whole(id)
             isAsking = false
         }
     }

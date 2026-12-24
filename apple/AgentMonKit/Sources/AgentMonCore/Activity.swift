@@ -103,6 +103,13 @@ public func summary(_ steps: [Item.Step]) -> String {
     return line.prefix(1).uppercased() + line.dropFirst()
 }
 
+/// What the agent does now, if it is in the middle of a step.
+public func doing(_ steps: [Item]) -> String? {
+    guard let step = steps.last(where: { $0.step?.state == .running })?.step else { return nil }
+    let line = doing(step)
+    return line.prefix(1).uppercased() + line.dropFirst()
+}
+
 /// Whether the summary says of anything that it failed.
 public func hasFailed(_ steps: [Item]) -> Bool {
     let steps = steps.compactMap(\.step)

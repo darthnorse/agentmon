@@ -39,7 +39,7 @@ struct TerminalPane: View {
             .padding(.horizontal, Self.margin.width)
             .padding(.vertical, Self.margin.height)
             .background(theme.background.color)
-            .overlay { condition }
+            .overlay { PaneCondition(phase: session.phase, onClose: onClose) }
             .overlay(alignment: .bottom) {
                 VStack(spacing: 6) {
                     ForEach(workspace.typedFiles[ref] ?? []) { file in
@@ -57,9 +57,15 @@ struct TerminalPane: View {
                 }
             }
     }
+}
 
-    @ViewBuilder private var condition: some View {
-        switch session.phase {
+/// What stands over a session that is not connected.
+struct PaneCondition: View {
+    let phase: TerminalSession.Phase
+    let onClose: (() -> Void)?
+
+    var body: some View {
+        switch phase {
         case .live: EmptyView()
         case .connecting: Condition("Connecting…", delay: .milliseconds(400))
         case .reconnecting: Condition("Reconnecting…", delay: .milliseconds(400))
