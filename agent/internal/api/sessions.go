@@ -100,7 +100,7 @@ func livePanes(sessions []shared.Session) map[string]bool {
 	for _, session := range sessions {
 		for _, window := range session.Windows {
 			for _, pane := range window.Panes {
-				panes[pane.ID] = pane.Conversation != "" || uncheckedModes[pane.Command] != ""
+				panes[pane.ID] = pane.Conversation != "" || isAgent(pane.Command)
 			}
 		}
 	}
@@ -151,8 +151,26 @@ func (c Conversations) create(ctx context.Context, socket, name, folder, agent, 
 	return c.Create(ctx, socket, name, folder, command, mark)
 }
 
-// uncheckedModes has the mode of each agent that skips all checks.
-var uncheckedModes = map[string]string{"claude": claude.SkipsChecks, "codex": codex.SkipsChecks}
+// agents has what the handlers need to know of each one, by the name of its
+// program.
+var agents = map[string]struct {
+	skipsChecks string // the mode without any checks
+	// asksFirst is the mode for a terminal whose mode is unknown. It is empty for
+	// Codex: what its hooks say is not one of its modes, and it tells itself.
+	asksFirst string
+	// startIsHeard says that hooks speak as soon as the program starts. While they
+	// have not, another one may run than the one that was kept.
+	startIsHeard bool
+	inTerminal   func(s conversation.Start, root bool) []string
+}{
+	"claude": {claude.SkipsChecks, claude.AsksFirst, true, claude.InTerminal},
+	"codex":  {codex.SkipsChecks, "", false, func(s conversation.Start, _ bool) []string { return codex.InTerminal(s) }},
+}
+
+func isAgent(program string) bool {
+	_, ok := agents[program]
+	return ok
+}
 
 // refusal is why no conversation can be created as asked, or empty.
 func (c Conversations) refusal(req shared.CreateSessionRequest) string {
@@ -163,7 +181,7 @@ func (c Conversations) refusal(req shared.CreateSessionRequest) string {
 		return ""
 	case req.Command != "":
 		return "choose an agent or a command"
-	case uncheckedModes[req.Agent] == "":
+	case !isAgent(req.Agent):
 		return "unknown agent"
 	case !slices.Contains(c.Found(), req.Agent):
 		return req.Agent + " was not found on this host"
@@ -221,7 +239,7 @@ func CreateSessionHandler(cfg config.Config, create SessionCreator, conversation
 		} else {
 			mode := ""
 			if req.SkipChecks {
-				mode = uncheckedModes[req.Agent]
+				mode = agents[req.Agent].skipsChecks
 			}
 			err = conversations.create(ctx, t.SocketName, req.Name, cwd, req.Agent, mode)
 		}

@@ -17,6 +17,7 @@ import (
 
 	"agentmon/agent/internal/config"
 	"agentmon/agent/internal/conversation"
+	"agentmon/agent/internal/conversation/conversationtest"
 	"agentmon/agent/internal/state"
 	"agentmon/agent/internal/tmux"
 	"agentmon/shared"
@@ -238,11 +239,7 @@ func TestSessionsHandlerDoesNotReconcilePartialDiscovery(t *testing.T) {
 }
 
 func TestSessionsHandlerWatchesConversations(t *testing.T) {
-	dir, err := os.MkdirTemp("/tmp", "agentmon-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	dir := conversationtest.ShortDir(t)
 	conversations, all := map[string]*conversation.Conversation{}, map[string]tmux.Mark{}
 	for _, pane := range []string{"%1", "%2"} {
 		c := conversation.New("claude", time.Now)
@@ -269,15 +266,11 @@ func TestSessionsHandlerWatchesConversations(t *testing.T) {
 	until := func(pane, status string, want shared.State, d tmux.Discovery) {
 		t.Helper()
 		conversations[pane].SetStatus(status)
-		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(2 * time.Millisecond) {
+		conversationtest.Eventually(t, pane+" to be "+string(want), func() bool {
 			list(d, nil)
-			if got, _ := m.Pane("default", pane); got == want {
-				return
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("timed out waiting for %s to be %s", pane, want)
-			}
-		}
+			got, _ := m.Pane("default", pane)
+			return got == want
+		})
 	}
 
 	until("%1", conversation.StatusWorking, shared.StateWorking, tmux.Discovery{Conversations: only("%1")})

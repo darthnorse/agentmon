@@ -37,6 +37,10 @@ export interface CreateSessionRequest { name: string; cwd?: string; command?: st
 // POST /api/v1/servers/{id}/sessions/rename body (mirrors shared.RenameSessionRequest).
 // `to` is validated by the same name rule as create. The response is the renamed Session.
 export interface RenameSessionRequest { from: string; to: string; }
+// POST /api/v1/servers/{id}/sessions/view body (mirrors shared.ViewRequest). A 409
+// says why the agent did not switch; `stop` switches although it is busy. The
+// response is the Session.
+export interface ViewRequest { name: string; view: "conversation" | "terminal"; stop?: boolean; }
 // GET /api/v1/servers/pending item (mirrors registry.PendingServer) — an agent
 // awaiting admission. No secrets; enough to verify it before approving.
 export interface PendingServer { id: string; hostname: string; url: string; os?: string; arch?: string; }

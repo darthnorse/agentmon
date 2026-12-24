@@ -14,18 +14,13 @@ import (
 
 	"agentmon/agent/internal/config"
 	"agentmon/agent/internal/conversation"
-	"agentmon/agent/internal/conversation/claude"
-	"agentmon/agent/internal/conversation/codex"
 	"agentmon/agent/internal/state"
 	"agentmon/agent/internal/tmux"
 	"agentmon/shared"
 )
 
-// viewTimeout leaves time after quitTimeout to replace the pane. The hub waits
-// longer than this.
-const viewTimeout = 20 * time.Second
-
-// quitTimeout is a var for the tests.
+// quitTimeout leaves time within shared.ViewTimeout to replace the pane. A var for
+// the tests.
 var quitTimeout = 15 * time.Second
 
 var errNoAnswer = errors.New("The conversation does not answer.")
@@ -67,7 +62,7 @@ func ViewHandler(cfg config.Config, run tmux.Runner, m *state.Machine, watcher *
 
 		// A client that leaves does not end this: the program in the pane may have
 		// quit already, and nothing else would take its place.
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), viewTimeout)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), shared.ViewTimeout)
 		defer cancel()
 		err := conversations.view(ctx, run, m, watcher, discoverOpts(cfg, t), req)
 		var refusal conversation.Refusal
@@ -147,9 +142,7 @@ func (c Conversations) view(ctx context.Context, run tmux.Runner, m *state.Machi
 			return conversation.Refusal("AgentMon does not know whether the agent is working.")
 		}
 	}
-	if pane.Command == "claude" {
-		start.Mode = cmp.Or(start.Mode, claude.AsksFirst) // the host's own mode may allow more
-	}
+	start.Mode = cmp.Or(start.Mode, agents[pane.Command].asksFirst) // the host's own mode may allow more
 	processes, err := tmux.PaneProcesses(ctx, run, opts.SocketName, pane.ID)
 	if err != nil {
 		return err
@@ -172,21 +165,19 @@ func (c Conversations) fromTerminal(m *state.Machine, target string, session sha
 		return refuse("This session has more than one pane.")
 	}
 	pane := session.Windows[0].Panes[0]
-	if pane.Conversation != "" || pane.Command != "claude" && pane.Command != "codex" {
+	if pane.Conversation != "" || !isAgent(pane.Command) {
 		return refuse("Neither Claude nor Codex runs in this terminal.")
 	}
 	id, mode, model := m.Known(target, pane.ID)
-	// Claude's hooks speak as soon as it starts. While they have not, another one may
-	// run here than the one that was kept. Codex says nothing before a message.
 	s, _ := m.Pane(target, pane.ID)
-	if id == "" || pane.Command == "claude" && s == shared.StateUnknown {
+	if id == "" || agents[pane.Command].startIsHeard && s == shared.StateUnknown {
 		return refuse("AgentMon does not know which conversation runs in this terminal.")
 	}
 	if !slices.Contains(c.Found(), pane.Command) {
 		return refuse(pane.Command + " was not found on this host")
 	}
-	if pane.Command == "codex" {
-		mode = "" // what its hooks say is not one of its modes, and it tells itself
+	if agents[pane.Command].asksFirst == "" {
+		mode = ""
 	}
 	return pane, conversation.Start{ID: id, Folder: pane.Cwd, Model: model, Mode: mode}, nil
 }
@@ -195,9 +186,6 @@ func (c Conversations) fromTerminal(m *state.Machine, target string, session sha
 // through env, or the user's shell could have a function of that name which adds
 // options.
 func terminalCommand(agent string, s conversation.Start, root bool) string {
-	command := codex.InTerminal(s)
-	if agent == "claude" {
-		command = claude.InTerminal(s, root)
-	}
-	return tmux.LoginShell(tmux.Quote(append([]string{"env"}, command...)...) + `; exec "$SHELL" -l`)
+	command := append([]string{"env"}, agents[agent].inTerminal(s, root)...)
+	return tmux.LoginShell(tmux.Quote(command...) + `; exec "$SHELL" -l`)
 }

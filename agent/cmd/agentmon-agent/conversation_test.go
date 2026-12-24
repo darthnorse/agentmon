@@ -32,20 +32,7 @@ type pane struct {
 // the program is interactive, as it will be for real.
 func inPane(t *testing.T, programs string, args ...string) *pane {
 	t.Helper()
-	return inPaneWithHome(t, newHome(t), programs, args...)
-}
-
-func newHome(t *testing.T) string {
-	t.Helper()
-	home, err := os.MkdirTemp("/tmp", "agentmon-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(home) })
-	if home, err = filepath.EvalSymlinks(home); err != nil {
-		t.Fatal(err)
-	}
-	return home
+	return inPaneWithHome(t, conversationtest.ShortDir(t), programs, args...)
 }
 
 func inPaneWithHome(t *testing.T, home, programs string, args ...string) *pane {
@@ -336,7 +323,7 @@ func TestResumeInAnotherPane(t *testing.T) {
 	before := a.Now()
 	first.quit(a)
 
-	home := newHome(t)
+	home := conversationtest.ShortDir(t)
 	if err := os.Symlink(filepath.Join(first.home, ".claude"), filepath.Join(home, ".claude")); err != nil {
 		t.Fatal(err)
 	}
@@ -412,7 +399,7 @@ func createdSession(t *testing.T, request string) (p *pane, listed func() shared
 	if err != nil {
 		t.Fatal(err)
 	}
-	home := newHome(t)
+	home := conversationtest.ShortDir(t)
 	p = &pane{t: t, server: filepath.Base(home), home: home}
 	port, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

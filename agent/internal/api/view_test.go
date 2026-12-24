@@ -49,14 +49,7 @@ func newViewHost(t *testing.T) *viewHost {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// t.TempDir() is too long for a socket on macOS.
-	home, err := os.MkdirTemp("/tmp", "agentmon-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if home, err = filepath.EvalSymlinks(home); err != nil {
-		t.Fatal(err)
-	}
+	home := conversationtest.ShortDir(t)
 	h := &viewHost{
 		t: t, home: home, folder: filepath.Join(home, "it's here"), machine: state.New(nil),
 		target: config.Target{Label: "default", SocketName: filepath.Base(home)},
@@ -74,7 +67,6 @@ func newViewHost(t *testing.T) *viewHost {
 			left, _ := filepath.Glob(filepath.Join(h.conversations.Sockets, "*"))
 			return len(left) == 0
 		})
-		os.RemoveAll(home)
 	})
 	programs := filepath.Join(home, "programs")
 	for _, folder := range []string{h.folder, programs} {

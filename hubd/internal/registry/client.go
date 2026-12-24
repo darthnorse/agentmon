@@ -43,8 +43,8 @@ func (r *Refusal) Unwrap() error { return r.Err }
 // maxReason leaves room for a long path in the reason.
 const maxReason = 8 << 10
 
-// refused is err, as a Refusal if the agent gave a reason.
-func refused(resp *http.Response, err error) error {
+// Refused is err, as a Refusal if the agent gave a reason.
+func Refused(resp *http.Response, err error) error {
 	var answer struct {
 		Error string `json:"error"`
 	}
@@ -133,24 +133,32 @@ func (c *Client) DrainReports(ctx context.Context, srv db.Server, target, instan
 	return out, nil
 }
 
-func (c *Client) CreateSession(ctx context.Context, srv db.Server, target string, req shared.CreateSessionRequest) (shared.CreateSessionResponse, error) {
-	u := srv.URL + "/sessions"
+func post(ctx context.Context, client *http.Client, srv db.Server, path, target string, request any) (*http.Response, error) {
+	u := srv.URL + path
 	if target != "" {
-		u += "?target=" + url.QueryEscape(target) // same idiom as Sessions/State
+		u += "?target=" + url.QueryEscape(target)
 	}
-	body, err := json.Marshal(req)
+	body, err := json.Marshal(request)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+srv.Bearer)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("dial agent %s: %w", srv.ID, err)
+	}
+	return resp, nil
+}
+
+func (c *Client) CreateSession(ctx context.Context, srv db.Server, target string, req shared.CreateSessionRequest) (shared.CreateSessionResponse, error) {
+	resp, err := post(ctx, c.HTTP, srv, "/sessions", target, req)
 	if err != nil {
 		return shared.CreateSessionResponse{}, err
-	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(body))
-	if err != nil {
-		return shared.CreateSessionResponse{}, err
-	}
-	httpReq.Header.Set("Authorization", "Bearer "+srv.Bearer)
-	httpReq.Header.Set("Content-Type", "application/json")
-	resp, err := c.HTTP.Do(httpReq)
-	if err != nil {
-		return shared.CreateSessionResponse{}, fmt.Errorf("dial agent %s: %w", srv.ID, err)
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
@@ -161,7 +169,7 @@ func (c *Client) CreateSession(ctx context.Context, srv db.Server, target string
 		}
 		return out, nil
 	case http.StatusBadRequest:
-		return shared.CreateSessionResponse{}, refused(resp, ErrInvalidSession)
+		return shared.CreateSessionResponse{}, Refused(resp, ErrInvalidSession)
 	case http.StatusConflict:
 		return shared.CreateSessionResponse{}, ErrSessionExists
 	default:
@@ -172,23 +180,9 @@ func (c *Client) CreateSession(ctx context.Context, srv db.Server, target string
 // RenameSession renames session `from` to `to` on the agent's target. Maps the
 // agent's 400→ErrInvalidSession, 409→ErrSessionExists, 404→ErrNoSession.
 func (c *Client) RenameSession(ctx context.Context, srv db.Server, target, from, to string) error {
-	u := srv.URL + "/sessions/rename"
-	if target != "" {
-		u += "?target=" + url.QueryEscape(target)
-	}
-	body, err := json.Marshal(shared.RenameSessionRequest{From: from, To: to})
+	resp, err := post(ctx, c.HTTP, srv, "/sessions/rename", target, shared.RenameSessionRequest{From: from, To: to})
 	if err != nil {
 		return err
-	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	httpReq.Header.Set("Authorization", "Bearer "+srv.Bearer)
-	httpReq.Header.Set("Content-Type", "application/json")
-	resp, err := c.HTTP.Do(httpReq)
-	if err != nil {
-		return fmt.Errorf("dial agent %s: %w", srv.ID, err)
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
@@ -205,33 +199,18 @@ func (c *Client) RenameSession(ctx context.Context, srv db.Server, target, from,
 	}
 }
 
-// ErrViewUnsupported is an agent that is too old for conversations.
-var ErrViewUnsupported = errors.New("agent does not support switching views")
+// ErrConversationsUnsupported is an agent that is too old for conversations. Its
+// 404 has no reason, as it does not know the address.
+var ErrConversationsUnsupported = errors.New("agent does not support conversations")
 
-// viewTimeout is longer than an agent takes, as a conversation may need 15 s to
-// close its program.
-const viewTimeout = 25 * time.Second
+const viewTimeout = shared.ViewTimeout + 5*time.Second
 
 // SwitchView goes on with a session's conversation in another view. The error is
 // a Refusal if the agent said why not.
 func (c *Client) SwitchView(ctx context.Context, srv db.Server, target string, req shared.ViewRequest) error {
-	u := srv.URL + "/sessions/view"
-	if target != "" {
-		u += "?target=" + url.QueryEscape(target)
-	}
-	body, err := json.Marshal(req)
+	resp, err := post(ctx, &http.Client{Transport: c.HTTP.Transport, Timeout: viewTimeout}, srv, "/sessions/view", target, req)
 	if err != nil {
 		return err
-	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	httpReq.Header.Set("Authorization", "Bearer "+srv.Bearer)
-	httpReq.Header.Set("Content-Type", "application/json")
-	resp, err := (&http.Client{Transport: c.HTTP.Transport, Timeout: viewTimeout}).Do(httpReq)
-	if err != nil {
-		return fmt.Errorf("dial agent %s: %w", srv.ID, err)
 	}
 	defer resp.Body.Close()
 	failed := fmt.Errorf("agent %s switch-view returned %d", srv.ID, resp.StatusCode)
@@ -239,11 +218,11 @@ func (c *Client) SwitchView(ctx context.Context, srv db.Server, target string, r
 	case http.StatusOK:
 		return nil
 	case http.StatusNotFound:
-		return refused(resp, ErrViewUnsupported)
+		return Refused(resp, ErrConversationsUnsupported)
 	case http.StatusUnauthorized:
 		return failed // about the hub's key: the user would read it as their own login
 	default:
-		return refused(resp, failed)
+		return Refused(resp, failed)
 	}
 }
 
@@ -257,23 +236,9 @@ func (c *Client) SwitchView(ctx context.Context, srv db.Server, target string, r
 // fleet) or a decode failure yields nil usage and an empty CapturedAt without
 // failing the kill, since the kill itself already succeeded.
 func (c *Client) KillSession(ctx context.Context, srv db.Server, target, name string) ([]shared.Usage, string, error) {
-	u := srv.URL + "/sessions/kill"
-	if target != "" {
-		u += "?target=" + url.QueryEscape(target)
-	}
-	body, err := json.Marshal(shared.KillSessionRequest{Name: name})
+	resp, err := post(ctx, c.HTTP, srv, "/sessions/kill", target, shared.KillSessionRequest{Name: name})
 	if err != nil {
 		return nil, "", err
-	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(body))
-	if err != nil {
-		return nil, "", err
-	}
-	httpReq.Header.Set("Authorization", "Bearer "+srv.Bearer)
-	httpReq.Header.Set("Content-Type", "application/json")
-	resp, err := c.HTTP.Do(httpReq)
-	if err != nil {
-		return nil, "", fmt.Errorf("dial agent %s: %w", srv.ID, err)
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
@@ -300,23 +265,9 @@ func (c *Client) KillSession(ctx context.Context, srv db.Server, target, name st
 // the agent predates the endpoint (mixed fleet) — swallowed as success so the
 // merge flow is never blocked; full teardown lands once agents update.
 func (c *Client) TeardownWorktree(ctx context.Context, srv db.Server, target, workdir, branch string) error {
-	u := srv.URL + "/worktrees/teardown"
-	if target != "" {
-		u += "?target=" + url.QueryEscape(target)
-	}
-	body, err := json.Marshal(shared.WorktreeTeardownRequest{Workdir: workdir, Branch: branch})
+	resp, err := post(ctx, c.HTTP, srv, "/worktrees/teardown", target, shared.WorktreeTeardownRequest{Workdir: workdir, Branch: branch})
 	if err != nil {
 		return err
-	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	httpReq.Header.Set("Authorization", "Bearer "+srv.Bearer)
-	httpReq.Header.Set("Content-Type", "application/json")
-	resp, err := c.HTTP.Do(httpReq)
-	if err != nil {
-		return fmt.Errorf("dial agent %s: %w", srv.ID, err)
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {

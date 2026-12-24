@@ -25,25 +25,30 @@ const (
 func CreateConversation(ctx context.Context, run Runner, socket, name, cwd, command string, m Mark) error {
 	// Without "=" and ":" this could be another session whose name starts alike.
 	pane := "=" + name + ":"
-	return newSession(ctx, run, with(socketArgs(socket), "new-session", "-d", "-s", name, "-c", literal(cwd), "--", command,
+	args := with(socketArgs(socket), "new-session", "-d", "-s", name, "-c", literal(cwd), "--", command)
+	return newSession(ctx, run, append(args, marking(pane, &m)...), command)
+}
+
+// marking continues a tmux command with those that mark a pane, or without a mark
+// remove it.
+func marking(pane string, m *Mark) []string {
+	if m == nil {
+		return []string{
+			";", "set-option", "-p", "-u", "-t", pane, agentOption,
+			";", "set-option", "-p", "-u", "-t", pane, socketOption,
+		}
+	}
+	return []string{
 		";", "set-option", "-p", "-t", pane, agentOption, m.Agent,
-		";", "set-option", "-p", "-t", pane, socketOption, m.Socket), command)
+		";", "set-option", "-p", "-t", pane, socketOption, m.Socket,
+	}
 }
 
 // Respawn ends what runs in a pane and starts a command there. A pane without a
 // mark is a terminal.
 func Respawn(ctx context.Context, run Runner, socket, pane, folder, command string, m *Mark) error {
 	args := with(socketArgs(socket), "respawn-pane", "-k", "-t", pane, "-c", literal(folder), "--", command)
-	if m == nil {
-		args = append(args,
-			";", "set-option", "-p", "-u", "-t", pane, agentOption,
-			";", "set-option", "-p", "-u", "-t", pane, socketOption)
-	} else {
-		args = append(args,
-			";", "set-option", "-p", "-t", pane, agentOption, m.Agent,
-			";", "set-option", "-p", "-t", pane, socketOption, m.Socket)
-	}
-	_, err := run(ctx, args...)
+	_, err := run(ctx, append(args, marking(pane, m)...)...)
 	return err
 }
 

@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"agentmon/hubd/internal/authn"
 	"agentmon/hubd/internal/authz"
 	"agentmon/hubd/internal/db"
+	"agentmon/hubd/internal/registry"
 	"agentmon/hubd/internal/state"
 	"agentmon/shared"
 )
@@ -38,13 +40,7 @@ const (
 	relayDialTimeout = 10 * time.Second
 	// relayBrowserReadLimit caps untrusted browser→hub frames (keystrokes/control);
 	// 1 MiB is generous and matches the agent's own inbound read limit.
-	relayBrowserReadLimit = 1 << 20
-	// relayAgentReadLimit caps trusted agent→hub frames. The agent sends the whole
-	// scrollback snapshot as one binary message (up to ScrollbackLines, color-escaped),
-	// which can exceed 1 MiB — so this is much larger, but still bounded against a
-	// runaway agent rather than unlimited. The first message of a conversation can
-	// also be large.
-	relayAgentReadLimit    = 32 << 20
+	relayBrowserReadLimit  = 1 << 20
 	defaultRelayPongWait   = 60 * time.Second
 	defaultRelayPingPeriod = 20 * time.Second // must stay < defaultRelayPongWait
 )
@@ -162,7 +158,7 @@ func (d Deps) PaneRelayHandler(address PaneAddress) http.HandlerFunc {
 			if resp != nil {
 				log.Printf("relay: dial agent %s: %v (status %d)", id, err, resp.StatusCode)
 				if address == PaneConversation && resp.StatusCode == http.StatusNotFound {
-					writeNoConversation(w, resp)
+					writeAgentError(w, "relay", id, registry.Refused(resp, registry.ErrConversationsUnsupported))
 					return
 				}
 			} else {
@@ -228,17 +224,18 @@ func (d Deps) PaneRelayHandler(address PaneAddress) http.HandlerFunc {
 	}
 }
 
-// writeNoConversation passes on why an agent has no conversation in a pane. An
-// agent that is too old gives no reason: it does not know the address.
-func writeNoConversation(w http.ResponseWriter, resp *http.Response) {
-	var answer struct {
-		Error string `json:"error"`
-	}
-	if json.NewDecoder(resp.Body).Decode(&answer) != nil || answer.Error == "" {
+// writeAgentError passes on why an agent refused something about conversations.
+func writeAgentError(w http.ResponseWriter, op, serverID string, err error) {
+	var refusal *registry.Refusal
+	switch {
+	case errors.As(err, &refusal):
+		writeJSONError(w, refusal.Status, refusal.Reason)
+	case errors.Is(err, registry.ErrConversationsUnsupported):
 		writeJSONError(w, http.StatusNotImplemented, conversationsUnsupported)
-		return
+	default:
+		log.Printf("%s: agent %s: %v", op, serverID, err)
+		writeJSONError(w, http.StatusBadGateway, "agent unavailable")
 	}
-	writeJSONError(w, http.StatusNotFound, answer.Error)
 }
 
 // findSessionForPane scans the session list and returns the session name and
@@ -315,7 +312,7 @@ func agentWSURL(rawURL string, address PaneAddress, paneID, target string, resto
 // main path then drains the remaining two done sends before returning.
 func relayPanes(browser, agent *websocket.Conn, pongWait, pingPeriod time.Duration, si *relayStateInfo) {
 	browser.SetReadLimit(relayBrowserReadLimit)
-	agent.SetReadLimit(relayAgentReadLimit)
+	agent.SetReadLimit(shared.MaxAgentMessage)
 	armLiveness(browser, pongWait)
 	armLiveness(agent, pongWait)
 

@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -17,6 +16,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"agentmon/agent/internal/config"
+	"agentmon/agent/internal/conversation/conversationtest"
 	"agentmon/agent/internal/directive"
 	"agentmon/agent/internal/tmux"
 	"agentmon/shared"
@@ -40,13 +40,7 @@ func conversationAgent(t *testing.T) (agent *httptest.Server, programs <-chan *w
 
 func listenUnix(t *testing.T) net.Listener {
 	t.Helper()
-	// t.TempDir() is too long for a socket on macOS.
-	dir, err := os.MkdirTemp("/tmp", "agentmon-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	socket, err := net.Listen("unix", filepath.Join(dir, "1.sock"))
+	socket, err := net.Listen("unix", filepath.Join(conversationtest.ShortDir(t), "1.sock"))
 	if err != nil {
 		t.Fatal(err)
 	}

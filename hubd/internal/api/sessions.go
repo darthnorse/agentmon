@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -104,24 +105,9 @@ func (d Deps) ServerCreateSessionHandler() http.HandlerFunc {
 			writeJSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		srv, found, err := d.Reg.Get(r.Context(), id)
-		if err != nil {
-			writeJSONError(w, http.StatusInternalServerError, "internal error")
+		srv, target, auditTarget, ok := d.requestedServer(w, r, id)
+		if !ok {
 			return
-		}
-		if !found {
-			writeJSONError(w, http.StatusNotFound, "unknown server")
-			return
-		}
-		// Forward the RAW target to the agent (empty → the agent resolves its first
-		// target), exactly like ServerSessionsHandler — do NOT substitute "default"
-		// for the agent calls, or an agent whose sole target is labeled non-"default"
-		// would 404 on create while listing succeeds. Use a concrete label only for
-		// the audit resource + the bare-session fallback.
-		target := r.URL.Query().Get("target")
-		auditTarget := target
-		if auditTarget == "" {
-			auditTarget = "default"
 		}
 		if req.Agent != "" {
 			// An old agent would ignore the field and open a plain shell. The poller's
@@ -162,6 +148,24 @@ func (d Deps) ServerCreateSessionHandler() http.HandlerFunc {
 		// or a race where it vanished still reports success — the create was audited.
 		d.writeReListedSession(w, r, p.ID, srv, id, target, auditTarget, resp.Name, "create-session")
 	}
+}
+
+// requestedServer finds the server and target of a request that changes a session.
+// It has written the answer when ok is false. target is as the client sent it: an
+// agent resolves an empty one to its first, whose label need not be "default".
+// auditTarget is for the audit resource and the bare-session fallback.
+func (d Deps) requestedServer(w http.ResponseWriter, r *http.Request, id string) (srv db.Server, target, auditTarget string, ok bool) {
+	srv, found, err := d.Reg.Get(r.Context(), id)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "internal error")
+		return srv, "", "", false
+	}
+	if !found {
+		writeJSONError(w, http.StatusNotFound, "unknown server")
+		return srv, "", "", false
+	}
+	target = r.URL.Query().Get("target")
+	return srv, target, cmp.Or(target, "default"), true
 }
 
 // writeReListedSession re-lists the server's sessions after a create/rename and
@@ -213,19 +217,9 @@ func (d Deps) ServerRenameSessionHandler() http.HandlerFunc {
 			writeJSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		srv, found, err := d.Reg.Get(r.Context(), id)
-		if err != nil {
-			writeJSONError(w, http.StatusInternalServerError, "internal error")
+		srv, target, auditTarget, ok := d.requestedServer(w, r, id)
+		if !ok {
 			return
-		}
-		if !found {
-			writeJSONError(w, http.StatusNotFound, "unknown server")
-			return
-		}
-		target := r.URL.Query().Get("target") // raw → agent resolves; "default" only for audit
-		auditTarget := target
-		if auditTarget == "" {
-			auditTarget = "default"
 		}
 		if err := d.Agent.RenameSession(r.Context(), srv, target, req.From, req.To); err != nil {
 			switch {
@@ -268,33 +262,14 @@ func (d Deps) ServerViewSessionHandler() http.HandlerFunc {
 			writeJSONError(w, http.StatusBadRequest, "name is required")
 			return
 		}
-		srv, found, err := d.Reg.Get(r.Context(), id)
-		if err != nil {
-			writeJSONError(w, http.StatusInternalServerError, "internal error")
+		srv, target, auditTarget, ok := d.requestedServer(w, r, id)
+		if !ok {
 			return
-		}
-		if !found {
-			writeJSONError(w, http.StatusNotFound, "unknown server")
-			return
-		}
-		target := r.URL.Query().Get("target") // raw → agent resolves; "default" only for audit
-		auditTarget := target
-		if auditTarget == "" {
-			auditTarget = "default"
 		}
 		// The agent goes on when the client leaves, so the switch is audited then too.
 		ctx := context.WithoutCancel(r.Context())
 		if err := d.Agent.SwitchView(ctx, srv, target, req); err != nil {
-			var refusal *registry.Refusal
-			switch {
-			case errors.As(err, &refusal):
-				writeJSONError(w, refusal.Status, refusal.Reason)
-			case errors.Is(err, registry.ErrViewUnsupported):
-				writeJSONError(w, http.StatusNotImplemented, conversationsUnsupported)
-			default:
-				log.Printf("switch-view: agent %s: %v", id, err)
-				writeJSONError(w, http.StatusBadGateway, "agent unavailable")
-			}
+			writeAgentError(w, "switch-view", id, err)
 			return
 		}
 		d.Audit.SessionSwitch(ctx, p.ID, shared.SessionID(id, auditTarget, req.Name), req.Name, req.View,
@@ -324,19 +299,9 @@ func (d Deps) ServerKillSessionHandler() http.HandlerFunc {
 			writeJSONError(w, http.StatusBadRequest, "name is required")
 			return
 		}
-		srv, found, err := d.Reg.Get(r.Context(), id)
-		if err != nil {
-			writeJSONError(w, http.StatusInternalServerError, "internal error")
+		srv, target, auditTarget, ok := d.requestedServer(w, r, id)
+		if !ok {
 			return
-		}
-		if !found {
-			writeJSONError(w, http.StatusNotFound, "unknown server")
-			return
-		}
-		target := r.URL.Query().Get("target")
-		auditTarget := target
-		if auditTarget == "" {
-			auditTarget = "default"
 		}
 		if _, _, err := d.Agent.KillSession(r.Context(), srv, target, req.Name); err != nil {
 			switch {

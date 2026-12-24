@@ -10,14 +10,10 @@ import (
 	"agentmon/agent/internal/config"
 	"agentmon/agent/internal/conversation"
 	"agentmon/agent/internal/directive"
+	"agentmon/shared"
 )
 
-const (
-	appReadLimit = 1 << 20
-	// The first message has the latest items with their outputs and diffs. The hub
-	// takes as much from an agent.
-	programReadLimit = 32 << 20
-)
+const appReadLimit = 1 << 20
 
 // ConversationHandler serves WS /panes/{paneId}/conversation, which relays the
 // conversation in a pane without reading it. verifier must be the one that the
@@ -69,7 +65,7 @@ func ConversationHandler(cfg config.Config, verifier *directive.Verifier, discov
 // relayConversation returns once either side has closed, with both closed.
 func relayConversation(app, program *websocket.Conn) {
 	app.SetReadLimit(appReadLimit)
-	program.SetReadLimit(programReadLimit)
+	program.SetReadLimit(shared.MaxAgentMessage)
 	ended := make(chan struct{}, 2)
 	pass := func(from, to *websocket.Conn) {
 		defer func() { ended <- struct{}{} }()

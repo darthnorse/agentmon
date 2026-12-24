@@ -54,6 +54,21 @@ func Main(m *testing.M) {
 	}())
 }
 
+// ShortDir is a t.TempDir() with a path short enough for a socket on macOS. It has
+// no symlinks.
+func ShortDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "agentmon-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	if dir, err = filepath.EvalSymlinks(dir); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 func Eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
 	for deadline := time.Now().Add(15 * time.Second); !ok(); time.Sleep(2 * time.Millisecond) {
@@ -113,12 +128,7 @@ func Open(t *testing.T, c *conversation.Conversation, adapter conversation.Adapt
 
 func Serve(t *testing.T, c *conversation.Conversation, adapter conversation.Adapter) *App {
 	t.Helper()
-	dir, err := os.MkdirTemp("/tmp", "agentmon-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	socket := filepath.Join(dir, "sockets", "1.sock")
+	socket := filepath.Join(ShortDir(t), "sockets", "1.sock")
 	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan error, 1)
 	go func() { served <- conversation.Serve(ctx, socket, c, adapter) }()
