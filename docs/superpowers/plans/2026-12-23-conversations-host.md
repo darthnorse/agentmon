@@ -74,6 +74,8 @@ Tried while writing this plan, with Claude Code 2.1.357 and Codex 0.178.0 on the
 - A shell's output is a growing file, named in the Bash result's `tool_use_result.backgroundOutputPath`.
 - `control_request` `{subtype: "stop_task", task_id}` ends one task at once; the others go on.
 - Codex: `thread/backgroundTerminals/list` gives `[{itemId, processId, command, cwd}]` without a start time, `…/terminate` ends one, and output arrives as `item/commandExecution/outputDelta`.
+- Codex gives no event when a command goes to the background. `item/started` of a command that needed approval has `processId: null`; the list has it, by `itemId`, once it runs. The list also holds commands Codex still waits for. So a command that still runs when another item starts over a second later, or when the turn ends, is a background task.
+- Codex leaves out the first output of a running command; `aggregatedOutput` at the end has all of it.
 - When Claude or Codex ends, its background tasks end too.
 
 **tmux, tried on 3.5a:** `new-session … \; set-option -p …` marks a pane in one command. `respawn-pane -k` keeps the pane id, name and session.
