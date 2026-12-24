@@ -557,6 +557,42 @@ func TestPollerRestartReseed(t *testing.T) {
 	}
 }
 
+// An agent that was just restarted does not know its conversations before its
+// first listing, which the poller asks for after the states.
+func TestPollerPaneMissingForOnePoll(t *testing.T) {
+	for _, st := range []shared.State{shared.StateIdle, shared.StateWorking, shared.StateBlocked, shared.StateDone} {
+		t.Run(string(st), func(t *testing.T) {
+			bcast := NewBroadcaster()
+			_, ch, cancel := bcast.Subscribe()
+			defer cancel()
+			p, fa, store, proj := newBroadcastFixture(bcast, "default")
+			mutatePane(fa, "s", "%0", func(pane *shared.PaneState) {
+				pane.State, pane.TransitionSeq, pane.DoneSeq, pane.Epoch = st, 7, 3, ""
+			})
+			known := fa.state["s"]
+			p.Tick(context.Background())
+			if len(store.events) != 1 || len(ch) != 1 {
+				t.Fatalf("first poll: %d events, %d changes", len(store.events), len(ch))
+			}
+			<-ch
+			before, _ := proj.Session("s", "default", "api")
+			store.latestEvents = store.events
+
+			fa.state["s"] = shared.AgentState{}
+			p.Tick(context.Background())
+			fa.state["s"] = known
+			p.Tick(context.Background())
+
+			if len(store.events) != 1 || len(ch) != 0 {
+				t.Errorf("after the gap: %d events, %d changes", len(store.events), len(ch))
+			}
+			if after, _ := proj.Session("s", "default", "api"); after != before {
+				t.Errorf("the session is %+v, was %+v", after, before)
+			}
+		})
+	}
+}
+
 // TestPollerFirstSeenNoEvent: when a pane is first-seen and there is no prior event
 // in the durable log (cold start, not a restart), a new event must be written as
 // before — this is the baseline today's-behavior path.

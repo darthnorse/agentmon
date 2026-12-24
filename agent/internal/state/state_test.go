@@ -209,3 +209,64 @@ func TestSnapshotFiltersByTargetAndSorts(t *testing.T) {
 		t.Errorf("empty target should return all panes")
 	}
 }
+
+func TestReportReplacesWhatHooksSaid(t *testing.T) {
+	m := New(fixedNow())
+	m.Apply(Event{Target: "dev", Pane: "%0", Name: "Stop", Epoch: "8421", ClaudeSessionID: "old"})
+	since := fixedNow()().Add(-time.Hour)
+	m.Report("dev", "%0", Reported{State: shared.StateBlocked, Turns: 3, Changes: 7, ID: "new", Since: since})
+	want := shared.PaneState{
+		Target: "dev", Pane: "%0", State: shared.StateBlocked, TransitionSeq: 7, DoneSeq: 3, ClaudeSessionID: "new", LastChangeAt: since,
+	}
+	if got := m.Snapshot("dev"); len(got) != 1 || got[0] != want {
+		t.Fatalf("snapshot = %+v, want %+v", got, want)
+	}
+}
+
+func TestHooksDoNotChangeWhatIsReported(t *testing.T) {
+	m := New(fixedNow())
+	m.Report("dev", "%0", Reported{State: shared.StateWorking, Turns: 1, Changes: 2, ID: "one", Since: fixedNow()()})
+	before := m.Snapshot("dev")[0]
+	for _, name := range []string{"SessionStart", "UserPromptSubmit", "PermissionRequest", "Notification", "Stop", "SubagentStop", "SessionEnd"} {
+		if got, changed := m.Apply(Event{Target: "dev", Pane: "%0", Name: name, Epoch: "8421", ClaudeSessionID: "other"}); got != shared.StateWorking || changed {
+			t.Errorf("%s gives %s, changed %v", name, got, changed)
+		}
+		if got := m.Snapshot("dev"); len(got) != 1 || got[0] != before {
+			t.Fatalf("after %s: %+v", name, got)
+		}
+	}
+
+	m.Forget("dev", "%0")
+	if _, known := m.Pane("dev", "%0"); known {
+		t.Error("still known after Forget")
+	}
+	m.Apply(Event{Target: "dev", Pane: "%0", Name: "Stop"})
+	if got := m.Snapshot("dev"); len(got) != 1 || got[0].State != shared.StateDone || got[0].DoneSeq != 1 {
+		t.Errorf("after Forget a hook gives %+v", got)
+	}
+}
+
+func TestWithdrawLeavesWhatHooksSaid(t *testing.T) {
+	m := New(fixedNow())
+	m.Apply(Event{Target: "dev", Pane: "%0", Name: "Stop"})
+	m.Report("dev", "%1", Reported{State: shared.StateDone})
+	m.Withdraw("dev", "%0")
+	m.Withdraw("dev", "%1")
+	if got := m.Snapshot("dev"); len(got) != 1 || got[0].Pane != "%0" {
+		t.Errorf("left: %+v", got)
+	}
+}
+
+func TestReconcileGoesByWhenAReportArrived(t *testing.T) {
+	now := fixedNow()()
+	m := New(func() time.Time { return now })
+	m.Report("dev", "%0", Reported{State: shared.StateIdle, Since: now.Add(-time.Hour)})
+	m.Reconcile("dev", nil, now.Add(-time.Second))
+	if _, known := m.Pane("dev", "%0"); !known {
+		t.Error("a report that arrived during discovery was pruned")
+	}
+	m.Reconcile("dev", nil, now.Add(time.Second))
+	if _, known := m.Pane("dev", "%0"); known {
+		t.Error("an older report was not pruned")
+	}
+}

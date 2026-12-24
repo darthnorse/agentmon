@@ -1,5 +1,6 @@
-// Package state derives a coding-agent session/pane state from hook events. It is
-// pure (no tmux, no HTTP), in-memory, and safe for concurrent use.
+// Package state derives a coding-agent session/pane state from hook events, or
+// takes it from the conversation that a pane is. It is pure (no tmux, no HTTP),
+// in-memory, and safe for concurrent use.
 package state
 
 import (
@@ -22,7 +23,17 @@ type Event struct {
 	At               time.Time // event time; defaults to now() when zero
 }
 
+// Reported is what a conversation says about itself. The counters are its own,
+// so they stay the same when the agent restarts.
+type Reported struct {
+	State          shared.State
+	Turns, Changes uint64
+	ID             string
+	Since          time.Time // when the state began
+}
+
 type paneState struct {
+	Reported        bool // by a conversation: hook events do not count
 	State           shared.State
 	LastEvent       string
 	ClaudeSessionID string
@@ -77,6 +88,9 @@ func (m *Machine) Apply(ev Event) (shared.State, bool) {
 	defer m.mu.Unlock()
 	k := key{ev.Target, ev.Pane}
 	ps := m.panes[k] // zero value for a new pane (counters 0)
+	if ps.Reported {
+		return ps.State, false
+	}
 	prior := ps.State
 	if prior == "" {
 		prior = shared.StateUnknown
@@ -109,6 +123,39 @@ func (m *Machine) Apply(ev Event) (shared.State, bool) {
 	ps.UpdatedAt = at
 	m.panes[k] = ps
 	return next, changed
+}
+
+// Report sets the state of a pane that is a conversation. Hook events for the
+// pane change nothing from then on, until Forget or Withdraw.
+func (m *Machine) Report(target, pane string, s Reported) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.panes[key{target, pane}] = paneState{
+		Reported:        true,
+		State:           s.State,
+		ClaudeSessionID: s.ID,
+		TransitionSeq:   s.Changes,
+		DoneSeq:         s.Turns,
+		ChangedAt:       s.Since,
+		UpdatedAt:       m.now(),
+	}
+}
+
+// Forget removes a pane, whether hooks or a conversation gave its state.
+func (m *Machine) Forget(target, pane string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.panes, key{target, pane})
+}
+
+// Withdraw is Forget for a pane that is still a conversation here. It leaves
+// one that hooks have given a state since, as a terminal took its place.
+func (m *Machine) Withdraw(target, pane string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if k := (key{target, pane}); m.panes[k].Reported {
+		delete(m.panes, k)
+	}
 }
 
 // Pane returns the current state for one pane (ok=false if never seen).

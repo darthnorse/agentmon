@@ -13,6 +13,7 @@ import (
 
 	"agentmon/agent/internal/api"
 	"agentmon/agent/internal/config"
+	"agentmon/agent/internal/conversation"
 	"agentmon/agent/internal/directive"
 	"agentmon/agent/internal/hooks"
 	"agentmon/agent/internal/report"
@@ -110,7 +111,7 @@ func main() {
 	_, tmuxErr := exec.LookPath("tmux")
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", api.HealthHandler(cfg.ServerID, version, tmuxErr == nil, conversations.Found))
-	mux.Handle("GET /sessions", api.RequireBearer(cfg.HubToken, api.SessionsHandler(cfg, discover, machine, sizers)))
+	mux.Handle("GET /sessions", api.RequireBearer(cfg.HubToken, api.SessionsHandler(cfg, discover, machine, sizers, conversation.NewWatcher(machine))))
 	mux.Handle("POST /sessions", api.RequireBearer(cfg.HubToken, api.CreateSessionHandler(cfg, createSession, conversations)))
 	mux.Handle("POST /sessions/rename", api.RequireBearer(cfg.HubToken, api.RenameSessionHandler(cfg, renameSession)))
 	mux.Handle("POST /sessions/kill", api.RequireBearer(cfg.HubToken, api.KillSessionHandler(cfg, killSession, captureUsage)))

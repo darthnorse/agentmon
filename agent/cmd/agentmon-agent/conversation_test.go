@@ -406,8 +406,9 @@ func TestAProgramThatIsNotThere(t *testing.T) {
 }
 
 // createdSession lets the agent itself create session s, on a host where no tmux
-// runs yet and only the user's profile knows where the programs are.
-func createdSession(t *testing.T, request string) (p *pane, created shared.Session) {
+// runs yet and only the user's profile knows where the programs are. listed asks
+// the agent for that session.
+func createdSession(t *testing.T, request string) (p *pane, listed func() shared.Session) {
 	t.Helper()
 	tmuxPath, err := exec.LookPath("tmux")
 	if err != nil {
@@ -483,12 +484,15 @@ func createdSession(t *testing.T, request string) (p *pane, created shared.Sessi
 	if err := ask("POST", "/sessions", request, &name); err != nil {
 		t.Fatal(err)
 	}
-	var list shared.SessionList
-	if err := ask("GET", "/sessions", "", &list); err != nil || len(list.Sessions) != 1 {
-		t.Fatalf("sessions = %+v, %v", list, err)
-	}
 	p.socket = strings.TrimSpace(p.tmux("show-options", "-pv", "-t", "s", "@agentmon_socket"))
-	return p, list.Sessions[0]
+	return p, func() shared.Session {
+		t.Helper()
+		var list shared.SessionList
+		if err := ask("GET", "/sessions", "", &list); err != nil || len(list.Sessions) != 1 {
+			t.Fatalf("sessions = %+v, %v", list, err)
+		}
+		return list.Sessions[0]
+	}
 }
 
 func TestCreatedConversations(t *testing.T) {
@@ -499,8 +503,8 @@ func TestCreatedConversations(t *testing.T) {
 	} {
 		t.Run(agent, func(t *testing.T) {
 			t.Parallel()
-			p, session := createdSession(t, c.request)
-			if got := session.Windows[0].Panes[0].Conversation; got != agent {
+			p, listed := createdSession(t, c.request)
+			if got := listed().Windows[0].Panes[0].Conversation; got != agent {
 				t.Errorf("conversation = %q", got)
 			}
 			conversationtest.Eventually(t, "the socket", func() bool { _, err := os.Stat(p.socket); return err == nil })
@@ -517,8 +521,10 @@ func TestCreatedConversations(t *testing.T) {
 			if want := " conversation --agent " + agent + " --socket " + p.socket + " --folder " + p.home + c.options; !strings.HasSuffix(strings.Trim(command, "'"), want) {
 				t.Errorf("the program runs as %s, want %s", command, want)
 			}
+			conversationtest.Eventually(t, "the session to be idle", func() bool { return listed().State == shared.StateIdle })
 			a.Say("hello")
 			p.untilShown("You wrote: hello")
+			conversationtest.Eventually(t, "the session to be done", func() bool { return listed().State == shared.StateDone })
 		})
 	}
 }

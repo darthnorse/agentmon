@@ -38,7 +38,7 @@ func TestSessionsHandlerReturnsTree(t *testing.T) {
 			Windows: []shared.Window{{ID: "@1", Index: "0", Name: "main",
 				Panes: []shared.Pane{{ID: "%0", Command: "zsh", Cwd: "/home/dev/proj"}}}}}}}, nil
 	}
-	h := SessionsHandler(testCfg(), disc, nil, nil)
+	h := SessionsHandler(testCfg(), disc, nil, nil, nil)
 	req := httptest.NewRequest(http.MethodGet, "/sessions?target=default", nil)
 	rr := httptest.NewRecorder()
 	h(rr, req)
@@ -66,7 +66,7 @@ func TestSessionsHandlerAddsOwnSizers(t *testing.T) {
 	sizers := NewSizers()
 	sizers.Add("default", "%1")
 	rr := httptest.NewRecorder()
-	SessionsHandler(testCfg(), disc, nil, sizers)(rr, httptest.NewRequest(http.MethodGet, "/sessions", nil))
+	SessionsHandler(testCfg(), disc, nil, sizers, nil)(rr, httptest.NewRequest(http.MethodGet, "/sessions", nil))
 	var body shared.SessionList
 	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
@@ -85,7 +85,7 @@ func TestSessionsHandlerEmptyTargetUsesDefault(t *testing.T) {
 		}
 		return tmux.Discovery{Sessions: []shared.Session{}}, nil
 	}
-	h := SessionsHandler(testCfg(), disc, nil, nil)
+	h := SessionsHandler(testCfg(), disc, nil, nil, nil)
 	rr := httptest.NewRecorder()
 	h(rr, httptest.NewRequest(http.MethodGet, "/sessions", nil))
 	if rr.Code != http.StatusOK || !called {
@@ -98,7 +98,7 @@ func TestSessionsHandlerUnknownTarget404(t *testing.T) {
 		t.Fatal("discover must not be called for unknown target")
 		return tmux.Discovery{}, nil
 	}
-	h := SessionsHandler(testCfg(), disc, nil, nil)
+	h := SessionsHandler(testCfg(), disc, nil, nil, nil)
 	rr := httptest.NewRecorder()
 	h(rr, httptest.NewRequest(http.MethodGet, "/sessions?target=ghost", nil))
 	if rr.Code != http.StatusNotFound {
@@ -110,7 +110,7 @@ func TestSessionsHandlerDiscoveryError500(t *testing.T) {
 	disc := func(ctx context.Context, opts tmux.DiscoverOpts) (tmux.Discovery, error) {
 		return tmux.Discovery{}, errors.New("tmux boom")
 	}
-	h := SessionsHandler(testCfg(), disc, nil, nil)
+	h := SessionsHandler(testCfg(), disc, nil, nil, nil)
 	rr := httptest.NewRecorder()
 	h(rr, httptest.NewRequest(http.MethodGet, "/sessions?target=default", nil))
 	if rr.Code != http.StatusInternalServerError {
@@ -122,7 +122,7 @@ func TestSessionsHandlerNilDiscoveryEncodesEmptyArray(t *testing.T) {
 	disc := func(ctx context.Context, opts tmux.DiscoverOpts) (tmux.Discovery, error) {
 		return tmux.Discovery{}, nil // a Discoverer is not contractually required to return non-nil
 	}
-	h := SessionsHandler(testCfg(), disc, nil, nil)
+	h := SessionsHandler(testCfg(), disc, nil, nil, nil)
 	rr := httptest.NewRecorder()
 	h(rr, httptest.NewRequest(http.MethodGet, "/sessions?target=default", nil))
 	if rr.Code != http.StatusOK {
@@ -141,7 +141,7 @@ func TestSessionsHandlerStampsState(t *testing.T) {
 		return tmux.Discovery{Sessions: []shared.Session{{Name: "proj", Target: "default",
 			Windows: []shared.Window{{Panes: []shared.Pane{{ID: "%0"}}}}}}}, nil
 	}
-	h := SessionsHandler(testCfg(), disc, m, nil)
+	h := SessionsHandler(testCfg(), disc, m, nil, nil)
 	rr := httptest.NewRecorder()
 	h(rr, httptest.NewRequest(http.MethodGet, "/sessions?target=default", nil))
 	var body shared.SessionList
@@ -161,7 +161,7 @@ func TestSessionsHandlerReconcilesStateAfterSuccessfulDiscovery(t *testing.T) {
 		return tmux.Discovery{Sessions: []shared.Session{{Name: "proj", Target: "default",
 			Windows: []shared.Window{{Panes: []shared.Pane{{ID: "%live"}}}}}}}, nil
 	}
-	h := SessionsHandler(testCfg(), disc, m, nil)
+	h := SessionsHandler(testCfg(), disc, m, nil, nil)
 	rr := httptest.NewRecorder()
 	h(rr, httptest.NewRequest(http.MethodGet, "/sessions?target=default", nil))
 	if rr.Code != http.StatusOK {
@@ -182,7 +182,7 @@ func TestSessionsHandlerReconcilePreservesHookRacingDiscovery(t *testing.T) {
 		m.Apply(state.Event{Target: "default", Pane: "%new", Name: "SessionStart"})
 		return tmux.Discovery{Sessions: []shared.Session{}}, nil
 	}
-	h := SessionsHandler(testCfg(), disc, m, nil)
+	h := SessionsHandler(testCfg(), disc, m, nil, nil)
 	rr := httptest.NewRecorder()
 	h(rr, httptest.NewRequest(http.MethodGet, "/sessions?target=default", nil))
 	if rr.Code != http.StatusOK {
@@ -199,7 +199,7 @@ func TestSessionsHandlerDoesNotReconcileOnDiscoveryError(t *testing.T) {
 	disc := func(ctx context.Context, opts tmux.DiscoverOpts) (tmux.Discovery, error) {
 		return tmux.Discovery{}, errors.New("tmux boom")
 	}
-	h := SessionsHandler(testCfg(), disc, m, nil)
+	h := SessionsHandler(testCfg(), disc, m, nil, nil)
 	rr := httptest.NewRecorder()
 	h(rr, httptest.NewRequest(http.MethodGet, "/sessions?target=default", nil))
 	if rr.Code != http.StatusInternalServerError {
@@ -219,7 +219,7 @@ func TestSessionsHandlerDoesNotReconcilePartialDiscovery(t *testing.T) {
 			Partial:  true,
 		}, nil
 	}
-	h := SessionsHandler(testCfg(), disc, m, nil)
+	h := SessionsHandler(testCfg(), disc, m, nil, nil)
 	rr := httptest.NewRecorder()
 	h(rr, httptest.NewRequest(http.MethodGet, "/sessions?target=default", nil))
 	if rr.Code != http.StatusOK {
@@ -237,12 +237,67 @@ func TestSessionsHandlerDoesNotReconcilePartialDiscovery(t *testing.T) {
 	}
 }
 
+func TestSessionsHandlerWatchesConversations(t *testing.T) {
+	dir, err := os.MkdirTemp("/tmp", "agentmon-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	conversations, all := map[string]*conversation.Conversation{}, map[string]tmux.Mark{}
+	for _, pane := range []string{"%1", "%2"} {
+		c := conversation.New("claude", time.Now)
+		socket := filepath.Join(dir, pane+".sock")
+		conversations[pane], all[pane] = c, tmux.Mark{Agent: "claude", Socket: socket}
+		go conversation.Serve(t.Context(), socket, c, nil)
+	}
+	only := func(pane string) map[string]tmux.Mark { return map[string]tmux.Mark{pane: all[pane]} }
+
+	m := state.New(nil)
+	var discovery tmux.Discovery
+	var fails error
+	h := SessionsHandler(testCfg(), func(context.Context, tmux.DiscoverOpts) (tmux.Discovery, error) {
+		return discovery, fails
+	}, m, nil, conversation.NewWatcher(m))
+	list := func(d tmux.Discovery, err error) {
+		discovery, fails = d, err
+		for pane := range d.Conversations {
+			discovery.Sessions = append(discovery.Sessions, shared.Session{Name: pane,
+				Windows: []shared.Window{{Panes: []shared.Pane{{ID: pane}}}}})
+		}
+		h(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/sessions", nil))
+	}
+	until := func(pane, status string, want shared.State, d tmux.Discovery) {
+		t.Helper()
+		conversations[pane].SetStatus(status)
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(2 * time.Millisecond) {
+			list(d, nil)
+			if got, _ := m.Pane("default", pane); got == want {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("timed out waiting for %s to be %s", pane, want)
+			}
+		}
+	}
+
+	until("%1", conversation.StatusWorking, shared.StateWorking, tmux.Discovery{Conversations: only("%1")})
+	until("%2", conversation.StatusWaiting, shared.StateBlocked, tmux.Discovery{Conversations: only("%2"), Partial: true})
+	list(tmux.Discovery{}, errors.New("tmux boom"))
+	if got := m.Snapshot("default"); len(got) != 2 {
+		t.Errorf("after a partial and a failed discovery: %+v", got)
+	}
+	list(tmux.Discovery{Conversations: only("%2")}, nil)
+	if got := m.Snapshot("default"); len(got) != 1 || got[0].Pane != "%2" {
+		t.Errorf("after a whole discovery without %%1: %+v", got)
+	}
+}
+
 func TestSessionsHandlerNilMachineUnknown(t *testing.T) {
 	disc := func(ctx context.Context, opts tmux.DiscoverOpts) (tmux.Discovery, error) {
 		return tmux.Discovery{Sessions: []shared.Session{{Name: "p", Target: "default",
 			Windows: []shared.Window{{Panes: []shared.Pane{{ID: "%0"}}}}}}}, nil
 	}
-	h := SessionsHandler(testCfg(), disc, nil, nil)
+	h := SessionsHandler(testCfg(), disc, nil, nil, nil)
 	rr := httptest.NewRecorder()
 	h(rr, httptest.NewRequest(http.MethodGet, "/sessions?target=default", nil))
 	var body shared.SessionList
@@ -503,7 +558,7 @@ func TestSessionsHandlerTimesOutOnHungTmux(t *testing.T) {
 		<-ctx.Done()
 		return tmux.Discovery{}, ctx.Err()
 	}
-	h := SessionsHandler(testCfg(), slow, nil, nil)
+	h := SessionsHandler(testCfg(), slow, nil, nil, nil)
 	rr := httptest.NewRecorder()
 	start := time.Now()
 	h(rr, httptest.NewRequest(http.MethodGet, "/sessions?target=default", nil))

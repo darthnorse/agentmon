@@ -50,7 +50,8 @@ type Discoverer func(ctx context.Context, opts tmux.DiscoverOpts) (tmux.Discover
 // m is the state machine used to stamp each session's rolled-up state;
 // a nil machine leaves every session with StateUnknown (hooks disabled).
 // sizers adds the agent's own size-imposing connections to each session's SizedBy.
-func SessionsHandler(cfg config.Config, discover Discoverer, m *state.Machine, sizers *Sizers) http.HandlerFunc {
+// watcher, unless nil, is told which panes are conversations.
+func SessionsHandler(cfg config.Config, discover Discoverer, m *state.Machine, sizers *Sizers, watcher *conversation.Watcher) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		t, ok := cfg.ResolveTarget(r.URL.Query().Get("target"))
 		if !ok {
@@ -76,6 +77,13 @@ func SessionsHandler(cfg config.Config, discover Discoverer, m *state.Machine, s
 		}
 		if m != nil && !discovery.Partial {
 			m.Reconcile(t.Label, discoveredPaneIDs(sessions), discoveryStartedAt)
+		}
+		if watcher != nil {
+			if discovery.Partial {
+				watcher.Connect(t.Label, discovery.Conversations)
+			} else {
+				watcher.Sync(t.Label, discovery.Conversations)
+			}
 		}
 		stampState(m, t.Label, sessions)
 		for i := range sessions {
