@@ -5,7 +5,7 @@ import SwiftUI
 /// not lazy: a `LazyVStack` guesses the heights of rows it has not built, and can come to
 /// rest on an empty stretch past all of them.
 struct MessageList: View {
-    static let margins = (top: 4.0, bottom: 14.0)
+    static let margins = (top: 4.0, bottom: 28.0)
     fileprivate static let spacing = 13.0
 
     let session: ConversationSession

@@ -52,7 +52,7 @@ import TestSupport
 
     /// Below the last text can be the working line or a closed activity.
     private func expectTheEnd(_ comment: Comment? = nil, at location: SourceLocation = #_sourceLocation) {
-        #expect((13..<80).contains(screen.endsAbove), comment, sourceLocation: location)
+        #expect((27..<94).contains(screen.endsAbove), comment, sourceLocation: location)
     }
 
     /// Where a text that starts so is, from the top of the window.
@@ -438,14 +438,14 @@ import TestSupport
         try await screen.rests()
         #expect(!screen.texts.isEmpty)
         if reader == .atTheEnd || left.lowerBound == 500 {
-            #expect((13..<20).contains(screen.endsAbove))
+            #expect((27..<34).contains(screen.endsAbove))
         }
     }
 
     /// A tile that is taken away and put back meanwhile can lose its place for good.
     @Test(arguments: [0, 1, 5, 20]) func itStaysAtTheEndWhenTheGridGetsASecondRow(before: Int) async throws {
         func expectTheEnd(at location: SourceLocation = #_sourceLocation) {
-            #expect((13..<20).contains(screen.endsAbove), sourceLocation: location)
+            #expect((27..<34).contains(screen.endsAbove), sourceLocation: location)
         }
         func long(_ id: String) -> Item {
             Item(id: id, kind: .text, text: (1...100).map { "Line \($0)" }.joined(separator: "\n"))
@@ -532,7 +532,7 @@ import TestSupport
             screen.press("Latest")
             try await eventually { self.screen.button("Latest") == nil }
             try await screen.rests()
-            #expect((13..<20).contains(screen.endsAbove))
+            #expect((27..<34).contains(screen.endsAbove))
         }
 
         /// Heights that differ make SwiftUI round where the list is, by itself.
