@@ -126,6 +126,14 @@ struct SelectableText {
             textContainer.lineFragmentPadding = 0
             linkTextAttributes = [:]
             delegate = self
+            textViewDidChangeSelection(self)
+        }
+
+        /// Its single tap clears a selection. With none it would only take the keyboard from
+        /// the message box, a moment after the tap gave it that. Refusing to become the first
+        /// responder instead would end the double tap too, which asks before it selects.
+        func textViewDidChangeSelection(_: UITextView) {
+            gestureRecognizers?.first { $0.name == "UITextInteractionNameSingleTap" }?.isEnabled = hasSelection
         }
 
         fileprivate var storage: NSTextStorage { textStorage }

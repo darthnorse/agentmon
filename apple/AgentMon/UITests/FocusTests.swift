@@ -105,6 +105,21 @@ import XCTest
         }
     }
 
+    func testATapOnTextTypesIntoItsBox() throws {
+        try start(talk, shell)
+        app.header(of: talk).tap()
+        app.typeText("steps")
+        app.buttons["Send to \(talk)"].tap()
+        let text = app.text("I'll read the brief")
+        XCTAssertTrue(text.waitForExistence(timeout: 10))
+        for _ in 1...2 {
+            app.header(of: shell).tap()
+            type("a", reaches: shell, "selected")
+            text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 40, dy: 10)).tap()
+            for letter in ["b", "c", "d"] { type(letter, reaches: talk, "tapped") }
+        }
+    }
+
     func testADoubleTapSelectsTextAndTheWindowButNotItsBox() throws {
         try start(talk, shell)
         app.header(of: talk).tap()
