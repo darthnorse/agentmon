@@ -405,7 +405,7 @@ func (a *App) Told(text string, n int) []string {
 
 // readOn makes read pass over what Claude is asked at any time, which scripts are
 // not about.
-const readOn = `read() { while command read "$@"; do eval 'case $'$1' in *get_settings*|*get_usage*) ;; *) return 0;; esac'; done; return 1; }
+const readOn = `read() { while command read "$@"; do eval 'case $'$1' in *get_settings*) ;; *) return 0;; esac'; done; return 1; }
 `
 
 // Script writes a shell program that takes the place of the real one.

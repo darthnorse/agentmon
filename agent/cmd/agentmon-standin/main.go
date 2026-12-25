@@ -402,6 +402,15 @@ func (c *claude) turn(m userMessage, arrived <-chan string) {
 		"type": "system", "subtype": "init", "cwd": c.folder, "model": values["model"], "permissionMode": values["mode"],
 		"tools": []any{}, "slash_commands": []any{},
 	})
+	if os.Getenv("STANDIN_NO_PLAN") == "" {
+		week := resets(76 * time.Hour).Unix()
+		c.write(message{"type": "rate_limit_event", "rate_limit_info": message{
+			"status": "allowed", "resetsAt": week, "rateLimitType": "seven_day", "unifiedWindows": message{
+				"five_hour": message{"utilization": 0.124, "resetsAt": resets(3 * time.Hour).Unix(), "status": "allowed"},
+				"seven_day": message{"utilization": 0.61, "resetsAt": week, "status": "allowed"},
+			},
+		}})
+	}
 	for len(arrived) > 0 {
 		<-arrived
 	}
@@ -525,15 +534,6 @@ func (c *claude) control(id string, request message) {
 			effort = nil // it has none
 		}
 		response["response"] = message{"effective": message{}, "sources": []any{}, "applied": message{"model": c.model, "effort": effort}}
-	case "get_usage":
-		if os.Getenv("STANDIN_NO_PLAN") != "" {
-			response["response"] = message{"rate_limits_available": false, "rate_limits": nil}
-			break
-		}
-		response["response"] = message{"rate_limits_available": true, "rate_limits": message{
-			"five_hour": message{"utilization": 12.4, "resets_at": resets(3 * time.Hour).Format(time.RFC3339Nano)},
-			"seven_day": message{"utilization": 61, "resets_at": resets(76 * time.Hour).Format(time.RFC3339Nano)},
-		}}
 	case "stop_task":
 		i := slices.IndexFunc(c.tasks, func(t task) bool { return t.ID == request["task_id"] })
 		if i < 0 {

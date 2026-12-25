@@ -200,10 +200,6 @@ func TestConversations(t *testing.T) {
 	if _, err := os.Stat(ours); os.IsNotExist(err) {
 		t.Cleanup(func() {
 			os.Remove(filepath.Join(ours, "conversations"))
-			files, _ := filepath.Glob(filepath.Join(ours, "claude-usage*.json"))
-			for _, file := range files {
-				os.Remove(file)
-			}
 			os.Remove(ours)
 		})
 	}
@@ -618,7 +614,7 @@ func effortOfClaude(t *testing.T, program string) {
 	t.Logf("effort of opus: %s", k.Now().Effort)
 }
 
-// usage has a turn first, as another check may be the one that asks for it.
+// usage has a turn first, as Claude tells it only then.
 func usage(t *testing.T, program string) {
 	k := begin(t, program, false)
 	k.Say("Reply with ok only.")

@@ -221,6 +221,7 @@ type message struct {
 	RequestID string          `json:"request_id"`
 	Request   request         `json:"request"`
 	Response  response        `json:"response"`
+	Limits    json.RawMessage `json:"rate_limit_info"`
 
 	Tasks       []listedTask `json:"tasks"`
 	TaskID      string       `json:"task_id"`
@@ -312,6 +313,8 @@ func (r *run) handle(m message) {
 				r.steps.result(b, m.Detail)
 			}
 		}
+	case "rate_limit_event":
+		r.limited(m.Limits)
 	case "result":
 		r.turnEnded(m)
 	}
@@ -406,5 +409,5 @@ func (r *run) turnEnded(m message) {
 		r.asked.Turn(conversation.StatusDone)
 	}
 	r.writing, r.failed = "", false
-	go r.readWhatChanges(time.Second)
+	go r.readEffort(time.Second)
 }
