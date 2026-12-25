@@ -1,0 +1,126 @@
+@testable import AgentMonCore
+import Foundation
+import Testing
+import TestSupport
+
+@Suite struct ViewSwitchTests {
+    private func row(
+        _ command: String = "claude", conversation: Provider? = nil, canConverse: Bool? = nil, mode: String? = nil
+    ) -> SessionRow {
+        let pane = Pane(id: "%1", command: command, cwd: "/", width: 80, height: 24, conversation: conversation)
+        let session = Session(
+            name: "api", target: "default", cwd: "/", command: command, windows: [Window(panes: [pane])],
+            state: .unknown, sizedBy: 0, canConverse: canConverse, mode: mode)
+        return SessionRow(server: ServerSummary(id: "s1", name: "host"), session: session, pane: pane, paneCount: 1)
+    }
+
+    private func conversation(_ status: String, tasks: Int = 0, id: String = "a") throws -> ConversationState {
+        let tasks = (0..<tasks).map { #"{"id":"\#($0)","kind":"shell","title":"t","started":0,"state":"running"}"# }
+            + [#"{"id":"old","kind":"shell","title":"t","started":0,"ended":1,"state":"done"}"#]
+        let json = #"""
+            {"t":"state","version":1,"agent":"claude","id":"\#(id)","folder":"/","model":"m","mode":"plan","status":"\#(status)",
+            "since":0,"turns":0,"changes":0,"endedBecause":"","models":[],"modes":[],"commands":[],
+            "tasks":[\#(tasks.joined(separator: ","))]}
+            """#
+        guard case .state(let state, _, _) = try #require(IncomingMessage(json)) else { throw TimedOut() }
+        return state
+    }
+
+    // MARK: What the menu offers
+
+    @Test func aConversationOpensInATerminalOrRestarts() {
+        #expect(viewChoices(row(conversation: .claude)) == [.terminal, .restart])
+        #expect(viewChoices(row(conversation: .codex, canConverse: true)) == [.terminal, .restart])
+    }
+
+    @Test func aTerminalOpensAsAConversationIfTheHostSaysSo() {
+        #expect(viewChoices(row(canConverse: true)) == [.conversation])
+        #expect(viewChoices(row(canConverse: false)) == [])
+        #expect(viewChoices(row()) == [], "an older hub")
+    }
+
+    @Test func notWhileTheAgentWorksOrWaits() {
+        #expect(SessionState.allCases.filter(canSwitch) == [.done, .idle, .unknown])
+    }
+
+    // MARK: What is asked first
+
+    private func ask(
+        _ choice: ViewChoice, _ row: SessionRow, _ state: SessionState = .idle, _ conversation: ConversationState? = nil,
+        unread: Int = 0
+    ) -> ViewQuestion? {
+        viewQuestion(choice, row, state: state, conversation: conversation, unread: unread)
+    }
+
+    private let lost = "Text typed but not sent in the terminal is lost, and so is anything else running in it."
+
+    @Test func leavingATerminalNamesTheModeItStartsIn() throws {
+        let known = try #require(ask(.conversation, row(canConverse: true, mode: "Plans only")))
+        #expect(known.title == "Open api as a conversation?")
+        #expect(known.text == "\(lost) It starts in the mode “Plans only”.")
+        #expect(known.button == "Open")
+        #expect(!known.stop)
+        #expect(ask(.conversation, row(canConverse: true))?.text == "\(lost) It starts in the mode that asks first.")
+        #expect(ask(.conversation, row("codex", canConverse: true))?.text == "\(lost) It keeps the mode it last used.")
+    }
+
+    @Test func codexThatWasNotHeardOfMayBeWorking() throws {
+        let question = try #require(ask(.conversation, row("codex", canConverse: true), .unknown))
+        #expect(question.text == "Codex may be working. It stops. \(lost) It keeps the mode it last used.")
+        #expect(question.button == "Stop and open")
+        #expect(question.stop)
+    }
+
+    @Test(arguments: [ViewChoice.terminal, .restart]) func anIdleConversationIsNotAskedAbout(choice: ViewChoice) throws {
+        #expect(ask(choice, row(conversation: .claude)) == nil)
+        for status in ["idle", "done", "ended"] {
+            #expect(ask(choice, row(conversation: .claude), .idle, try conversation(status)) == nil)
+        }
+        #expect(ask(choice, row(conversation: .claude), .idle, try conversation("idle", id: "")) == nil)
+    }
+
+    @Test(arguments: [
+        ("working", 0, "Claude is still working. It stops."),
+        ("waiting", 0, "Claude is waiting for an answer. It stops."),
+        ("working", 1, "Claude is still working, and 1 background task runs. They stop."),
+        ("working", 2, "Claude is still working, and 2 background tasks run. They stop."),
+        ("idle", 1, "1 background task runs. It stops."),
+        ("done", 2, "2 background tasks run. They stop."),
+    ])
+    func whatStopsIsNamed(status: String, tasks: Int, text: String) throws {
+        let state = try conversation(status, tasks: tasks)
+        let open = try #require(ask(.terminal, row(conversation: .claude), .idle, state))
+        #expect(open.title == "Open api in the terminal?")
+        #expect(open.text == text)
+        #expect(open.button == "Stop and open")
+        #expect(open.stop)
+        let restart = try #require(ask(.restart, row(conversation: .claude), .idle, state))
+        #expect(restart.title == "Restart api?")
+        #expect(restart.text == text)
+        #expect(restart.button == "Stop and restart")
+        #expect(restart.stop)
+    }
+
+    @Test func theListingCountsWhileTheConversationIsNotConnected() {
+        #expect(ask(.terminal, row(conversation: .codex), .working)?.text == "Codex is still working. It stops.")
+        #expect(ask(.terminal, row(conversation: .codex), .blocked)?.text == "Codex is waiting for an answer. It stops.")
+    }
+
+    @Test func withNothingToContinueItSaysSo() throws {
+        let question = ask(.terminal, row(conversation: .claude), .working, try conversation("working", id: ""))
+        #expect(question?.text == "Claude is still working. It stops. This starts a new conversation, as there is none to continue yet.")
+    }
+
+    @Test func anUnreadMessageGoesBackToTheMessageBox() throws {
+        let row = row(conversation: .claude), ended = try conversation("ended")
+        let one = try #require(ask(.terminal, row, .idle, ended, unread: 1))
+        #expect(one.text == "A message was not read yet. It goes back to the message box.")
+        #expect(one.button == "Open")
+        #expect(one.stop, "the host refuses otherwise")
+        #expect(ask(.terminal, row, .idle, ended, unread: 2)?.text
+            == "2 messages were not read yet. They go back to the message box.")
+        #expect(ask(.terminal, row, .idle, try conversation("working"), unread: 1)?.text
+            == "Claude is still working. It stops. A message was not read yet. It goes back to the message box.")
+        #expect(ask(.restart, row, .idle, ended, unread: 1) == nil, "a restart sends it")
+    }
+}

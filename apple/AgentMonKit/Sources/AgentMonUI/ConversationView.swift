@@ -6,14 +6,18 @@ struct ConversationView: View {
     let app: AppModel
     let workspace: Workspace
     let session: ConversationSession
+    var progress: String?
     var onClose: (() -> Void)?
 
     var body: some View {
         VStack(spacing: 0) {
-            MessageList(session: session, fontSize: app.settings.conversationFontSize)
-                .overlay { PaneCondition(phase: session.phase, onClose: onClose) }
-                .id(ObjectIdentifier(session))
-                .overlay(alignment: .bottom) { CommandList(choices: CommandChoices(workspace: workspace, ref: session.ref)) }
+            MessageList(
+                session: session, fontSize: app.settings.conversationFontSize,
+                openInTerminal: OpenInTerminal(app: app, ref: session.ref)
+            )
+            .overlay { PaneCondition(phase: session.phase, progress: progress, onClose: onClose) }
+            .id(ObjectIdentifier(session))
+            .overlay(alignment: .bottom) { CommandList(choices: CommandChoices(workspace: workspace, ref: session.ref)) }
             Composer(app: app, workspace: workspace, session: session)
         }
         .onFileDrop { workspace.attach($0, to: session.ref) }

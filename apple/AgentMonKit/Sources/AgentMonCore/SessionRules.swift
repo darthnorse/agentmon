@@ -6,6 +6,8 @@ public enum Provider: String, Codable, Sendable {
     public init?(command: String) {
         self.init(rawValue: command)
     }
+
+    public var name: String { self == .claude ? "Claude" : "Codex" }
 }
 
 public struct SessionRow: Hashable, Sendable, Identifiable {

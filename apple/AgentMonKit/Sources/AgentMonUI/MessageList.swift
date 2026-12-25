@@ -12,6 +12,7 @@ struct MessageList: View {
 
     let session: ConversationSession
     let fontSize: Double
+    var openInTerminal: OpenInTerminal?
     @ScaledMetric private var scale = 1.0
     @State private var rows = Rows()
     @State private var position = ScrollPosition(idType: Entry.ID.self, edge: .bottom)
@@ -32,6 +33,7 @@ struct MessageList: View {
                         EntryView(
                             session: session, entry: entry,
                             isBeingWritten: session.isWorking && entry.id == session.items.last?.id, look: look)
+                        if case .message(let item) = entry, item.offer == .terminal { openInTerminal.padding(.top, 10) }
                     }
                 }
                 if let line {

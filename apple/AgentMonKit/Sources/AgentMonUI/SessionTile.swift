@@ -47,7 +47,7 @@ struct SessionTile: View {
             }
             .accessibilityLabel(sessionLabel(name, state, host: app.host(of: ref)))
             .draggable(ref.jsonText)
-            .openSessionMenu(workspace, ref) {
+            .openSessionMenu(app, workspace, ref) {
                 if let row { SessionActions(row: row) }
             }
 

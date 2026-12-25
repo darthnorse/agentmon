@@ -143,6 +143,11 @@ extension ConversationSession: PaneSession {
     public func terminal(for ref: PaneRef) -> TerminalSession? { session(for: ref).terminal }
     public func conversation(for ref: PaneRef) -> ConversationSession? { session(for: ref).conversation }
 
+    /// Nil too if it is not open.
+    public func openConversation(_ ref: PaneRef) -> ConversationSession? {
+        open.contains(ref) ? conversation(for: ref) : nil
+    }
+
     /// Until the pane has been listed, what it was last time.
     private func isConversation(_ ref: PaneRef) -> Bool {
         fleet.row(for: ref).map { $0.pane.conversation != nil } ?? settings.conversationPanes.contains(ref)

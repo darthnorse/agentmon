@@ -74,10 +74,6 @@ struct StatusDot: View {
     }
 }
 
-extension Provider {
-    var name: String { self == .claude ? "Claude" : "Codex" }
-}
-
 struct ProviderTag: View {
     let provider: Provider
 

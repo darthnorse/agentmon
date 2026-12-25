@@ -249,6 +249,36 @@ import Observation
         await fleet?.refresh(serverID: key.serverID)
     }
 
+    /// Goes on with the session in another view, or starts its conversation again.
+    /// - Parameter stop: Also while the agent works or waits, tasks run or messages are
+    ///   unread. Else the host refuses.
+    public func show(_ row: SessionRow, as choice: ViewChoice, stop: Bool) async throws {
+        let conversation = workspace?.openConversation(row.ref)
+        let unread = conversation?.items.filter(\.unread).map(\.text) ?? []
+        if choice == .restart, let conversation, !unread.isEmpty {
+            // Only this way does the host send them after the restart.
+            guard conversation.phase == .live else { throw HubError.unreachable }
+            return conversation.restart(stopping: stop)
+        }
+
+        var failure: (any Error)?
+        do {
+            try await manage { try await $0.setView(row.key, conversation: choice != .terminal, stop: stop) }
+        } catch { failure = error }
+        let isListed = await fleet?.refresh(serverID: row.server.id) == true
+        guard let now = fleet?.row(for: row.ref) else {
+            if let failure { throw failure }
+            return
+        }
+
+        let isTerminal = now.pane.conversation == nil
+        // Without an answer the host can still be switching.
+        if choice == .terminal, stop, !unread.isEmpty, isTerminal || !isListed || failure as? HubError == .unreachable {
+            workspace?.drafts[row.ref, default: Draft()].putBack(Draft(text: unread.joined(separator: "\n")))
+        }
+        if let failure, choice == .restart || isTerminal != (choice == .terminal) { throw failure }
+    }
+
     /// Ends the session for every device.
     public func kill(_ row: SessionRow) async throws {
         // Its panes can leave the list before the hub has answered.

@@ -12,10 +12,98 @@ import SwiftUI
         }
     }
 
+    enum Switching {
+        case asking(ViewQuestion)
+        case running(ViewChoice, PaneRef)
+    }
+
+    struct Failure {
+        let title, text: String
+    }
+
     var editing: Editing?
     var created: SessionKey?
     var killing: SessionRow?
-    var failure: String?
+    var switching: Switching?
+    var failure: Failure?
+
+    var question: ViewQuestion? {
+        get { if case .asking(let question) = switching { question } else { nil } }
+        // The alert also goes when it has been agreed to, and the switch runs by then.
+        set { if question != nil { switching = newValue.map(Switching.asking) } }
+    }
+
+    var isSwitching: Bool { if case .running = switching { true } else { false } }
+
+    /// What to say in a window that is being switched.
+    func progress(of ref: PaneRef) -> String? {
+        if case .running(let choice, ref) = switching { choice.progress } else { nil }
+    }
+
+    func choose(_ choice: ViewChoice, for ref: PaneRef, in app: AppModel) {
+        switching = .running(choice, ref)
+        Task {
+            // The question names the mode, which can have changed since the last listing.
+            if choice == .conversation { await app.fleet?.refresh(serverID: ref.serverID) }
+            guard let row = app.fleet?.row(for: ref) else { return switching = nil }
+            let session = app.workspace?.openConversation(ref)
+            let live = session?.phase == .live ? session : nil
+            let question = viewQuestion(
+                choice, row, state: app.state(of: ref), conversation: live?.state,
+                unread: live?.items.count(where: \.unread) ?? 0)
+            if let question { switching = .asking(question) } else { run(choice, row, stop: false, in: app) }
+        }
+    }
+
+    func confirm(_ question: ViewQuestion, in app: AppModel) {
+        run(question.choice, question.row, stop: question.stop, in: app)
+    }
+
+    private func run(_ choice: ViewChoice, _ row: SessionRow, stop: Bool, in app: AppModel) {
+        switching = .running(choice, row.ref)
+        Task {
+            defer { switching = nil }
+            do {
+                try await app.show(row, as: choice, stop: stop)
+            } catch {
+                failure = Failure(title: choice.failure(row.session.name), text: error.localizedDescription)
+            }
+        }
+    }
+}
+
+extension ViewChoice {
+    fileprivate var name: String {
+        switch self {
+        case .terminal: "Open in terminal"
+        case .conversation: "Open as conversation"
+        case .restart: "Restart conversation"
+        }
+    }
+
+    fileprivate var symbol: String {
+        switch self {
+        case .terminal: "terminal"
+        case .conversation: "bubble.left.and.text.bubble.right"
+        case .restart: "arrow.clockwise"
+        }
+    }
+
+    fileprivate var progress: String {
+        switch self {
+        case .terminal: "Opening in terminal…"
+        case .conversation: "Opening as conversation…"
+        case .restart: "Restarting…"
+        }
+    }
+
+    fileprivate func failure(_ name: String) -> String {
+        switch self {
+        case .terminal: "\(name) did not open in the terminal"
+        case .conversation: "\(name) did not open as a conversation"
+        case .restart: "\(name) did not restart"
+        }
+    }
 }
 
 extension View {
@@ -43,13 +131,23 @@ private struct ManagesSessions: ViewModifier {
                 Text("This ends the session on \(row.server.name) for everyone.")
             }
             .alert(
-                "The session is still running",
+                manager.question?.title ?? "",
+                isPresented: Binding(showing: $manager.question),
+                presenting: manager.question
+            ) { question in
+                Button(question.button, role: question.stop ? .destructive : nil) { manager.confirm(question, in: app) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text($0.text)
+            }
+            .alert(
+                manager.failure?.title ?? "",
                 isPresented: Binding(showing: $manager.failure),
                 presenting: manager.failure
             ) { _ in
                 Button("OK") {}
             } message: {
-                Text($0)
+                Text($0.text)
             }
     }
 
@@ -63,7 +161,11 @@ private struct ManagesSessions: ViewModifier {
 
     private func kill(_ row: SessionRow) {
         Task {
-            do { try await app.kill(row) } catch { manager.failure = error.localizedDescription }
+            do {
+                try await app.kill(row)
+            } catch {
+                manager.failure = .init(title: "The session is still running", text: error.localizedDescription)
+            }
         }
     }
 }
@@ -71,13 +173,14 @@ private struct ManagesSessions: ViewModifier {
 extension View {
     /// The menu of an open session: on its tile's header or its tab.
     func openSessionMenu<Actions: View>(
-        _ workspace: Workspace, _ ref: PaneRef, @ViewBuilder actions: () -> Actions
+        _ app: AppModel, _ workspace: Workspace, _ ref: PaneRef, @ViewBuilder actions: () -> Actions
     ) -> some View {
-        modifier(OpenSessionMenu(workspace: workspace, ref: ref, actions: actions()))
+        modifier(OpenSessionMenu(app: app, workspace: workspace, ref: ref, actions: actions()))
     }
 }
 
 private struct OpenSessionMenu<Actions: View>: ViewModifier {
+    let app: AppModel
     let workspace: Workspace
     let ref: PaneRef
     let actions: Actions
@@ -89,9 +192,36 @@ private struct OpenSessionMenu<Actions: View>: ViewModifier {
                 if workspace.terminal(for: ref) != nil {
                     FileMenu { workspace.activate(ref); source = $0 } label: { Label("Send a file", systemImage: "paperclip") }
                 }
+                ViewChoices(app: app, ref: ref)
                 actions
             }
             .picksFiles(from: $source) { workspace.attach($0, to: ref) }
+    }
+}
+
+struct ViewChoices: View {
+    let app: AppModel
+    let ref: PaneRef
+    @Environment(SessionManager.self) private var manager
+
+    var body: some View {
+        ForEach(app.fleet?.row(for: ref).map(viewChoices) ?? [], id: \.self) { choice in
+            Button(choice.name, systemImage: choice.symbol) { manager.choose(choice, for: ref, in: app) }
+                .disabled(manager.isSwitching || !canSwitch(app.state(of: ref)))
+        }
+    }
+}
+
+/// Under a message that says that something only works there.
+struct OpenInTerminal: View {
+    let app: AppModel
+    let ref: PaneRef
+    @Environment(SessionManager.self) private var manager
+
+    var body: some View {
+        Button(ViewChoice.terminal.name) { manager.choose(.terminal, for: ref, in: app) }
+            .buttonStyle(PillButtonStyle())
+            .disabled(manager.isSwitching)
     }
 }
 

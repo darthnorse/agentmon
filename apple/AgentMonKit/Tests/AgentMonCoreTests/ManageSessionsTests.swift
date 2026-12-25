@@ -159,6 +159,110 @@ extension AppModelTests {
             #expect(it.app.settings.lastKind == only.rawValue)
         }
 
+        // MARK: Conversation or terminal
+
+        private let view = "servers/s1/sessions/view?target=default"
+
+        /// A conversation with two messages that the agent has not read.
+        private func unread() async throws -> (AppModelTests.Fixture, SessionRow) {
+            let it = AppModelTests.Fixture()
+            it.hub.set("servers/s1/sessions", listing([("api", "%1")], conversation: "claude"))
+            try await it.openFirst()
+            let connection = try #require(it.conversations.first)
+            connection.onEvent?(.message(try #require(IncomingMessage(Sample.firstState))))
+            for (id, text, unread) in [("a", "read", false), ("b", "first", true), ("c", "second\n/up/a.txt", true)] {
+                connection.onEvent?(.message(.item(Item(id: id, kind: .user, text: text, unread: unread))))
+            }
+            it.app.workspace?.drafts[testRef] = Draft(text: "half")
+            return (it, try #require(it.app.fleet?.row(for: testRef)))
+        }
+
+        private func box(_ it: AppModelTests.Fixture) -> String? { it.app.workspace?.drafts[testRef]?.text }
+
+        private let putBack = "first\nsecond\n/up/a.txt\nhalf"
+
+        @Test func theWindowChangesOverAtOnce() async throws {
+            let it = try await ready()
+            it.app.workspace?.openSession(testRef)
+            let row = try #require(it.app.fleet?.row(for: testRef))
+            it.hub.set(view, .json("{}"))
+            for (choice, program) in [(ViewChoice.conversation, "claude"), (.terminal, nil), (.conversation, "codex")] {
+                it.hub.set("servers/s1/sessions", listing([("api", "%1")], conversation: program))
+                try await it.app.show(row, as: choice, stop: false)
+                #expect((it.app.workspace?.conversation(for: testRef) != nil) == (program != nil))
+            }
+            try await it.app.show(row, as: .restart, stop: true)
+            #expect(it.hub.received.filter { $0.url.contains("/view") }.map(\.body) == [
+                #"{"name":"api","view":"conversation"}"#, #"{"name":"api","view":"terminal"}"#,
+                #"{"name":"api","view":"conversation"}"#, #"{"name":"api","stop":true,"view":"conversation"}"#,
+            ])
+        }
+
+        @Test(arguments: [409, 501, 502]) func aRefusedSwitchLeavesTheWindowAndSaysWhy(status: Int) async throws {
+            let (it, row) = try await unread()
+            let session = it.app.workspace?.conversation(for: testRef)
+            it.hub.set(view, .json(#"{"error":"Because."}"#, status: status))
+            let error = await #expect(throws: HubError.self) { try await it.app.show(row, as: .terminal, stop: true) }
+            #expect(error?.localizedDescription == "Because.")
+            #expect(it.app.workspace?.conversation(for: testRef) === session)
+            #expect(box(it) == "half")
+        }
+
+        @Test func unreadMessagesGoBackToTheMessageBox() async throws {
+            let (it, row) = try await unread()
+            it.hub.set(view, .json("{}"))
+            it.hub.set("servers/s1/sessions", listing([("api", "%1")]))
+            try await it.app.show(row, as: .terminal, stop: true)
+            #expect(it.app.workspace?.terminal(for: testRef) != nil)
+            #expect(box(it) == putBack)
+        }
+
+        @Test func aSwitchThatOutlastsTheAppsWaitStillCounts() async throws {
+            let (it, row) = try await unread()
+            it.hub.set(view, .init(failure: .timedOut))
+            it.hub.set("servers/s1/sessions", listing([("api", "%1")]))
+            try await it.app.show(row, as: .terminal, stop: true)
+            #expect(it.app.workspace?.terminal(for: testRef) != nil)
+            #expect(box(it) == putBack)
+        }
+
+        /// The host may still be at it.
+        @Test func unreadMessagesAreKeptIfTheAnswerIsLost() async throws {
+            let (it, row) = try await unread()
+            it.hub.set(view, .init(failure: .networkConnectionLost))
+            await #expect(throws: HubError.unreachable) { try await it.app.show(row, as: .terminal, stop: true) }
+            #expect(it.app.workspace?.conversation(for: testRef) != nil)
+            #expect(box(it) == putBack)
+        }
+
+        @Test func unreadMessagesAreKeptIfTheListingFails() async throws {
+            let (it, row) = try await unread()
+            it.hub.set(view, .json("{}"))
+            it.hub.set("servers/s1/sessions", .init(failure: .timedOut))
+            try await it.app.show(row, as: .terminal, stop: true)
+            #expect(box(it) == putBack)
+        }
+
+        /// A new session can have its id.
+        @Test func nothingIsPutBackForASessionThatIsGone() async throws {
+            let (it, row) = try await unread()
+            it.hub.set(view, .init(failure: .networkConnectionLost))
+            it.hub.set("servers/s1/sessions", listing([]))
+            await #expect(throws: HubError.unreachable) { try await it.app.show(row, as: .terminal, stop: true) }
+            #expect(box(it) == "half")
+        }
+
+        /// Switched by the host, they would be gone.
+        @Test(arguments: [true, false]) func aRestartWithUnreadMessagesIsLeftToTheConversation(stop: Bool) async throws {
+            let (it, row) = try await unread()
+            try await it.app.show(row, as: .restart, stop: stop)
+            #expect(it.conversations.first?.sent == [OutgoingMessage(.restart, stop: stop)])
+            it.conversations.first?.onEvent?(.dropped)
+            await #expect(throws: HubError.unreachable) { try await it.app.show(row, as: .restart, stop: stop) }
+            #expect(!it.hub.received.contains { $0.url.contains("/view") })
+            #expect(box(it) == "half")
+        }
+
         @Test func aServerWithOnlyTerminalsChangesNoChoice() async throws {
             let it = try await ready()
             it.hub.set("POST servers/s1/sessions", .json(created))

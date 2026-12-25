@@ -7,13 +7,17 @@ struct SessionWindow: View {
     let workspace: Workspace
     let ref: PaneRef
     var onClose: (() -> Void)?
+    @Environment(SessionManager.self) private var manager
 
     var body: some View {
         switch workspace.session(for: ref) {
         case .terminal(let session):
-            TerminalPane(workspace: workspace, session: session, settings: app.settings, onClose: onClose)
+            TerminalPane(
+                workspace: workspace, session: session, settings: app.settings, progress: manager.progress(of: ref),
+                onClose: onClose)
         case .conversation(let session):
-            ConversationView(app: app, workspace: workspace, session: session, onClose: onClose)
+            ConversationView(
+                app: app, workspace: workspace, session: session, progress: manager.progress(of: ref), onClose: onClose)
         }
     }
 }

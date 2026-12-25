@@ -5,26 +5,40 @@ import Synchronization
 
 /// Answers a test's requests in process. Each test uses its own host, so tests
 /// can run at the same time.
-final class StubURLProtocol: URLProtocol, @unchecked Sendable {
-    struct Reply: Sendable {
-        var status = 200
-        var headers: [String: String] = [:]
-        var body = ""
-        var failure: URLError.Code?
-        var delay: TimeInterval = 0
-        /// Held back until this opens.
-        var gate: Gate?
+public final class StubURLProtocol: URLProtocol, @unchecked Sendable {
+    public struct Reply: Sendable {
+        public var status: Int
+        public var headers: [String: String]
+        public var body: String
+        public var failure: URLError.Code?
+        public var delay: TimeInterval
+        public var gate: Gate?
 
-        static func json(_ body: String, status: Int = 200, headers: [String: String] = [:]) -> Reply {
+        /// - Parameter gate: Holds the reply back until it opens.
+        public init(
+            status: Int = 200, headers: [String: String] = [:], body: String = "", failure: URLError.Code? = nil,
+            delay: TimeInterval = 0, gate: Gate? = nil
+        ) {
+            self.status = status
+            self.headers = headers
+            self.body = body
+            self.failure = failure
+            self.delay = delay
+            self.gate = gate
+        }
+
+        public static func json(_ body: String, status: Int = 200, headers: [String: String] = [:]) -> Reply {
             Reply(status: status, headers: headers, body: body)
         }
     }
 
-    final class Gate: Sendable {
+    public final class Gate: Sendable {
+        public init() {}
+
         /// Nil once open.
         private let waiting = Mutex<[@Sendable () -> Void]?>([])
 
-        func open() {
+        public func open() {
             let work = waiting.withLock { waiting in
                 defer { waiting = nil }
                 return waiting ?? []
@@ -41,29 +55,29 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         }
     }
 
-    struct Received: Sendable {
-        let method: String
-        let url: String
-        let headers: [String: String]
-        let body: String
-        var timeout: TimeInterval = 0
+    public struct Received: Sendable {
+        public let method: String
+        public let url: String
+        public let headers: [String: String]
+        public let body: String
+        public var timeout: TimeInterval = 0
     }
 
-    final class Script: Sendable {
+    public final class Script: Sendable {
         private let answer: @Sendable (Received) -> Reply
         private let log = Mutex<[Received]>([])
 
-        init(_ answer: @escaping @Sendable (Received) -> Reply) {
+        public init(_ answer: @escaping @Sendable (Received) -> Reply) {
             self.answer = answer
         }
 
         /// Answers in order, whatever is asked.
-        convenience init(_ replies: [Reply]) {
+        public convenience init(_ replies: [Reply]) {
             let left = Queue(replies)
             self.init { _ in left.next() ?? Reply(status: 500, body: "unscripted") }
         }
 
-        var received: [Received] { log.withLock { $0 } }
+        public var received: [Received] { log.withLock { $0 } }
 
         fileprivate func reply(to request: Received) -> Reply {
             log.withLock { $0.append(request) }
@@ -79,18 +93,18 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
 
     private static let scripts = Mutex<[String: Script]>([:])
 
-    static func configuration(host: String, script: Script) -> URLSessionConfiguration {
+    public static func configuration(host: String, script: Script) -> URLSessionConfiguration {
         scripts.withLock { $0[host] = script }
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [StubURLProtocol.self]
         return configuration
     }
 
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func stopLoading() {}
+    override public class func canInit(with request: URLRequest) -> Bool { true }
+    override public class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override public func stopLoading() {}
 
-    override func startLoading() {
+    override public func startLoading() {
         let url = request.url!
         let script = Self.scripts.withLock { $0[url.host()!]! }
         let reply = script.reply(to: Received(
@@ -138,13 +152,15 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
 }
 
 /// What a server's list of sessions looks like.
-func listing(
+/// - Parameter mode: The one of a terminal that can be opened as a conversation.
+public func listing(
     _ sessions: [(name: String, pane: String)], server: String = "s1", command: String = "bash",
-    conversation: String? = nil, delay: TimeInterval = 0
+    conversation: String? = nil, mode: String? = nil, delay: TimeInterval = 0
 ) -> StubURLProtocol.Reply {
     let kind = conversation.map { #","conversation":"\#($0)""# } ?? ""
+    let canConverse = mode.map { #""canConverse":true,"mode":"\#($0)","# } ?? ""
     let sessions = sessions.map {
-        #"{"name":"\#($0.name)","server":"\#(server)","target":"default","cwd":"/","command":"bash","#
+        #"{"name":"\#($0.name)","server":"\#(server)","target":"default","cwd":"/","command":"bash",\#(canConverse)"#
             + #""windows":[{"id":"@1","index":"0","name":"w","panes":[{"id":"\#($0.pane)","command":"\#(command)","cwd":"/","width":200,"height":50\#(kind)}]}]}"#
     }
     return StubURLProtocol.Reply(body: "[\(sessions.joined(separator: ","))]", delay: delay)
@@ -152,9 +168,9 @@ func listing(
 
 /// A hub whose answers, by path under /api/v1/, can change as a test goes. A path
 /// can name a method first, as in "POST me".
-final class StubHub: Sendable {
-    let host = "\(UUID().uuidString.lowercased()).example"
-    let configuration: URLSessionConfiguration
+public final class StubHub: Sendable {
+    public let host = "\(UUID().uuidString.lowercased()).example"
+    public let configuration: URLSessionConfiguration
     private let script: StubURLProtocol.Script
     private let answers: Answers
 
@@ -166,7 +182,7 @@ final class StubHub: Sendable {
         }
     }
 
-    init() {
+    public init() {
         let answers = Answers()
         self.answers = answers
         script = StubURLProtocol.Script { request in
@@ -176,27 +192,27 @@ final class StubHub: Sendable {
         configuration = StubURLProtocol.configuration(host: host, script: script)
     }
 
-    var received: [StubURLProtocol.Received] { script.received }
+    public var received: [StubURLProtocol.Received] { script.received }
 
-    func set(_ path: String, _ reply: StubURLProtocol.Reply) { answers[path] = reply }
+    public func set(_ path: String, _ reply: StubURLProtocol.Reply) { answers[path] = reply }
 
-    func client() throws -> HubClient {
+    public func client() throws -> HubClient {
         HubClient(
             address: try HubAddress(userInput: host, allowLocalHTTP: false), tokens: MemoryTokenStore("T"),
             configuration: configuration)
     }
 }
 
-let me = #"{"principalId":"p","username":"dev","displayName":"Dev","csrfToken":"csrf-1"}"#
+public let me = #"{"principalId":"p","username":"dev","displayName":"Dev","csrfToken":"csrf-1"}"#
 
-struct ScriptedHub {
-    let client: HubClient
-    let script: StubURLProtocol.Script
-    let tokens: MemoryTokenStore
+public struct ScriptedHub: Sendable {
+    public let client: HubClient
+    public let script: StubURLProtocol.Script
+    public let tokens: MemoryTokenStore
 }
 
 /// A client whose requests get these answers, in order.
-func hub(token: String? = "T0", _ replies: StubURLProtocol.Reply...) throws -> ScriptedHub {
+public func hub(token: String? = "T0", _ replies: StubURLProtocol.Reply...) throws -> ScriptedHub {
     let host = "\(UUID().uuidString.lowercased()).example"
     let script = StubURLProtocol.Script(replies)
     let tokens = MemoryTokenStore(token)

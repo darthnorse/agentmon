@@ -57,7 +57,7 @@ private struct Tab: View {
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)
-        .openSessionMenu(workspace, ref) {
+        .openSessionMenu(app, workspace, ref) {
             Button("Close tab", systemImage: "xmark") { workspace.close(ref) }
             if let row = app.fleet?.row(for: ref) { SessionActions(row: row) }
         }

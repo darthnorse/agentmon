@@ -25,6 +25,41 @@ import XCTest
         XCTAssertTrue(waitUntil { !app.keyboards.firstMatch.exists || !app.keyboards.firstMatch.isHittable })
     }
 
+    func testAConversationGoesOnInTheTerminalAndBack() {
+        continueAfterFailure = false
+        app.launchSignedIn()
+        app.openConversation(talk)
+        app.messageBox(of: talk).tap()
+        app.messageBox(of: talk).typeText("written here")
+        app.buttons["Send to \(talk)"].tap()
+        XCTAssertTrue(app.staticTexts["You: written here"].firstMatch.waitForExistence(timeout: 10))
+
+        chooseWhenIdle("Open in terminal")
+        XCTAssertTrue(app.terminal.waitForExistence(timeout: 30))
+        app.terminal.tap()
+        app.typeText("typed there\n")
+
+        chooseWhenIdle("Open as conversation")
+        XCTAssertTrue(app.alerts["Open \(talk) as a conversation?"].waitForExistence(timeout: 10))
+        app.alerts.buttons["Open"].tap()
+        XCTAssertTrue(app.messageBox(of: talk).waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["You: typed there"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.text("You wrote: typed there").exists)
+        XCTAssertTrue(app.staticTexts["You: written here"].firstMatch.exists)
+    }
+
+    /// From the window's menu, where it is grey while the agent works.
+    private func chooseWhenIdle(_ action: String) {
+        let button = app.buttons[action].firstMatch
+        XCTAssertTrue(waitUntil(timeout: 30) {
+            app.header(of: talk).press(forDuration: 1)
+            if button.waitForExistence(timeout: 2), button.isEnabled { return true }
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+            return false
+        }, action)
+        button.tap()
+    }
+
     /// The first two are Claude, the others Codex.
     func testFourWindowsEachSendTheirOwnText() throws {
         continueAfterFailure = false

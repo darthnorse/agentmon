@@ -23,6 +23,7 @@ struct TerminalPane: View {
     let session: TerminalSession
     let settings: AgentMonCore.Settings
     var isPreview = false
+    var progress: String?
     var onClose: (() -> Void)?
     @Environment(InputRouter.self) private var router
 
@@ -38,7 +39,7 @@ struct TerminalPane: View {
             .padding(.horizontal, Self.margin.width)
             .padding(.vertical, Self.margin.height)
             .background(theme.background.color)
-            .overlay { PaneCondition(phase: session.phase, onClose: onClose) }
+            .overlay { PaneCondition(phase: session.phase, progress: progress, onClose: onClose) }
             .overlay(alignment: .bottom) {
                 VStack(spacing: 6) {
                     ForEach(workspace.typedFiles[ref] ?? []) { file in
@@ -58,12 +59,17 @@ struct TerminalPane: View {
     }
 }
 
-/// What stands over a session that is not connected.
+/// What stands over a session that is not connected, or is being switched.
 struct PaneCondition: View {
     let phase: TerminalSession.Phase
+    var progress: String?
     let onClose: (() -> Void)?
 
     var body: some View {
+        if let progress { Condition(progress, delay: .milliseconds(400)) } else { condition }
+    }
+
+    @ViewBuilder private var condition: some View {
         switch phase {
         case .live: EmptyView()
         case .connecting: Condition("Connecting…", delay: .milliseconds(400))
