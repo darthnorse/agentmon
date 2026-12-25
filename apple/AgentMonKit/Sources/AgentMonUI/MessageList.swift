@@ -180,23 +180,9 @@ struct MessageList: View {
 }
 
 extension View {
-    /// This much of its top is behind a bar and beyond. A list goes on there, and all else
-    /// starts below it.
-    func covered(_ height: CGFloat) -> some View { modifier(Covered(height: height)) }
-}
-
-/// Animates the height itself, as a list reckons with the one that it is told: in each frame
-/// that is then the one that it has.
-private struct Covered: ViewModifier, Animatable {
-    var height: CGFloat
-
-    nonisolated var animatableData: CGFloat {
-        get { height }
-        set { height = newValue }
-    }
-
-    func body(content: Content) -> some View {
-        content.safeAreaPadding(.top, height).environment(\.coveredHeight, height)
+    /// This much of its top is behind a bar. A list goes on there, and all else starts below it.
+    func covered(_ height: CGFloat) -> some View {
+        safeAreaPadding(.top, height).environment(\.coveredHeight, height)
     }
 }
 

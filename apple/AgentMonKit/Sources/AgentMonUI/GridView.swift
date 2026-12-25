@@ -55,11 +55,11 @@ struct GridView: View {
     }
 
     /// What the tiles would have. They keep their sizes behind a window that is alone, as a
-    /// terminal's size is that of its session. With the keyboard, `covered` has its height too.
+    /// terminal's size is that of its session.
     private func tileSpace(in size: CGSize) -> CGSize {
         CGSize(
             width: size.width - Self.margins.leading - Self.margins.trailing,
-            height: size.height - max(0, covered - lift) - Self.margins.top - Self.margins.bottom)
+            height: size.height - covered - Self.margins.top - Self.margins.bottom)
     }
 
     /// The header and what the kinds of session that are open need.
@@ -91,10 +91,11 @@ private struct TileGrid: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         for (index, tile) in subviews.enumerated() {
             if let alone {
-                // The others wait beside it, out of sight and out of reach of a click.
+                // The others wait far beside it, out of reach of a click, and out of sight also
+                // where the space goes on behind the buttons at the side of a Duo.
                 let isAlone = index == alone
                 tile.place(
-                    at: CGPoint(x: isAlone ? bounds.minX : bounds.maxX, y: bounds.minY),
+                    at: CGPoint(x: isAlone ? bounds.minX : bounds.maxX + bounds.width, y: bounds.minY),
                     proposal: isAlone ? ProposedViewSize(width: bounds.width, height: height) : ProposedViewSize(layout.tileSize))
                 continue
             }

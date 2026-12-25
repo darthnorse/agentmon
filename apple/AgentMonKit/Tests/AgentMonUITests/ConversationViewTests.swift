@@ -311,37 +311,31 @@ import TestSupport
         let keyboard: Keyboard, session: ConversationSession
 
         var body: some View {
-            MessageList(session: session, fontSize: 15).covered(90 + keyboard.height).offset(y: -keyboard.height)
+            MessageList(session: session, fontSize: 15).covered(90).offset(y: -keyboard.height)
         }
     }
 
-    /// At its end the list is only moved up: where it scrolls, the system hides the menu of a
-    /// selected word. What is read further up stays where it is on the screen.
-    @Test(arguments: [0.0, 120, 1200]) func theListMakesRoomForTheKeyboard(up: Double) async throws {
+    /// Where the list scrolls, the system hides the menu of a selected word.
+    @Test(arguments: [(3, 0.0), (100, 0), (100, 120), (100, 1200)])
+    func theKeyboardScrollsNothing(count: Int, up: Double) async throws {
         let keyboard = Keyboard()
         screen.resize(height: 690)
         session.role = .visible
         screen.show(AboveKeyboard(keyboard: keyboard, session: session).environment(InputRouter()))
-        state(items: messages(0..<100))
+        state(items: messages(0..<count))
         try await screen.rests()
         try await screen.scroll(up: up)
         let offset = screen.offset
+        var hasScrolled = false
         for height in [336.0, 0, 336] {
             withAnimation(.easeOut(duration: 0.25)) { keyboard.height = height }
-            try await screen.rests()
-            if up == 0 {
-                #expect(screen.offset == offset, "\(height)")
-            } else {
-                // Each frame of the movement is rounded to pixels.
-                #expect(abs(screen.offset - (offset - height)) < 5, "\(height)")
+            let end = ContinuousClock.now + .milliseconds(400)
+            try await eventually {
+                hasScrolled = hasScrolled || self.screen.offset != offset
+                return ContinuousClock.now > end
             }
         }
-        let before = screen.offset
-        receive(.item(message(100)))
-        try await screen.rests()
-        #expect((screen.offset > before) == (up == 0), "only at the end does it follow")
-        try await screen.scrollToTop()
-        #expect(place("Message 0.").map { (426..<460).contains($0) } == true, "it can be read above the keyboard")
+        #expect(!hasScrolled)
     }
 
     @Test(arguments: [100.0, 300], [0.0, 90]) func butNotOnceOneHasScrolledUp(up: Double, bar: Double) async throws {

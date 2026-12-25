@@ -61,6 +61,7 @@
             try await screen.rests()
             #expect(terminal.window != nil && terminal.frame.size == size)
             #expect(terminal.visibleRect.isEmpty, "a click where it would be is not for it")
+            #expect(terminal.convert(terminal.bounds, to: nil).minX > 1300, "nor is it seen behind the buttons beside the windows")
             workspace.showGrid()
             try await screen.rests()
             #expect(terminal.frame.size == size && !terminal.visibleRect.isEmpty)

@@ -36,16 +36,16 @@ struct KeyboardLifted<Content: View>: View {
 /// edge.
 struct WindowSpace<Content: View>: View {
     let workspace: Workspace
-    /// Gets how far to move up for the keyboard, and how much of its top is then behind the
-    /// bar and beyond. A list that got shorter instead would scroll, and the system then
-    /// hides the menu of a word that is being selected.
+    /// Gets how far to move up for the keyboard, and how much of its top is behind the bar.
+    /// That stays the same with the keyboard: a list with another height or inset scrolls,
+    /// and the system then hides the menu of a word that is being selected.
     @ViewBuilder let content: (_ lift: CGFloat, _ covered: CGFloat) -> Content
 
     var body: some View {
         let isBehindBar = workspace.showsOneConversation
         KeyboardLifted(isClipped: !isBehindBar) { lift in
             GeometryReader { space in
-                content(lift, isBehindBar ? space.safeAreaInsets.top + lift : 0)
+                content(lift, isBehindBar ? space.safeAreaInsets.top : 0)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .ignoresSafeArea(.container, edges: isBehindBar ? .top : [])
             }
