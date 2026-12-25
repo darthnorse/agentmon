@@ -44,16 +44,24 @@ import XCTest
         app.terminate()
         app.start(alertsOnDone: true)
         XCTAssertTrue(app.row(Hub.session).waitForExistence(timeout: 10))
-        Hub.report("working", for: Hub.session)
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS 'Working'", Hub.session)).firstMatch.waitForExistence(timeout: 10))
-        Hub.report("done", for: Hub.session)
-        XCTAssertTrue(app.buttons["alert"].waitForExistence(timeout: 10))
-        // It may tell of a session that another device's test finished just now.
-        app.buttons["alert"].tap()
-        // The tap is lost if that banner is just making way for another.
-        if !app.terminal.waitForExistence(timeout: 2) { app.buttons["alert"].tap() }
-        XCTAssertTrue(app.terminal.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.isOpen("device"))
+        let working = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", Hub.session + ", Working")).firstMatch
+        let alert = app.buttons.matching(NSPredicate(format: "identifier == 'alert' AND label BEGINSWITH %@", Hub.session + " ")).firstMatch
+        // A session of another device's test can finish just then, and its banner takes the tap.
+        for _ in 1...3 where !app.isOpen(Hub.session) {
+            Hub.report("working", for: Hub.session)
+            XCTAssertTrue(working.waitForExistence(timeout: 10))
+            Hub.report("done", for: Hub.session)
+            // A tap on a banner that still slides in goes past it.
+            var frame: CGRect?
+            let settled = waitUntil(timeout: 10) {
+                let last = frame
+                frame = (try? alert.snapshot())?.frame
+                return frame != nil && frame == last
+            }
+            if settled { alert.tap() }
+            _ = app.terminal.waitForExistence(timeout: 3)
+        }
+        XCTAssertTrue(app.isOpen(Hub.session))
     }
 
     private func choose(_ action: String, for name: String, expecting result: XCUIElement) {

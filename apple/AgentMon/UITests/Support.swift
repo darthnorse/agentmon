@@ -48,7 +48,7 @@ import XCTest
         setHardwareKeyboard(connected: false)
         launchArguments = ["-steadyCursor", "YES", "-hubAddress", Hub.address, "-openPanes", "", "-lastKind", "terminal"]
         if hardwareKeyboard { launchArguments += ["-hardwareKeyboard", "YES"] }
-        if alertsOnDone { launchArguments += ["-alertOnDone", "<true/>"] }
+        launchArguments += alertsOnDone ? ["-alertOnDone", "<true/>"] : ["-noBanners", "YES"]
         launch()
     }
 
@@ -145,6 +145,8 @@ import XCTest
         let old = field.value as? String ?? ""
         if old == text { return }
         field.tap()
+        // The form moves up when the keyboard grows, and a tap just then lands beside it.
+        if !waitUntil(timeout: 2, { field.value(forKey: "hasKeyboardFocus") as? Bool == true }) { field.tap() }
         if !old.isEmpty, old != field.placeholderValue {
             field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count))
         }

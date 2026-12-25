@@ -58,8 +58,6 @@ import XCTest
         let other = Hub.conversation2
         app.ask("questions", in: talk)
         app.ask("command", in: other)
-        // Without the keyboard, which can cover a card.
-        app.start()
         for talk in [talk, other] { app.openConversation(talk) }
         let asked = Hub.sent(to: talk).count, askedOther = Hub.sent(to: other).count
 
@@ -93,7 +91,8 @@ import XCTest
     /// A tile of the wide layout.
     func window(of session: String) -> XCUIElement { otherElements[session].firstMatch }
 
-    /// Has the stand-in play a recording that waits for an answer.
+    /// Has the stand-in play a recording that waits for an answer. The app starts again
+    /// then, without the keyboard, which can cover a card or a row of the sidebar.
     func ask(_ recording: String, in talk: String) {
         openConversation(talk)
         let before = Hub.sent(to: talk).count
@@ -101,6 +100,7 @@ import XCTest
         messageBox(of: talk).typeText(recording)
         buttons["Send to \(talk)"].tap()
         XCTAssertTrue(waitUntil(timeout: 10) { Hub.sent(to: talk).dropFirst(before).contains(recording) }, talk)
+        start()
     }
 }
 

@@ -18,11 +18,14 @@ import XCTest
 
     func testAnsweringFromHome() throws {
         try startAlone()
+        Hub.report("blocked", for: "asks")
+        addTeardownBlock { @MainActor in Hub.report("working", for: "asks") }
         let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "asks, Needs you")).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 10))
-        XCTAssertTrue(waitUntil { (card.value as? String)?.contains("Push it?") == true }, "\(card.value ?? "")")
+        XCTAssertTrue(waitUntil(timeout: 30) { (card.value as? String)?.contains("Push it?") == true }, "\(card.value ?? "")")
         let key = String(Hub.session.last!)
         let before = Hub.received(by: "asks").count { $0 == key.utf8.first }
+        XCTAssertTrue(waitUntil { app.buttons[key].isEnabled })
         app.buttons[key].tap()
         XCTAssertTrue(waitUntil { Hub.received(by: "asks").count { $0 == key.utf8.first } == before + 1 })
         XCTAssertTrue(card.exists)
@@ -42,11 +45,7 @@ import XCTest
 
     private func answerFromHome(_ recording: String, in talk: String, pressing button: String, sends answer: String) throws {
         try startAlone()
-        // It would stay on top.
-        Hub.report("working", for: "asks")
-        addTeardownBlock { @MainActor in Hub.report("blocked", for: "asks") }
         app.ask(recording, in: talk)
-        app.start()
         let first = app.buttons.matching(NSPredicate(format: "label CONTAINS ', Needs you, '")).firstMatch
         XCTAssertTrue(waitUntil(timeout: 30) { first.exists && first.label.hasPrefix(talk + ",") })
         let asked = Hub.sent(to: talk).count

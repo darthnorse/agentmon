@@ -11,7 +11,8 @@ private struct Alerts: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .top) {
-                if let alert = app.banner {
+                // In the app tests one would cover what another device's test taps.
+                if let alert = app.banner, !UserDefaults.standard.bool(forKey: "noBanners") {
                     AlertBanner(alert: alert) { Task { await app.open(alert.key) } } onDismiss: { app.dismissBanner() }
                         .padding(.top, 8)
                         .padding(.horizontal, 12)

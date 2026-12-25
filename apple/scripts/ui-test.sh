@@ -69,7 +69,6 @@ done
 wait "${booting[@]}"
 
 status=$(sed -n 's/^status: \([^ ]*\).*/\1/p' "$out/hub.log")
-"$status" asks blocked > /dev/null
 # A test changes a session's status by writing it to a file named after it.
 (while sleep 0.2; do
   for file in "$out"/keys/status/*; do
