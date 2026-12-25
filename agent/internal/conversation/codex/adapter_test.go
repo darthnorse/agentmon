@@ -283,6 +283,7 @@ func TestStopEndsTheCommandsOfThisTurnOnly(t *testing.T) {
 		strings.ReplaceAll(itemIs("started", serving("c4", "null")), "u1", "u2"),
 	)+`read stop; echo "$stop" >log
 read list; echo '{"id":7,"result":{"data":[{"itemId":"c0","processId":"100"},{"itemId":"c1","processId":"101"},{"itemId":"c4","processId":"104"}],"nextCursor":null}}'
+for command in c2 c4; do read end; echo "$end" >>log; done
 `+says(
 		strings.ReplaceAll(itemIs("started", serving("c5", `"105"`)), "u1", "u2"),
 		strings.ReplaceAll(turnEnds("interrupted"), "u1", "u2"),
