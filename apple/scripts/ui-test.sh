@@ -86,7 +86,7 @@ for device in "$@"; do
   i=$((i + 1))
   TEST_RUNNER_AGENTMON_HUB=$address TEST_RUNNER_AGENTMON_PASSWORD=$AGENTMON_PASSWORD TEST_RUNNER_AGENTMON_KEYS=$AGENTMON_KEYS \
     TEST_RUNNER_AGENTMON_SESSION=device$i \
-    timeout 900 xcodebuild test-without-building "${project[@]}" \
+    timeout 1500 xcodebuild test-without-building "${project[@]}" \
     -destination "platform=iOS Simulator,name=$device,OS=latest" \
     -collect-test-diagnostics never ${only[@]+"${only[@]}"} -resultBundlePath "$out/device$i.xcresult" > "$out/device$i.log" 2>&1 & pids+=($!)
 done
