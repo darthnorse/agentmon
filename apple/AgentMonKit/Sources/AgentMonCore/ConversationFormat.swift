@@ -18,6 +18,10 @@ public struct Item: Decodable, Hashable, Sendable, Identifiable {
     public var request: Request?
 
     public var isWaiting: Bool { request.map { $0.outcome == nil } ?? false }
+    /// A /clear that the agent has carried out.
+    public var hasCleared: Bool {
+        kind == .user && !unread && text.trimmingCharacters(in: .whitespacesAndNewlines) == "/clear"
+    }
 
     public struct Step: Decodable, Hashable, Sendable {
         public enum Verb: String, Word { case read, edit, run, search, web, helper, other }

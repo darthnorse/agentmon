@@ -661,10 +661,11 @@ import TestSupport
             var message = Item(id: "m", kind: .user, text: "/clear ")
             message.unread = true
             try await show([lines, message])
-            #expect(!screen.says(text))
+            #expect(!screen.says(text) && screen.says("You: /clear "))
             message.unread = false
             connection.onEvent?(.message(.item(message)))
             try await eventually { self.screen.says(text) }
+            #expect(!screen.says("You: /clear ") && screen.place("Line 1") != nil)
             connection.onEvent?(.message(.item(Item(id: "m", kind: .user, text: "what does /clear do"))))
             try await eventually { !self.screen.says(text) }
         }

@@ -28,7 +28,7 @@ Run `/multi-review --codex` at every logical checkpoint (a finished phase or sel
 
 ## Conventions
 - **Commits:** conventional prefixes (`feat(web):`, `fix(review):`, …). **Never** add a `Co-Authored-By:` / AI-attribution trailer.
-- **`web/src/lib/contracts.ts` hand-mirrors the Go `shared` types** — change one, change the other; a new field must traverse DB → API → contract → UI. `apple/AgentMonKit/Sources/AgentMonCore/Models.swift` mirrors the fields the Apple app reads, `ConversationFormat.swift` the format in `agent/internal/conversation/format.go`, `HubClient.swift` the limits in `shared/upload.go` and `shared/conversation.go`, and `SessionRules.swift` (like `web/src/lib/session-name.ts`) the name rule in `shared/session.go`.
+- **`web/src/lib/contracts.ts` hand-mirrors the Go `shared` types** — change one, change the other; a new field must traverse DB → API → contract → UI. `apple/AgentMonKit/Sources/AgentMonCore/Models.swift` mirrors the fields the Apple app reads, `ConversationFormat.swift` the format in `agent/internal/conversation/format.go` and what counts as a `/clear` (`clears` in `codex/messages.go`), `HubClient.swift` the limits in `shared/upload.go` and `shared/conversation.go`, and `SessionRules.swift` (like `web/src/lib/session-name.ts`) the name rule in `shared/session.go`.
 - **Verdict JSON keys are CAPITALIZED:** the Go `Verdict` struct carries only yaml tags, so `json.Marshal` emits `Findings`/`Unresolved`/… — `parseVerdict` reads those, not lowercase.
 - **Platform requirements fail the gate closed:** `Decide` iterates
   `Project.Requirements` and escalates unless each id is reported `met` in the

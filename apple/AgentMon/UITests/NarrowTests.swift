@@ -122,18 +122,14 @@ import XCTest
     }
 
     func testTheUsageIsWithTheButtonsAtTheSide() throws {
+        try XCTSkipIf(XCUIDevice.shared.hinge == nil)
         try start()
-        guard let hinge = XCUIDevice.shared.hinge else { throw XCTSkip("no hinge") }
-        addTeardownBlock { @MainActor in hinge.angle = 0 }
-        let talk = Hub.conversation
-        app.openConversation(talk)
-        app.messageBox(of: talk).tap()
-        app.typeText("hello")
-        app.buttons["Send to \(talk)"].tap()
+        app.openConversation(Hub.conversation)
+        app.send("hello", to: Hub.conversation)
         let usage = app.buttons.matching(NSPredicate(format: "label CONTAINS 'of this week used'")).firstMatch
         XCTAssertTrue(usage.waitForExistence(timeout: 10))
         XCTAssertEqual(usage.frame.midX, app.buttons["Session"].frame.midX, accuracy: 4)
-        hinge.angle = .pi
+        try makeWide()
         XCTAssertTrue(app.buttons["Layout"].waitForExistence(timeout: 5))
         XCTAssertTrue(usage.waitForExistence(timeout: 5) && usage.isHittable)
     }

@@ -14,8 +14,7 @@ struct EntryView: View {
         case .activity(_, let items): ActivityLine(session: session, items: items, look: look)
         case .message(let item):
             switch item.kind {
-            case .user where !item.unread && item.text.trimmingCharacters(in: .whitespacesAndNewlines) == "/clear":
-                ClearedLine(look: look)
+            case .user where item.hasCleared: ClearedLine(look: look)
             case .user: OwnMessage(text: item.text, isUnread: item.unread, look: look)
             case .text: AgentText(text: item.text, isBeingWritten: isBeingWritten, look: look)
             case .request:
@@ -62,7 +61,6 @@ private struct OwnMessage: View {
     }
 }
 
-/// In place of a /clear that the agent has carried out.
 private struct ClearedLine: View {
     let look: TextLook
 
