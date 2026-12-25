@@ -231,10 +231,11 @@ func TestWhatIsKeptOfAConversationOutlivesTheNextSync(t *testing.T) {
 	w.Sync("dev", marks(path))
 	untilState(t, m, "%1", shared.StateIdle)
 
-	m.Keep("dev", "%1", "one", "plan", "opus")
+	kept := state.Known{ID: "one", Mode: "plan", Model: "opus"}
+	m.Keep("dev", "%1", kept)
 	w.Sync("dev", nil)
-	if id, mode, model := m.Known("dev", "%1"); id != "one" || mode != "plan" || model != "opus" {
-		t.Errorf("known: %q, %q, %q", id, mode, model)
+	if got, _ := m.Known("dev", "%1"); got != kept {
+		t.Errorf("known: %+v", got)
 	}
 }
 

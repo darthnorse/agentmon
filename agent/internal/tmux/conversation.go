@@ -18,6 +18,7 @@ type Mark struct {
 const (
 	agentOption  = "@agentmon_conversation"
 	socketOption = "@agentmon_socket"
+	knownOption  = "@agentmon_known"
 )
 
 // CreateConversation is CreateSession for a conversation. Its pane is never
@@ -52,18 +53,51 @@ func Respawn(ctx context.Context, run Runner, socket, pane, folder, command stri
 	return err
 }
 
-// PaneProcesses lists the processes on the terminal of a pane.
-func PaneProcesses(ctx context.Context, run Runner, socket, pane string) ([]int, error) {
+// Remember keeps a text on a pane for as long as there is the pane. An empty one
+// removes it. Discovery gives it back.
+func Remember(ctx context.Context, run Runner, socket, pane, known string) error {
+	args := with(socketArgs(socket), "set-option", "-p", "-t", pane, knownOption, known)
+	if known == "" {
+		args = with(socketArgs(socket), "set-option", "-p", "-u", "-t", pane, knownOption)
+	}
+	_, err := run(ctx, args...)
+	return err
+}
+
+// Foreground is the process group that has the terminal of a pane. A program that a
+// shell starts there gets one of its own, so another one has another number.
+func Foreground(ctx context.Context, run Runner, socket, pane string) (string, error) {
+	groups, err := onTerminal(ctx, run, socket, pane, "tpgid=")
+	if err != nil {
+		return "", err
+	}
+	if len(groups) == 0 {
+		return "", fmt.Errorf("no process in pane %s", pane)
+	}
+	return groups[0], nil
+}
+
+// onTerminal is what ps says of each process on the terminal of a pane.
+func onTerminal(ctx context.Context, run Runner, socket, pane, field string) ([]string, error) {
 	terminal, err := run(ctx, with(socketArgs(socket), "display-message", "-p", "-t", pane, "#{pane_tty}")...)
 	if err != nil {
 		return nil, err
 	}
-	list, err := exec.CommandContext(ctx, "ps", "-o", "pid=", "-t", string(bytes.TrimSpace(terminal))).Output()
+	list, err := exec.CommandContext(ctx, "ps", "-o", field, "-t", string(bytes.TrimSpace(terminal))).Output()
 	if err != nil {
 		return nil, fmt.Errorf("ps: %w", err)
 	}
+	return strings.Fields(string(list)), nil
+}
+
+// PaneProcesses lists the processes on the terminal of a pane.
+func PaneProcesses(ctx context.Context, run Runner, socket, pane string) ([]int, error) {
+	list, err := onTerminal(ctx, run, socket, pane, "pid=")
+	if err != nil {
+		return nil, err
+	}
 	var processes []int
-	for _, field := range strings.Fields(string(list)) {
+	for _, field := range list {
 		pid, err := strconv.Atoi(field)
 		if err != nil {
 			return nil, err

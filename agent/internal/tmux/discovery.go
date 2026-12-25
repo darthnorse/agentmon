@@ -40,7 +40,8 @@ type DiscoverOpts struct {
 type Discovery struct {
 	Sessions      []shared.Session
 	Partial       bool
-	Conversations map[string]Mark // by pane id
+	Conversations map[string]Mark   // by pane id
+	Known         map[string]string // what Remember has put on panes, by pane id
 }
 
 // paneFmt lists, per pane, the owning window's id/index/name/active flag and the
@@ -51,7 +52,7 @@ const paneFmt = "#{window_id}" + fieldSep + "#{window_index}" + fieldSep +
 	"#{pane_id}" + fieldSep + "#{pane_current_command}" + fieldSep +
 	"#{pane_current_path}" + fieldSep + "#{pane_active}" + fieldSep +
 	"#{pane_width}" + fieldSep + "#{pane_height}" + fieldSep +
-	"#{" + agentOption + "}" + fieldSep + "#{" + socketOption + "}"
+	"#{" + agentOption + "}" + fieldSep + "#{" + socketOption + "}" + fieldSep + "#{" + knownOption + "}"
 
 // Discover returns the live session tree for one target. A target whose tmux
 // server is not running yields an empty (non-nil) slice, not an error.
@@ -77,7 +78,7 @@ func DiscoverDetailed(ctx context.Context, run Runner, opts DiscoverOpts) (Disco
 	sizedBy := ordinaryClients(ctx, run, base)
 	sessions := []shared.Session{}
 	partial := false
-	conversations := map[string]Mark{}
+	conversations, known := map[string]Mark{}, map[string]string{}
 	for _, line := range nonEmptyLines(sessOut) {
 		f, err := splitFields(line, 2)
 		if err != nil {
@@ -90,7 +91,7 @@ func DiscoverDetailed(ctx context.Context, run Runner, opts DiscoverOpts) (Disco
 			continue
 		}
 		sid, name := f[0], unescapeName(f[1])
-		windows, cwd, command, panesPartial, err := discoverPanes(ctx, run, base, sid, conversations)
+		windows, cwd, command, panesPartial, err := discoverPanes(ctx, run, base, sid, conversations, known)
 		if err != nil {
 			return Discovery{}, err
 		}
@@ -105,7 +106,7 @@ func DiscoverDetailed(ctx context.Context, run Runner, opts DiscoverOpts) (Disco
 			SizedBy: sizedBy[sid],
 		})
 	}
-	return Discovery{Sessions: sessions, Partial: partial, Conversations: conversations}, nil
+	return Discovery{Sessions: sessions, Partial: partial, Conversations: conversations, Known: known}, nil
 }
 
 // ordinaryClients counts non-control-mode clients (e.g. an SSH terminal) per
@@ -130,15 +131,16 @@ func ordinaryClients(ctx context.Context, run Runner, base []string) map[string]
 // discoverPanes runs one `list-panes -s` for the session and assembles its
 // windows (first-seen order, which follows tmux's window-index order) along with
 // the session-level cwd/command taken from the active window's active pane. It
-// adds the panes that are conversations to conversations.
-func discoverPanes(ctx context.Context, run Runner, base []string, sessionID string, conversations map[string]Mark) (windows []shared.Window, sessCwd, sessCommand string, partial bool, err error) {
+// adds the panes that are conversations to conversations, and what is remembered of
+// a pane to known.
+func discoverPanes(ctx context.Context, run Runner, base []string, sessionID string, conversations map[string]Mark, known map[string]string) (windows []shared.Window, sessCwd, sessCommand string, partial bool, err error) {
 	out, err := run(ctx, with(base, "list-panes", "-s", "-t", sessionID, "-F", paneFmt)...)
 	if err != nil {
 		return nil, "", "", false, err
 	}
 	pos := map[string]int{} // window_id → index in windows
 	for _, line := range nonEmptyLines(out) {
-		f, err := splitFields(line, 12)
+		f, err := splitFields(line, 13)
 		if err != nil {
 			// Skip (but log) a single malformed pane record rather than dropping the
 			// whole session — see the session-loop rationale above.
@@ -153,6 +155,9 @@ func discoverPanes(ctx context.Context, run Runner, base []string, sessionID str
 		mark := Mark{Agent: f[10], Socket: f[11]}
 		if mark.Agent != "" {
 			conversations[pid] = mark
+		}
+		if f[12] != "" {
+			known[pid] = f[12]
 		}
 		i, seen := pos[wid]
 		if !seen {

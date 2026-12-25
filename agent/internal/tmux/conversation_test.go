@@ -83,7 +83,7 @@ func TestCreateConversationArguments(t *testing.T) {
 
 func TestPanesOfATmuxWithoutTheMarks(t *testing.T) {
 	run := fakeRunner(t, p("$1", "proj")+"\n", map[string]string{
-		"$1": p("@1", "0", "main", "1", "%0", "zsh", "/srv", "1", "80", "24", "", "") + "\n",
+		"$1": p("@1", "0", "main", "1", "%0", "zsh", "/srv", "1", "80", "24", "", "", "") + "\n",
 	}, nil)
 	found, err := DiscoverDetailed(context.Background(), run, DiscoverOpts{})
 	if err != nil || found.Partial || len(found.Conversations) != 0 {

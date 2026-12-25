@@ -55,7 +55,9 @@ func discoverOpts(cfg config.Config, t config.Target) tmux.DiscoverOpts {
 // a nil machine leaves every session with StateUnknown (hooks disabled).
 // sizers adds the agent's own size-imposing connections to each session's SizedBy.
 // watcher, unless nil, is told which panes are conversations.
-func SessionsHandler(cfg config.Config, discover Discoverer, m *state.Machine, sizers *Sizers, watcher *conversation.Watcher, conversations Conversations) http.HandlerFunc {
+// run keeps what the machine knows of the terminals on their panes.
+func SessionsHandler(cfg config.Config, discover Discoverer, run tmux.Runner, m *state.Machine, sizers *Sizers, watcher *conversation.Watcher, conversations Conversations) http.HandlerFunc {
+	memory := memory{run: run, m: m, read: map[string]bool{}}
 	return func(w http.ResponseWriter, r *http.Request) {
 		t, ok := cfg.ResolveTarget(r.URL.Query().Get("target"))
 		if !ok {
@@ -84,6 +86,9 @@ func SessionsHandler(cfg config.Config, discover Discoverer, m *state.Machine, s
 			} else {
 				watcher.Sync(t.Label, discovery.Conversations)
 			}
+		}
+		if m != nil {
+			memory.update(ctx, t, discovery)
 		}
 		stampState(m, t.Label, sessions, conversations)
 		for i := range sessions {

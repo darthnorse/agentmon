@@ -128,7 +128,7 @@ func (c Conversations) view(ctx context.Context, run tmux.Runner, m *state.Machi
 			return err
 		}
 		watcher.Drop(opts.TargetLabel, pane) // or its last report could replace what is kept
-		m.Keep(opts.TargetLabel, pane, start.ID, start.Mode, start.Model)
+		m.Keep(opts.TargetLabel, pane, state.Known{ID: start.ID, Mode: start.Mode, Model: start.Model})
 		return nil
 	}
 
@@ -179,18 +179,17 @@ func (c Conversations) fromTerminal(m *state.Machine, target string, session sha
 	if pane.Conversation != "" || !isAgent(pane.Command) {
 		return refuse("Neither Claude nor Codex runs in this terminal.")
 	}
-	id, mode, model := m.Known(target, pane.ID)
-	s, _ := m.Pane(target, pane.ID)
-	if id == "" || agents[pane.Command].startIsHeard && s == shared.StateUnknown {
+	known := knownOf(m, target, pane)
+	if known.ID == "" {
 		return shared.Pane{}, conversation.Start{}, errUnknownID
 	}
 	if !slices.Contains(c.Found(), pane.Command) {
 		return refuse(pane.Command + " was not found on this host")
 	}
 	if agents[pane.Command].asksFirst == "" {
-		mode = ""
+		known.Mode = ""
 	}
-	return pane, conversation.Start{ID: id, Folder: pane.Cwd, Model: model, Mode: mode}, nil
+	return pane, conversation.Start{ID: known.ID, Folder: pane.Cwd, Model: known.Model, Mode: known.Mode}, nil
 }
 
 // terminalCommand leaves a login shell when the program ends. The program runs

@@ -38,6 +38,7 @@ type viewHost struct {
 	watcher       *conversation.Watcher
 	conversations Conversations
 	respawns      atomic.Int32
+	remembered    atomic.Int32 // how often
 	view, list    http.Handler
 }
 
@@ -98,7 +99,7 @@ func (h *viewHost) serve() {
 	h.view = ViewHandler(cfg, h.run, h.machine, h.watcher, h.conversations)
 	h.list = SessionsHandler(cfg, func(ctx context.Context, opts tmux.DiscoverOpts) (tmux.Discovery, error) {
 		return tmux.DiscoverDetailed(ctx, h.run, opts)
-	}, h.machine, nil, h.watcher, h.conversations)
+	}, h.run, h.machine, nil, h.watcher, h.conversations)
 }
 
 func (h *viewHost) listed() shared.Session {
@@ -115,6 +116,9 @@ func (h *viewHost) listed() shared.Session {
 func (h *viewHost) run(ctx context.Context, args ...string) ([]byte, error) {
 	if slices.Contains(args, "respawn-pane") {
 		h.respawns.Add(1)
+	}
+	if slices.Contains(args, "@agentmon_known") {
+		h.remembered.Add(1)
 	}
 	cmd := exec.CommandContext(ctx, "tmux", args...)
 	cmd.Env = []string{
@@ -502,6 +506,142 @@ func TestAnotherCodexInTheTerminalIsLeftAlone(t *testing.T) {
 	runs("codex")
 }
 
+// newAgent takes the place of the agent, as after an update.
+func (h *viewHost) newAgent() {
+	h.machine = state.New(nil)
+	h.watcher = conversation.NewWatcher(h.machine)
+	h.serve()
+}
+
+// inTerminal makes s a terminal in which a shell runs this.
+func (h *viewHost) inTerminal(command string) {
+	h.t.Helper()
+	h.tmux("new-session", "-d", "-s", "s", "-x", "300", "-c", h.folder)
+	h.types(command)
+}
+
+// types runs a command in the shell of s, and waits for the program.
+func (h *viewHost) types(command string) {
+	h.t.Helper()
+	h.tmux("send-keys", "-t", "=s:", command, "Enter")
+	h.untilRuns(strings.Fields(command)[0])
+}
+
+func (h *viewHost) quits() {
+	h.t.Helper()
+	h.tmux("send-keys", "-t", "=s:", "C-d")
+	h.untilRuns("bash")
+}
+
+func (h *viewHost) untilRuns(program string) {
+	h.t.Helper()
+	conversationtest.Eventually(h.t, program, func() bool { return h.pane("pane_current_command") == program })
+}
+
+func (h *viewHost) hears(e state.Event) {
+	h.t.Helper()
+	e.Target, e.Pane = "default", h.pane("pane_id")
+	h.machine.Apply(e)
+}
+
+func TestATerminalIsStillKnownToANewAgent(t *testing.T) {
+	t.Parallel()
+	for program, want := range map[string]state.Known{
+		"claude": {ID: "one", Mode: "acceptEdits", Model: "opus[1m]"},
+		"codex":  {ID: "one", Mode: "default", Model: "codex-big"},
+	} {
+		t.Run(program, func(t *testing.T) {
+			t.Parallel()
+			h := newViewHost(t)
+			h.inTerminal(program)
+			h.hears(state.Event{Name: "SessionStart", ClaudeSessionID: "none"})
+			h.listed()
+			h.hears(state.Event{Name: "Stop", ClaudeSessionID: want.ID, Mode: want.Mode, Model: want.Model})
+			before := h.listed()
+			h.newAgent()
+			if now := h.listed(); !now.CanConverse || now.Mode != before.Mode || now.State != shared.StateUnknown {
+				t.Errorf("listed %+v, was %+v", now, before)
+			}
+			if got, _ := h.machine.Known("default", h.pane("pane_id")); got != want {
+				t.Errorf("known: %+v, want %+v", got, want)
+			}
+			h.refused(toConversation, http.StatusConflict, "AgentMon does not know whether the agent is working.")
+		})
+	}
+}
+
+func TestWhatIsKnownIsWrittenOnlyWhenItChanges(t *testing.T) {
+	t.Parallel()
+	h := newViewHost(t)
+	h.inTerminal("claude")
+	for i, step := range []struct {
+		event  state.Event
+		writes int32
+	}{
+		{state.Event{Name: "SessionStart", ClaudeSessionID: "one"}, 1},
+		{state.Event{Name: "UserPromptSubmit", ClaudeSessionID: "one", Mode: "plan"}, 2},
+		{state.Event{Name: "PreToolUse", ClaudeSessionID: "one", Mode: "plan"}, 2},
+		{state.Event{Name: "Stop", ClaudeSessionID: "one"}, 2},
+		{state.Event{Name: "SessionEnd", ClaudeSessionID: "one"}, 3},
+	} {
+		h.hears(step.event)
+		h.listed()
+		h.listed()
+		if got := h.remembered.Load(); got != step.writes {
+			t.Errorf("%d: written %d times, want %d", i, got, step.writes)
+		}
+	}
+	if left := h.tmux("show-options", "-p", "-t", "=s:"); left != "" {
+		t.Errorf("left on the pane: %s", left)
+	}
+}
+
+func TestANewAgentDoesNotTakeOneProgramForAnother(t *testing.T) {
+	t.Parallel()
+	for first, second := range map[string]string{"claude": "claude", "codex": "codex", "claude ": "codex"} {
+		t.Run(first+" then "+second, func(t *testing.T) {
+			t.Parallel()
+			h := newViewHost(t)
+			h.inTerminal(first)
+			h.hears(state.Event{Name: "Stop", ClaudeSessionID: "one"})
+			if !h.listed().CanConverse {
+				t.Error("the first cannot converse")
+			}
+			h.newAgent()
+			h.quits()
+			h.types(second)
+			for range 2 {
+				if h.listed().CanConverse {
+					t.Errorf("the second is taken for the first")
+				}
+			}
+			h.refused(stopForAConversation, http.StatusConflict, unknownConversation)
+		})
+	}
+}
+
+func TestWhatIsKnownGoesWithTheTerminal(t *testing.T) {
+	t.Parallel()
+	h := newViewHost(t)
+	id := talked(h.converse("claude", conversation.Start{Mode: "plan"})).Now().ID
+	h.switched(toTerminal)
+	h.untilShown("resume " + id)
+	h.hears(state.Event{Name: "SessionStart", ClaudeSessionID: id})
+	h.listed()
+	h.newAgent()
+	if !h.listed().CanConverse {
+		t.Error("it cannot converse")
+	}
+	h.switched(stopForAConversation)
+	if now := h.connect().Now(); now.ID != id || now.Mode != "plan" {
+		t.Errorf("started %+v", now.Start)
+	}
+	h.listed()
+	if left := h.tmux("show-options", "-pqv", "-t", "=s:", "@agentmon_known"); left != "" {
+		t.Errorf("left on the pane: %s", left)
+	}
+}
+
 func TestNothingIsReportedAfterTheSwitch(t *testing.T) {
 	t.Parallel()
 	for body, kept := range map[string]string{toTerminal: "1", toConversation: ""} {
@@ -544,8 +684,8 @@ func TestNothingIsReportedAfterTheSwitch(t *testing.T) {
 				t.Errorf("the state was %+v, is %+v", before, now)
 			}
 			h.listed()
-			if id, _, _ := h.machine.Known("default", h.pane("pane_id")); id != kept {
-				t.Errorf("known: %q, want %q", id, kept)
+			if got, _ := h.machine.Known("default", h.pane("pane_id")); got.ID != kept {
+				t.Errorf("known: %+v, want %q", got, kept)
 			}
 		})
 	}
@@ -806,7 +946,7 @@ func TestWhichTerminalsCanConverse(t *testing.T) {
 				c.change(&session)
 			}
 			if c.kept {
-				m.Keep("default", "%1", "one", "plan", "opus")
+				m.Keep("default", "%1", state.Known{ID: "one", Mode: "plan", Model: "opus"})
 			}
 			for _, event := range c.events {
 				event.Target, event.Pane = "default", "%1"

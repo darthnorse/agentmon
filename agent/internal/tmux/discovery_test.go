@@ -129,9 +129,9 @@ func TestDiscoverGroupsPanesIntoWindowsInOrder(t *testing.T) {
 	panes := map[string]string{
 		"$1": strings.Join([]string{
 			// window_id windex wname wactive  pane_id pcmd pcwd pactive width height
-			p("@1", "0", "main", "1", "%0", "zsh", "/home/dev/proj", "1", "80", "24", "", ""),
-			p("@1", "0", "main", "1", "%1", "vim", "/home/dev/proj", "0", "80", "24", "", ""),
-			p("@2", "1", "logs", "0", "%2", "tail", "/var/log", "1", "80", "24", "", ""),
+			p("@1", "0", "main", "1", "%0", "zsh", "/home/dev/proj", "1", "80", "24", "", "", ""),
+			p("@1", "0", "main", "1", "%1", "vim", "/home/dev/proj", "0", "80", "24", "", "", ""),
+			p("@2", "1", "logs", "0", "%2", "tail", "/var/log", "1", "80", "24", "", "", ""),
 		}, "\n") + "\n",
 	}
 	got, err := Discover(context.Background(), fakeRunner(t, sessions, panes, nil),
@@ -161,8 +161,8 @@ func TestDiscoverSessionCwdCommandFromActivePane(t *testing.T) {
 	sessions := p("$1", "proj") + "\n"
 	panes := map[string]string{
 		"$1": strings.Join([]string{
-			p("@1", "0", "main", "0", "%0", "zsh", "/home/dev/inactive", "1", "80", "24", "", ""),
-			p("@2", "1", "logs", "1", "%2", "claude", "/home/dev/active", "1", "80", "24", "", ""),
+			p("@1", "0", "main", "0", "%0", "zsh", "/home/dev/inactive", "1", "80", "24", "", "", ""),
+			p("@2", "1", "logs", "1", "%2", "claude", "/home/dev/active", "1", "80", "24", "", "", ""),
 		}, "\n") + "\n",
 	}
 	got, _ := Discover(context.Background(), fakeRunner(t, sessions, panes, nil),
@@ -175,7 +175,7 @@ func TestDiscoverSessionCwdCommandFromActivePane(t *testing.T) {
 func TestDiscoverSessionFallsBackToFirstPaneWhenNoActiveFlag(t *testing.T) {
 	sessions := p("$1", "proj") + "\n"
 	panes := map[string]string{
-		"$1": p("@1", "0", "main", "0", "%0", "bash", "/srv/app", "0", "80", "24", "", "") + "\n",
+		"$1": p("@1", "0", "main", "0", "%0", "bash", "/srv/app", "0", "80", "24", "", "", "") + "\n",
 	}
 	got, _ := Discover(context.Background(), fakeRunner(t, sessions, panes, nil),
 		DiscoverOpts{ServerID: "srv", TargetLabel: "default"})
@@ -187,8 +187,8 @@ func TestDiscoverSessionFallsBackToFirstPaneWhenNoActiveFlag(t *testing.T) {
 func TestDiscoverStampsServerTargetAndHandlesMultipleSessions(t *testing.T) {
 	sessions := p("$1", "alpha") + "\n" + p("$2", "beta") + "\n"
 	panes := map[string]string{
-		"$1": p("@1", "0", "w", "1", "%0", "zsh", "/a", "1", "80", "24", "", "") + "\n",
-		"$2": p("@2", "0", "w", "1", "%1", "zsh", "/b", "1", "80", "24", "", "") + "\n",
+		"$1": p("@1", "0", "w", "1", "%0", "zsh", "/a", "1", "80", "24", "", "", "") + "\n",
+		"$2": p("@2", "0", "w", "1", "%1", "zsh", "/b", "1", "80", "24", "", "", "") + "\n",
 	}
 	got, _ := Discover(context.Background(), fakeRunner(t, sessions, panes, nil),
 		DiscoverOpts{ServerID: "server-a", TargetLabel: "default"})
@@ -210,7 +210,7 @@ func TestDiscoverDecodesEscapedNames(t *testing.T) {
 	// (session_name, window_name) but emits pane_current_path raw.
 	sessions := p("$1", pe(`proj a\b`)) + "\n"
 	panes := map[string]string{
-		"$1": p("@1", "0", pe(`win x\y`), "1", "%0", "bash", `/home/dev/a\b`, "1", "80", "24", "", "") + "\n",
+		"$1": p("@1", "0", pe(`win x\y`), "1", "%0", "bash", `/home/dev/a\b`, "1", "80", "24", "", "", "") + "\n",
 	}
 	got, err := Discover(context.Background(), fakeRunner(t, sessions, panes, nil),
 		DiscoverOpts{ServerID: "srv", TargetLabel: "default"})
@@ -239,8 +239,8 @@ func TestDiscoverSkipsMalformedPaneRecord(t *testing.T) {
 	sessions := p("$1", "proj") + "\n"
 	panes := map[string]string{
 		"$1": strings.Join([]string{
-			p("@1", "0", "main", "1", "%0", "bash", `/weird`+delimToken+`path`, "1", "80", "24", "", ""), // malformed: 13 fields
-			p("@1", "0", "main", "1", "%1", "vim", "/home/dev", "1", "80", "24", "", ""),                 // well-formed
+			p("@1", "0", "main", "1", "%0", "bash", `/weird`+delimToken+`path`, "1", "80", "24", "", "", ""), // malformed: 14 fields
+			p("@1", "0", "main", "1", "%1", "vim", "/home/dev", "1", "80", "24", "", "", ""),                 // well-formed
 		}, "\n") + "\n",
 	}
 	result, err := DiscoverDetailed(context.Background(), fakeRunner(t, sessions, panes, nil),
@@ -265,7 +265,7 @@ func TestDiscoverSkipsMalformedSessionRecord(t *testing.T) {
 	// survive (one bad session name does not blind the operator to all others).
 	sessions := p("$1", "good") + "\n" + ("$2" + delimToken + "na" + delimToken + "me") + "\n" // 2nd: 3 fields
 	panes := map[string]string{
-		"$1": p("@1", "0", "w", "1", "%0", "bash", "/a", "1", "80", "24", "", "") + "\n",
+		"$1": p("@1", "0", "w", "1", "%0", "bash", "/a", "1", "80", "24", "", "", "") + "\n",
 	}
 	result, err := DiscoverDetailed(context.Background(), fakeRunner(t, sessions, panes, nil),
 		DiscoverOpts{ServerID: "srv", TargetLabel: "default"})
@@ -292,8 +292,8 @@ func withClients(run Runner, clients string, err error) Runner {
 
 func TestDiscoverReportsPaneSize(t *testing.T) {
 	panes := map[string]string{"$1": strings.Join([]string{
-		p("@1", "0", "w", "1", "%0", "zsh", "/a", "1", "120", "40", "", ""),
-		p("@1", "0", "w", "1", "%1", "zsh", "/a", "0", "", "", "", ""),
+		p("@1", "0", "w", "1", "%0", "zsh", "/a", "1", "120", "40", "", "", ""),
+		p("@1", "0", "w", "1", "%1", "zsh", "/a", "0", "", "", "", "", ""),
 	}, "\n") + "\n"}
 	got, err := Discover(context.Background(), fakeRunner(t, p("$1", "proj")+"\n", panes, nil), DiscoverOpts{})
 	if err != nil {
@@ -310,8 +310,8 @@ func TestDiscoverReportsPaneSize(t *testing.T) {
 
 func twoSessions(t *testing.T) Runner {
 	return fakeRunner(t, p("$1", "alpha")+"\n"+p("$2", "beta")+"\n", map[string]string{
-		"$1": p("@1", "0", "w", "1", "%0", "zsh", "/a", "1", "80", "24", "", "") + "\n",
-		"$2": p("@2", "0", "w", "1", "%1", "zsh", "/b", "1", "80", "24", "", "") + "\n",
+		"$1": p("@1", "0", "w", "1", "%0", "zsh", "/a", "1", "80", "24", "", "", "") + "\n",
+		"$2": p("@2", "0", "w", "1", "%1", "zsh", "/b", "1", "80", "24", "", "", "") + "\n",
 	}, nil)
 }
 

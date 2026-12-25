@@ -35,18 +35,24 @@ type Reported struct {
 	Since          time.Time // when the state began
 }
 
+// Known is what can be told of the conversation in a terminal.
+type Known struct {
+	ID          string
+	Mode, Model string // from the last event with this ID that had them
+}
+
 type paneState struct {
-	Reported        bool         // by a conversation: hook events do not count
-	Seen            bool         // the program, since Keep: the login shell comes first
-	State           shared.State // "" until the first hook event after Keep
-	LastEvent       string
-	ClaudeSessionID string
-	Mode, Model     string // from the last event of this ClaudeSessionID that had them
-	Epoch           string
-	TransitionSeq   uint64
-	DoneSeq         uint64
-	ChangedAt       time.Time
-	UpdatedAt       time.Time
+	Reported      bool         // by a conversation: hook events do not count
+	Seen          bool         // the program, since Keep: the login shell comes first
+	Heard         bool         // from the program that runs, since Keep
+	State         shared.State // "" until the first hook event after Keep or Restore
+	LastEvent     string
+	Known         Known
+	Epoch         string
+	TransitionSeq uint64
+	DoneSeq       uint64
+	ChangedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 type key struct{ target, pane string }
@@ -123,12 +129,11 @@ func (m *Machine) Apply(ev Event) (shared.State, bool) {
 	}
 	ps.State = next
 	ps.LastEvent = ev.Name
-	if ev.ClaudeSessionID != ps.ClaudeSessionID {
-		ps.Mode, ps.Model = "", ""
+	if ev.ClaudeSessionID != ps.Known.ID {
+		ps.Known = Known{ID: ev.ClaudeSessionID}
 	}
-	ps.Seen = true
-	ps.ClaudeSessionID = ev.ClaudeSessionID
-	ps.Mode, ps.Model = cmp.Or(ev.Mode, ps.Mode), cmp.Or(ev.Model, ps.Model)
+	ps.Seen, ps.Heard = true, ps.Heard || ok
+	ps.Known.Mode, ps.Known.Model = cmp.Or(ev.Mode, ps.Known.Mode), cmp.Or(ev.Model, ps.Known.Model)
 	ps.Epoch = ev.Epoch
 	ps.UpdatedAt = at
 	m.panes[k] = ps
@@ -141,13 +146,13 @@ func (m *Machine) Report(target, pane string, s Reported) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.panes[key{target, pane}] = paneState{
-		Reported:        true,
-		State:           s.State,
-		ClaudeSessionID: s.ID,
-		TransitionSeq:   s.Changes,
-		DoneSeq:         s.Turns,
-		ChangedAt:       s.Since,
-		UpdatedAt:       m.now(),
+		Reported:      true,
+		State:         s.State,
+		Known:         Known{ID: s.ID},
+		TransitionSeq: s.Changes,
+		DoneSeq:       s.Turns,
+		ChangedAt:     s.Since,
+		UpdatedAt:     m.now(),
 	}
 }
 
@@ -164,28 +169,40 @@ func (m *Machine) Forget(target, pane string) {
 // Keep is for a pane whose conversation goes on in a terminal. What it was is
 // Known until hooks say otherwise, as Claude tells its mode only with the first
 // message. The pane has no state until then, and without hooks it never gets one.
-func (m *Machine) Keep(target, pane, id, mode, model string) {
+func (m *Machine) Keep(target, pane string, known Known) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	k := key{target, pane}
 	delete(m.panes, k)
-	if id != "" {
-		m.panes[k] = paneState{ClaudeSessionID: id, Mode: mode, Model: model, UpdatedAt: m.now()}
+	if known.ID != "" {
+		m.panes[k] = paneState{Known: known, UpdatedAt: m.now()}
 	}
 }
 
-// Known is what hooks, or Keep, said last about the conversation in a terminal.
-// The mode can be out of date, as a change is only told with the next event. All
-// are empty for a pane that is a conversation here, and once the program has left:
-// Codex does not tell that it ends, nor before its first message that it runs.
-func (m *Machine) Known(target, pane string) (id, mode, model string) {
+// Restore is for a pane whose program an earlier agent has heard, and still runs.
+// What the pane has said to this one counts more.
+func (m *Machine) Restore(target, pane string, known Known) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	k := key{target, pane}
+	if _, there := m.panes[k]; !there {
+		m.panes[k] = paneState{Known: known, Seen: true, Heard: true, UpdatedAt: m.now()}
+	}
+}
+
+// Known is what hooks, Keep or Restore said last about the conversation in a
+// terminal, and whether the program that runs there has been heard. The mode can be
+// out of date, as a change is only told with the next event. Nothing is known of a
+// pane that is a conversation here, and once the program has left: Codex does not
+// tell that it ends, nor before its first message that it runs.
+func (m *Machine) Known(target, pane string) (known Known, heard bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	ps := m.panes[key{target, pane}]
 	if ps.Reported {
-		return "", "", ""
+		return Known{}, false
 	}
-	return ps.ClaudeSessionID, ps.Mode, ps.Model
+	return ps.Known, ps.Heard
 }
 
 // Pane returns the current state for one pane (ok=false if never seen).
@@ -234,7 +251,7 @@ func (m *Machine) Reconcile(target string, live map[string]bool, observedBefore 
 			ps.Seen = true
 			m.panes[k] = ps
 		case ps.Seen:
-			ps.ClaudeSessionID, ps.Mode, ps.Model = "", "", ""
+			ps.Known = Known{}
 			m.panes[k] = ps
 		}
 	}
@@ -253,7 +270,7 @@ func (m *Machine) Snapshot(target string) []shared.PaneState {
 		out = append(out, shared.PaneState{
 			Target: k.target, Pane: k.pane, State: ps.State,
 			TransitionSeq: ps.TransitionSeq, DoneSeq: ps.DoneSeq,
-			Epoch: ps.Epoch, ClaudeSessionID: ps.ClaudeSessionID,
+			Epoch: ps.Epoch, ClaudeSessionID: ps.Known.ID,
 			LastChangeAt: ps.ChangedAt,
 		})
 	}

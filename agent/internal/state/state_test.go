@@ -274,8 +274,8 @@ func TestKnownIsWhatHooksSaidLast(t *testing.T) {
 	} {
 		step.event.Target, step.event.Pane = "dev", "%0"
 		m.Apply(step.event)
-		if id, mode, model := m.Known("dev", "%0"); id != step.id || mode != step.mode || model != step.model {
-			t.Errorf("after %+v: %q, %q, %q", step.event, id, mode, model)
+		if got, _ := m.Known("dev", "%0"); got != (Known{step.id, step.mode, step.model}) {
+			t.Errorf("after %+v: %+v", step.event, got)
 		}
 	}
 }
@@ -285,8 +285,8 @@ func TestAConversationIsNotKnownFromHooks(t *testing.T) {
 	m.Apply(Event{Target: "dev", Pane: "%0", Name: "Stop", ClaudeSessionID: "one", Mode: "plan", Model: "opus"})
 	m.Report("dev", "%0", Reported{State: shared.StateIdle, ID: "one"})
 	m.Apply(Event{Target: "dev", Pane: "%0", Name: "Stop", ClaudeSessionID: "one", Mode: "plan", Model: "opus"})
-	if id, mode, model := m.Known("dev", "%0"); id+mode+model != "" {
-		t.Errorf("known: %q, %q, %q", id, mode, model)
+	if got, _ := m.Known("dev", "%0"); got != (Known{}) {
+		t.Errorf("known: %+v", got)
 	}
 }
 
@@ -308,7 +308,7 @@ func TestKeptIsKnownUntilHooksSayOtherwise(t *testing.T) {
 			m := New(fixedNow())
 			m.Apply(Event{Target: "dev", Pane: "%0", Name: "Stop", ClaudeSessionID: "old", Mode: "acceptEdits", Model: "haiku"})
 			m.Report("dev", "%0", Reported{State: shared.StateDone, Turns: 3, Changes: 7, ID: "one"})
-			m.Keep("dev", "%0", c.keep, "plan", "opus")
+			m.Keep("dev", "%0", Known{c.keep, "plan", "opus"})
 			if got := m.Snapshot("dev"); len(got) != 0 {
 				t.Errorf("snapshot = %+v", got)
 			}
@@ -322,8 +322,8 @@ func TestKeptIsKnownUntilHooksSayOtherwise(t *testing.T) {
 				c.event.Target, c.event.Pane = "dev", "%0"
 				m.Apply(c.event)
 			}
-			if id, mode, model := m.Known("dev", "%0"); id != c.id || mode != c.mode || model != c.model {
-				t.Errorf("known: %q, %q, %q", id, mode, model)
+			if got, _ := m.Known("dev", "%0"); got != (Known{c.id, c.mode, c.model}) {
+				t.Errorf("known: %+v", got)
 			}
 			if c.event.Name == "SessionStart" {
 				if got := m.Snapshot("dev"); len(got) != 1 || got[0].State != shared.StateIdle || got[0].TransitionSeq != 1 || got[0].DoneSeq != 0 {
@@ -343,7 +343,7 @@ func TestNothingIsKnownOnceTheProgramHasLeft(t *testing.T) {
 			m.Apply(Event{Target: "dev", Pane: "%0", Name: "Stop", ClaudeSessionID: id, Mode: mode, At: at(second)})
 		}
 	}
-	keep := func(m *Machine) { m.Keep("dev", "%0", "one", "plan", "opus") } // at 0
+	keep := func(m *Machine) { m.Keep("dev", "%0", Known{"one", "plan", "opus"}) } // at 0
 	listing := func(second int, live map[string]bool) func(*Machine) {
 		return func(m *Machine) {
 			before := m.Snapshot("")
@@ -380,8 +380,8 @@ func TestNothingIsKnownOnceTheProgramHasLeft(t *testing.T) {
 			for _, step := range c.steps {
 				step(m)
 			}
-			if id, mode, _ := m.Known("dev", "%0"); id != c.id || mode != c.mode {
-				t.Errorf("known: %q, %q, want %q, %q", id, mode, c.id, c.mode)
+			if got, _ := m.Known("dev", "%0"); got.ID != c.id || got.Mode != c.mode {
+				t.Errorf("known: %+v, want %q, %q", got, c.id, c.mode)
 			}
 		})
 	}
