@@ -160,11 +160,8 @@ struct MessageList: View {
         if isAtEnd { newest = rows.count + Rows.page } else { first = earlier }
     }
 
-    /// What the agent does now, and nil unless it works.
-    var working: String? { session.isWorking ? doing(session.items) ?? "Working" : nil }
-
     var line: String? {
-        let parts = [working, session.state.flatMap { runningTasks($0.runningTasks.count) }].compactMap(\.self)
+        let parts = [session.isWorking ? "Working" : nil, session.state.flatMap { runningTasks($0.runningTasks.count) }].compactMap(\.self)
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 

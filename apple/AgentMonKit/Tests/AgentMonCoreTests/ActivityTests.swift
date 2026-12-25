@@ -275,13 +275,6 @@ private func request(
             summary([step(.run, "a"), step(.run, "make", .running), step(.read, "b")]) == "Ran a, read b, running make")
     }
 
-    /// The host has it as running until it is allowed.
-    @Test(arguments: [nil, "deny", "refused"]) func whatWasNotAllowedIsNotWhatGoesOn(outcome: String?) {
-        let asked = [step(.run, "rm -rf /", .running), request("ask", .command, outcome, command: "rm -rf /")]
-        #expect(doing(asked) == nil)
-        #expect(doing([step(.run, "make", .running)] + asked) == "Running make")
-    }
-
     @Test func aLongCommandLeavesRoomForTheRest() {
         let line = summary([step(.run, "cat <<EOF\n" + String(repeating: "x ", count: 500), .failed), step(.read, "a")])
         #expect(line.hasPrefix("Ran cat <<EOF x x"))

@@ -48,7 +48,6 @@ import Testing
     @Test func soDoTheLinesAboutSteps() {
         let step = Item.Step(verb: .run, title: "ls \u{202E}x", state: .running)
         #expect(summary([step]) == #"Running ls \u{202E}x"#)
-        #expect(doing([Item(id: "s", kind: .step, step: step)]) == #"Running ls \u{202E}x"#)
         func answer(_ ask: Item.Request.Ask, _ outcome: String) -> String? {
             Item.Request(
                 ask: ask, title: "Use \u{202E}", command: ask == .edit ? nil : "a\u{202E}", changes: [.init(path: "b\u{202E}", diff: "")],

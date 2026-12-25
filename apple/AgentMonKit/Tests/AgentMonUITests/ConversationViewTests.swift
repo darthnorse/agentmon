@@ -404,18 +404,15 @@ import TestSupport
 
     // MARK: The end of the list
 
-    @Test func theWorkingLineNamesTheRunningStep() {
-        func line(_ status: ConversationState.Status, _ items: [Item]) -> String? {
-            state(status, items: items)
-            return MessageList(session: session, fontSize: 15).working
+    /// What it does is said by the step above.
+    @Test func theWorkingLineSaysOnlyThatTheAgentWorks() {
+        func line(_ status: ConversationState.Status) -> String? {
+            state(status, items: [step("a"), step("b", "go test ./...", .running)])
+            return MessageList(session: session, fontSize: 15).line
         }
         session.role = .visible
-        let running = [step("a"), step("b", "go test ./...", .running)]
-        #expect(line(.working, running) == "Running go test ./...")
-        #expect(line(.working, running + [message(1)]) == "Running go test ./...")
-        #expect(line(.working, [step("a")]) == "Working")
-        #expect(line(.working, []) == "Working")
-        for status in [ConversationState.Status.waiting, .done, .idle, .ended] { #expect(line(status, running) == nil) }
+        #expect(line(.working) == "Working")
+        for status in [ConversationState.Status.waiting, .done, .idle, .ended] { #expect(line(status) == nil) }
     }
 
     @Test func anEndSaysWhyOnce() {
