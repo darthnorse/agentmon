@@ -16,7 +16,7 @@
         /// Shows the menu's rows in a window, as a menu that is open blocks everything else.
         private func report(
             mode: String = "ask", model: String = "opus", effort: String? = nil, efforts: [String]? = nil,
-            appliesLater: Bool? = nil, limits: [ConversationState.Limit]? = nil
+            appliesLater: Bool? = nil
         ) throws {
             session.role = .visible
             var said = conversationState(
@@ -30,7 +30,7 @@
                     .init(id: "skip", name: "Skips all checks", unsafe: true),
                     .init(id: "skip2", name: "Skips too", unsafe: true),
                 ])
-            (said.effort, said.appliesLater, said.limits) = (effort, appliesLater, limits)
+            (said.effort, said.appliesLater) = (effort, appliesLater)
             connection.say(said)
             let state = try #require(session.state)
             screen.show(VStack { ModeChoices(session: session, state: state) { self.questions.append($0) } })
@@ -124,12 +124,9 @@
 
         // MARK: The row under the message box
 
-        private let week = ConversationState.Limit(window: .week, used: 71, resets: Int(Date.now.timeIntervalSince1970) + 9000)
-
-        /// Whether the row shows this much in a width, with the ring if there are numbers.
+        /// Whether the row shows this much in a width.
         private func shows(_ label: String, in width: CGFloat) throws -> Bool {
-            screen.show(ModeMenu(session: session, name: "api").environment(InputRouter()).frame(width: width))
-            #expect((screen.button(usageText(week)) != nil) == (session.state?.limits != nil))
+            screen.show(ModeMenu(session: session, name: "api").frame(width: width))
             return abs(try #require(screen.menuWidth) - self.width(label)) < 1
         }
 
@@ -137,45 +134,18 @@
             (label as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width + 10
         }
 
-        /// It takes all there is then, and the numbers are in the menu.
-        private func isCut(in width: CGFloat) throws -> Bool {
-            screen.show(ModeMenu(session: session, name: "api").environment(InputRouter()).frame(width: width))
-            return screen.menuWidth == width && screen.button(usageText(week)) == nil
-        }
-
         private let full = "Asks first · Opus · High", short = "Opus · High", unsafe = "Skips all checks · Opus · High"
 
-        @Test func theModeGoesFirstAndThenTheRing() throws {
-            try report(effort: "high", limits: [week])
-            let ring: CGFloat = 30
-            #expect(try shows(full, in: width(full) + ring + 2))
-            #expect(try shows(short, in: width(full) + ring - 2))
-            #expect(try shows(short, in: 160), "beside the text on an iPhone")
-            #expect(try shows(short, in: width(short) + ring + 2))
-            #expect(try isCut(in: (width(short) + ring - 2).rounded(.down)))
-        }
-
-        @Test func anUnsafeModeStays() throws {
-            try report(mode: "skip", effort: "high", limits: [week])
-            #expect(try shows(unsafe, in: width(unsafe) + 32))
-            #expect(try isCut(in: (width(unsafe) + 28).rounded(.down)))
-        }
-
-        @Test func withoutNumbersThereIsNoRing() throws {
+        @Test func theModeGoesFirst() throws {
             try report(effort: "high")
             #expect(try shows(full, in: width(full) + 2))
             #expect(try shows(short, in: width(full) - 2))
-            #expect(try isCut(in: (width(short) - 2).rounded(.down)))
         }
 
-        @Test func theRingSaysItsNumbersWhenPressed() async throws {
-            let hours = ConversationState.Limit(window: .fiveHours, used: 12, resets: week.resets)
-            try report(effort: "high", limits: [hours, week])
-            screen.show(ModeMenu(session: session, name: "api").environment(InputRouter()).frame(width: 320))
-            screen.orderBack()
-            defer { screen.close() }
-            screen.press("\(usageText(week)), \(usageText(hours))")
-            try await eventually { self.screen.popover != nil }
+        @Test func anUnsafeModeStays() throws {
+            try report(mode: "skip", effort: "high")
+            #expect(try shows(unsafe, in: width(unsafe) + 2))
+            #expect(try !shows(short, in: width(unsafe) - 20))
         }
     }
 #endif

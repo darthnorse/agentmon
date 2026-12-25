@@ -19,6 +19,7 @@ struct SessionScreen: View {
         } middle: {
             TabBar(app: app, workspace: workspace).frame(maxWidth: .infinity)
         } actions: {
+            PlanUsage(workspace: workspace)
             BarMenu(title: "Session", symbol: "ellipsis") {
                 SessionMenu(app: app, workspace: workspace, ref: ref, closing: "Close tab")
             }

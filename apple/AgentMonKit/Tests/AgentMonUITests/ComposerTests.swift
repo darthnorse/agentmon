@@ -633,36 +633,14 @@ import TestSupport
         screen.show(composer(one).frame(width: width).environment(router))
     }
 
-    @Test(arguments: ["Asks first", "Works in this folder"])
-    func theTextGetsItsOwnRowWhereItIsNarrow(mode: String) {
-        report(.idle, one, mode: mode)
-        var rows: [Bool] = []
-        for width in stride(from: 220, through: 600, by: 10) as StrideThrough<CGFloat> {
+    @Test func theTextHasTheWholeWidth() {
+        for width in [220, 402, 700] as [CGFloat] {
             show(width: width)
-            let text = box(one).bounds.width
-            #expect(text >= 120, "\(width)")
-            let isApart = text > width - 60
-            if rows.last != isApart { rows.append(isApart) }
+            #expect(box(one).bounds.width > width - 60, "\(width)")
         }
-        #expect(rows == [true, false])
     }
 
-    /// Beside the text, which would else be a row further up.
-    @Test func modelAndEffortFitBesideTheTextOnAnIPhone() {
-        var state = conversationState(
-            models: [.init(id: "m", name: "Opus", detail: "")], modes: [.init(id: "plan", name: "Works in this folder", unsafe: false)])
-        state.effort = "xhigh"
-        panes.conversations[one]?.say(state)
-        show(width: 402)
-        let text = box(one).bounds.width
-        #expect(text < 300)
-        state.effort = nil
-        panes.conversations[one]?.say(state)
-        show(width: 402)
-        #expect(box(one).bounds.width > text + 40, "only the model")
-    }
-
-    @Test func typingDoesNotChangeTheRows() {
+    @Test func typingDoesNotChangeTheWidth() {
         for width in [235, 420] as [CGFloat] {
             show(width: width)
             let before = box(one).bounds.width
@@ -674,7 +652,7 @@ import TestSupport
         }
     }
 
-    @Test func theBoxStaysWhenItsRowsChange() async throws {
+    @Test func theBoxStaysWhenItsWidthChanges() async throws {
         let layout = Layout()
         screen.show(Resized(layout: layout, content: composer(one)).environment(router))
         let view = box(one)
@@ -683,7 +661,7 @@ import TestSupport
         let hadKeyboard = host(one).isFocused
         for width in [235, 500, 235] as [CGFloat] {
             layout.width = width
-            try await eventually { (view.bounds.width > width - 60) == (width == 235) }
+            try await eventually { (width - 60..<width).contains(view.bounds.width) }
             #expect(box(one) === view && screen.contains(view))
             #expect(view.isComposing && host(one).isFocused == hadKeyboard)
             #expect(draft(one) == "かな")

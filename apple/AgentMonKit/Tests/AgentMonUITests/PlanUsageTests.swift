@@ -36,7 +36,7 @@ import TestSupport
         #expect(usage([hours, Limit(window: .unknown, used: 3, resets: 2_000)]) == [])
     }
 
-    @Test(arguments: [(0, Palette.secondaryText), (79, Palette.secondaryText), (80, Palette.working), (94, Palette.working),
+    @Test(arguments: [(0, Palette.done), (79, Palette.done), (80, Palette.working), (94, Palette.working),
         (95, Palette.blocked), (100, Palette.blocked)])
     func itsColorWarns(used: Int, color: Color) { #expect(usageColor(used) == color) }
 
@@ -55,7 +55,41 @@ import TestSupport
         #expect(usageText(hours).hasPrefix("\(12.formatted(.percent)) of the five hours used · resets "))
     }
 
-    // MARK: The label beside it
+    #if os(macOS)
+        @Test func theBarHasTheNumbersOfTheActiveSession() async throws {
+            let one = PaneRef(serverID: "s1", target: "default", paneID: "%1")
+            let two = PaneRef(serverID: "s1", target: "default", paneID: "%2")
+            let shell = PaneRef(serverID: "s1", target: "default", paneID: "%3")
+            let panes = try OpenPanes(conversations: [one, two], terminals: [shell], settings: newSettings())
+            let screen = ListScreen()
+            screen.show(PlanUsage(workspace: panes.workspace).environment(InputRouter()))
+            func say(_ ref: PaneRef, _ limits: [Limit]?) {
+                var state = conversationState()
+                state.limits = limits
+                panes.conversations[ref]?.say(state)
+            }
+            func button(_ limits: Limit...) -> Bool { screen.button(limits.map { usageText($0) }.joined(separator: ", ")) != nil }
+            let resets = Int(Date.now.timeIntervalSince1970) + 9_000
+            let week = Limit(window: .week, used: 71, resets: resets), hours = Limit(window: .fiveHours, used: 12, resets: resets)
+            let other = Limit(window: .week, used: 5, resets: resets)
+            say(one, [hours, week])
+            say(two, [other])
+            panes.workspace.activate(one)
+            try await eventually { button(week, hours) }
+            panes.workspace.activate(two)
+            try await eventually { button(other) && !button(week, hours) }
+            panes.workspace.activate(shell)
+            try await eventually { !button(other) }
+            panes.workspace.activate(one)
+            try await eventually { button(week, hours) }
+            screen.orderBack()
+            defer { screen.close() }
+            screen.press("\(usageText(week)), \(usageText(hours))")
+            try await eventually { screen.popover != nil }
+        }
+    #endif
+
+    // MARK: The label under the message box
 
     private func labels(
         mode: String = "ask", model: String = "opus", effort: String? = "high"

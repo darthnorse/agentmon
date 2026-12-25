@@ -46,6 +46,7 @@ private struct OwnMessage: View {
                     .padding(.vertical, 9)
                     .background(Palette.selected, in: .rect(cornerRadius: 18))
             }
+            .opacity(isUnread ? 0.55 : 1)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("You: \(text)")
             .accessibilityAddTraits(.isStaticText)

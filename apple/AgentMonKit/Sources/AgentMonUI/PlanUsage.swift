@@ -20,11 +20,25 @@ func usageText(_ limit: ConversationState.Limit, locale: Locale = .current, time
 }
 
 func usageColor(_ used: Int) -> Color {
-    used >= 95 ? Palette.blocked : used >= 80 ? Palette.working : Palette.secondaryText
+    used >= 95 ? Palette.blocked : used >= 80 ? Palette.working : Palette.done
 }
 
-/// How much of this week is used. Pressing it says it in words.
-struct UsageRing: View {
+/// In the bar: how much of the week's plan the active conversation's agent has used.
+struct PlanUsage: View {
+    let workspace: Workspace
+
+    var body: some View {
+        if let state = workspace.active.flatMap(workspace.openConversation)?.state, !state.usage(at: .now).isEmpty {
+            TimelineView(.everyMinute) { time in
+                let usage = state.usage(at: max(time.date, .now))
+                if !usage.isEmpty { UsageRing(usage: usage) }
+            }
+        }
+    }
+}
+
+/// Pressing it says it in words.
+private struct UsageRing: View {
     let usage: [ConversationState.Limit]
     @State private var showsText = false
     @Environment(InputRouter.self) private var router
@@ -38,14 +52,16 @@ struct UsageRing: View {
                     .trim(from: 0, to: Double(week) / 100)
                     .stroke(usageColor(week), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
+                Text(week, format: .number)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Palette.text)
             }
-            .frame(width: 14, height: 14)
-            .frame(width: 30, height: MessageButton.length)
-            .contentShape(.rect)
+            .frame(width: 26, height: 26)
+            .contentShape(.circle)
         }
-        .buttonStyle(.plain)
+        .plainInOurBar()
         .accessibilityLabel(usage.map { usageText($0) }.joined(separator: ", "))
-        .popover(isPresented: $showsText, arrowEdge: popoverAboveEdge) {
+        .popover(isPresented: $showsText, arrowEdge: popoverBelowEdge) {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(usage, id: \.window) { Text(usageText($0)) }
             }

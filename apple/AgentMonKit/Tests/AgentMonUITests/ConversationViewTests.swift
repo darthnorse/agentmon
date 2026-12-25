@@ -641,6 +641,21 @@ import TestSupport
             #expect(connection.sent.count == 1)
         }
 
+        @Test func aMessageIsDimmedUntilTheAgentReadsIt() async throws {
+            func strength() -> CGFloat? {
+                screen.textView("And then").map { sequence(first: $0 as NSView, next: \.superview).map(\.alphaValue).reduce(1, *) }
+            }
+            var message = Item(id: "m", kind: .user, text: "And then this")
+            message.unread = true
+            try await show([lines, message])
+            #expect(try #require(strength()) < 1)
+            #expect(screen.says("Read after the current step"))
+            message.unread = false
+            connection.onEvent?(.message(.item(message)))
+            try await eventually { strength() == 1 }
+            #expect(!screen.says("Read after the current step"))
+        }
+
         @Test(arguments: [(ConversationEvent.dropped, "Reconnecting…"), (.tooMany, "Too many open terminals")])
         func aConversationWithoutConnectionSaysSoOverItsMessages(event: ConversationEvent, text: String) async throws {
             try await show([lines])

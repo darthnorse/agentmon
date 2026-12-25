@@ -42,6 +42,7 @@ import SwiftUI
                     WindowTitle(app: app, workspace: workspace, ref: active)
                     Spacer(minLength: 0)
                 }
+                PlanUsage(workspace: workspace)
                 JumpButton(workspace: workspace)
                 NewSessionButton()
                 AppMenu(app: app)
@@ -133,6 +134,7 @@ import SwiftUI
                     }
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         if fleet.isOffline { Image(systemName: "wifi.slash").accessibilityLabel("Offline") }
+                        PlanUsage(workspace: workspace)
                         JumpButton(workspace: workspace)
                         NewSessionButton()
                         AppMenu(app: app)

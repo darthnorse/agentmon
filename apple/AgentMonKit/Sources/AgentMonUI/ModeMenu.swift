@@ -1,7 +1,7 @@
 import AgentMonCore
 import SwiftUI
 
-/// What a conversation may do by itself, its model, and the usage of the plan, as the host last said.
+/// What a conversation may do by itself, and its model, as the host last said.
 struct ModeMenu: View {
     let session: ConversationSession
     let name: String
@@ -9,8 +9,8 @@ struct ModeMenu: View {
 
     var body: some View {
         if let state = session.state, state.currentMode != nil {
-            TimelineView(.everyMinute) { time in
-                row(state, usage: state.usage(at: max(time.date, .now)))
+            ViewThatFits(in: .horizontal) {
+                ForEach(state.labels, id: \.self) { menu($0, state) }
             }
             .alert(
                 "Skip all permission checks?", isPresented: Binding(showing: $question), presenting: question
@@ -23,30 +23,11 @@ struct ModeMenu: View {
         }
     }
 
-    /// The last of these fills its width, which tells `MessageRows` that it is cut. Only
-    /// there the ring is gone, so that it first gets a row below the text.
-    private func row(_ state: ConversationState, usage: [ConversationState.Limit]) -> some View {
-        let labels = state.labels
-        return ViewThatFits(in: .horizontal) {
-            ForEach(labels, id: \.self) { label in
-                HStack(spacing: 0) {
-                    menu(label, state)
-                    if !usage.isEmpty { UsageRing(usage: usage) }
-                }
-            }
-            menu(labels.last!, state, usage: usage, fills: true)
-        }
-    }
-
-    /// - Parameter usage: What only the menu says then.
-    private func menu(
-        _ label: String, _ state: ConversationState, usage: [ConversationState.Limit] = [], fills: Bool = false
-    ) -> some View {
+    private func menu(_ label: String, _ state: ConversationState) -> some View {
         Menu {
-            ModeChoices(session: session, state: state, usage: usage) { question = $0 }
+            ModeChoices(session: session, state: state) { question = $0 }
         } label: {
             Text(label)
-                .frame(maxWidth: fills ? .infinity : nil, alignment: .trailing)
                 .textSize(13)
                 .foregroundStyle(Palette.secondaryText)
                 .lineLimit(1)
@@ -74,7 +55,6 @@ struct ModeChoices: View {
 
     let session: ConversationSession
     let state: ConversationState
-    var usage: [ConversationState.Limit] = []
     let ask: (Question) -> Void
 
     var body: some View {
@@ -104,7 +84,6 @@ struct ModeChoices: View {
                 }
             }
         }
-        ForEach(usage, id: \.window) { Text(usageText($0)) }
     }
 
     private func choice(_ name: String, isOn: Bool, choose: @escaping () -> Void) -> some View {
