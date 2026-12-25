@@ -55,10 +55,11 @@ import TestSupport
         connections.made[ref]!.sent.map { $0.t == .send ? $0.text : $0.t.rawValue }
     }
 
-    /// The host has the last message sent.
+    /// The host has the last message sent, which it lists as unread at first.
     private func confirm(_ ref: PaneRef) throws {
         let sent = try #require(connections.made[ref]?.sent.last)
-        connections.made[ref]?.onEvent?(.message(.item(Item(id: try #require(sent.id), kind: .user, text: sent.text ?? ""))))
+        let item = Item(id: try #require(sent.id), kind: .user, text: sent.text ?? "", unread: true)
+        connections.made[ref]?.onEvent?(.message(.item(item)))
     }
 
     private func refuse(_ ref: PaneRef) throws {

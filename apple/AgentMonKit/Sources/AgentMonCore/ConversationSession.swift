@@ -13,7 +13,9 @@ import Observation
     public private(set) var hasEarlier = false
     /// What the host refused last, until the next action.
     public private(set) var refusal: Refusal?
-    public private(set) var isSending = false
+    /// The id of the message that the host has not answered yet.
+    private var sending: String?
+    public var isSending: Bool { sending != nil }
     public var isWorking: Bool { phase == .live && state?.status == .working }
     public var isWaiting: Bool { phase == .live && state?.status == .waiting }
     /// A request that is listed is declined in its card or with a message instead.
@@ -43,11 +45,6 @@ import Observation
         public let reason: String
     }
 
-    private struct Message {
-        let id, text: String
-        let confirmed, takenBack: () -> Void
-    }
-
     /// Steps of the activities that show theirs. A view would forget it when it is
     /// far off screen or in another layout.
     public var opened: Set<Item.ID> = []
@@ -68,14 +65,11 @@ import Observation
 
     @ObservationIgnored private var isSuspended = false
     @ObservationIgnored private var isOpen = false
-    /// The last message sent, until the host has it. It may have it already when
-    /// the connection drops, so sending the same text again keeps the id.
-    @ObservationIgnored private var unconfirmed: Message?
-    /// The id of an unconfirmed message that the host was asked for.
-    @ObservationIgnored private var lookedFor: String?
-    /// The host lists a message before the program has taken it, so it can still
-    /// refuse one that was confirmed on this connection.
-    @ObservationIgnored private var confirmed: [String: Message] = [:]
+    /// Changes the draft that the messages were sent from, which outlives the session.
+    @ObservationIgnored var editDraft: ((inout Draft) -> Void) -> Void = { _ in }
+    /// The ids of messages that the host was asked for, as they can be among the earlier
+    /// items.
+    @ObservationIgnored private var lookedFor: Set<String> = []
     /// The first item when earlier ones were asked for.
     @ObservationIgnored private var loadingBefore: String?
     @ObservationIgnored private var asking: [OutgoingMessage: [CheckedContinuation<IncomingMessage?, Never>]] = [:]
@@ -96,19 +90,14 @@ import Observation
 
     // MARK: Actions
 
-    /// - Parameters:
-    ///   - confirmed: The host has the message. Not called if that is never known.
-    ///   - takenBack: The host refused the message after all, once confirmed.
-    public func send(_ text: String, confirmed: @escaping () -> Void, takenBack: @escaping () -> Void = {}) {
+    func send(_ text: String, id: String) {
         guard takesText else { return }
-        let id = if let unconfirmed, unconfirmed.text == text { unconfirmed.id } else { UUID().uuidString.lowercased() }
         let message = OutgoingMessage(.send, id: id, text: text)
         guard message.json.utf8.count <= HubClient.maxMessageBytes else {
             refusal = Refusal(id: id, reason: "This message is too long")
             return
         }
-        unconfirmed = Message(id: id, text: text, confirmed: confirmed, takenBack: takenBack)
-        isSending = true
+        sending = id
         act(message)
     }
 
@@ -212,10 +201,9 @@ import Observation
 
     private func disconnected(_ phase: Phase) {
         self.phase = phase
-        isSending = false
+        sending = nil
         answering = []
-        lookedFor = nil
-        confirmed = [:]
+        lookedFor = []
         loadingBefore = nil
         for question in asking.keys { settle(question, with: nil) }
     }
@@ -238,13 +226,17 @@ import Observation
         switch message {
         case .state(let state, let items, let earlier):
             self.state = state
+            let isFirst = phase != .live
             phase = .live
-            if let items { replaceItems(items, earlier: earlier) }
+            if let items {
+                replaceItems(items, earlier: earlier)
+                settleSent(isFirst: isFirst)
+            }
         case .item(let item):
             whole[item.id] = nil
             answering.remove(item.id)
             if let index = index(of: item.id) { items[index] = item } else { items.append(item) }
-            confirm(item.id)
+            found(item)
         case .text(let id, let text):
             if let index = index(of: id) { items[index].text += text }
         case .older(let older, let earlier):
@@ -258,7 +250,7 @@ import Observation
                 items[index] = item
                 whole[item.id] = item
             }
-            confirm(item.id)
+            found(item)
             settle(OutgoingMessage(.open, id: item.id), with: message)
         case .output(let task, _):
             settle(OutgoingMessage(.output, id: task), with: message)
@@ -282,39 +274,44 @@ import Observation
             items = latest
             hasEarlier = earlier
         }
+    }
 
-        guard let unconfirmed else { return }
-        if index(of: unconfirmed.id) != nil {
-            confirm(unconfirmed.id)
-        } else if hasEarlier, !isSending, lookedFor != unconfirmed.id {
-            lookedFor = unconfirmed.id
-            connection.send(OutgoingMessage(.open, id: unconfirmed.id))
+    /// - Parameter isFirst: Later, a message is not looked for: if the host refuses it just
+    ///   then, that has the same id as a look-up in vain, and its reason would be lost.
+    private func settleSent(isFirst: Bool) {
+        editDraft { draft in
+            // What comes back goes before what is there.
+            for id in draft.sent.map(\.id).reversed() {
+                if let index = index(of: id) {
+                    if id == sending { sending = nil }
+                    draft.listed(items[index])
+                } else if !hasEarlier {
+                    draft.missing(id)
+                } else if isFirst {
+                    lookedFor.insert(id)
+                    connection.send(OutgoingMessage(.open, id: id))
+                }
+            }
         }
     }
 
-    private func confirm(_ id: String) {
-        if id == lookedFor { lookedFor = nil }
-        guard let message = unconfirmed, message.id == id else { return }
-        unconfirmed = nil
-        isSending = false
-        confirmed[id] = message
-        message.confirmed()
+    private func found(_ item: Item) {
+        lookedFor.remove(item.id)
+        if item.id == sending { sending = nil }
+        editDraft { $0.listed(item) }
     }
 
     private func refused(_ id: String, _ reason: String) {
         answering.remove(id)
-        if id == lookedFor {
-            lookedFor = nil
-            return
-        }
+        if lookedFor.remove(id) != nil { return editDraft { $0.missing(id) } }
         if id == loadingBefore {
             loadingBefore = nil
             return
         }
         let outcome = index(of: id).flatMap { items[$0].request?.outcome }
         refusal = Refusal(id: id, reason: outcome == nil || outcome == "cancelled" ? reason : "Already answered")
-        if id == unconfirmed?.id { isSending = false }
-        confirmed.removeValue(forKey: id)?.takenBack()
+        if id == sending { sending = nil }
+        editDraft { $0.missing(id) }
         settle(OutgoingMessage(.open, id: id), with: nil)
         settle(OutgoingMessage(.output, id: id), with: nil)
     }

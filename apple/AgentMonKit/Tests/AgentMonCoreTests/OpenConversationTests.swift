@@ -49,10 +49,10 @@ extension WorkspaceTests {
             it.conversations[ref(number)]?.onEvent?(.message(message))
         }
 
-        /// The host has the last message sent.
-        private func confirm(_ it: Fixture, _ number: Int) throws {
+        /// The host has the last message sent, which it lists as unread at first.
+        private func confirm(_ it: Fixture, _ number: Int, unread: Bool = true) throws {
             let sent = try #require(it.conversations[ref(number)]?.sent.last)
-            receive(it, number, .item(Item(id: try #require(sent.id), kind: .user, text: sent.text ?? "")))
+            receive(it, number, .item(Item(id: try #require(sent.id), kind: .user, text: sent.text ?? "", unread: unread)))
         }
 
         private func refuse(_ it: Fixture, _ number: Int) throws {
@@ -221,6 +221,8 @@ extension WorkspaceTests {
             #expect(it.conversations[ref(1)]?.sent.map(\.text) == ["look /up/a.txt"])
             #expect(it.workspace.drafts[ref(1)]?.message == "look /up/a.txt")
             try confirm(it, 1)
+            #expect(it.workspace.drafts[ref(1)]?.isEmpty == true)
+            try confirm(it, 1, unread: false)
             #expect(it.workspace.drafts[ref(1)] == nil)
         }
 
@@ -235,15 +237,15 @@ extension WorkspaceTests {
         }
 
         @Test(arguments: [
-            ("look and more", " and more"), ("first look", "first "), ("lo ok", "lo ok"), ("", nil),
-            ("looking good", "looking good"), ("an outlook", "an outlook"), ("looks like a look", "looks like a "),
+            ("look and more", " and more"), ("first look", "first look"), ("lo ok", "lo ok"), ("", nil),
+            ("looking good", "looking good"), ("an outlook", "an outlook"), ("looks like a look", "looks like a look"), ("do not\nlook", "do not\nlook"),
         ])
         func onlyWhatWasSentIsTakenAway(box: String, left: String?) async throws {
             let it = try await conversations(open: 1)
             it.workspace.drafts[ref(1)] = Draft(text: "look")
             it.workspace.sendDraft(ref(1))
             it.workspace.drafts[ref(1)]?.text = box
-            try confirm(it, 1)
+            try confirm(it, 1, unread: false)
             #expect(it.workspace.drafts[ref(1)]?.text == left)
         }
 
@@ -290,7 +292,7 @@ extension WorkspaceTests {
             let sent = try #require(it.workspace.drafts[ref(1)]?.attachments.first)
             it.workspace.sendDraft(ref(1))
             try confirm(it, 1)
-            it.workspace.drafts[ref(1)] = Draft(text: typed)
+            it.workspace.drafts[ref(1)]?.text = typed
             it.workspace.attach([file], to: ref(1))
             let added = try #require(it.workspace.drafts[ref(1)]?.attachments.first)
             try refuse(it, 1)
@@ -307,7 +309,7 @@ extension WorkspaceTests {
             #expect(it.conversations[ref(1)]?.sent.map(\.text) == ["for one"])
             #expect(it.conversations[ref(2)]?.sent == [])
             try confirm(it, 1)
-            #expect(it.workspace.drafts[ref(1)] == nil)
+            #expect(it.workspace.drafts[ref(1)]?.isEmpty == true)
             #expect(it.workspace.drafts[ref(2)]?.text == "for two")
         }
 
@@ -320,6 +322,90 @@ extension WorkspaceTests {
             it.workspace.sendDraft(ref(1))
             #expect(it.workspace.drafts[ref(1)]?.text == "look")
             #expect(it.connections[ref(1)]?.sent == [], "a terminal has no message box")
+        }
+
+        private func sends(_ it: Fixture) -> [OutgoingMessage] {
+            it.conversations[ref(1)]?.sent.filter { $0.t == .send } ?? []
+        }
+
+        private enum Leaving: CaseIterable { case closed, droppedAndClosed, switched }
+
+        /// Another session object stands in its place afterwards.
+        private func leaveAndReturn(_ it: Fixture, _ how: Leaving) async {
+            if how == .droppedAndClosed { it.conversations[ref(1)]?.onEvent?(.dropped) }
+            if how == .switched {
+                await list(it, as: nil)
+                await list(it, as: "claude")
+            } else {
+                it.workspace.close(ref(1))
+                it.open(1)
+            }
+        }
+
+        @Test(arguments: Leaving.allCases)
+        private func theSameMessageKeepsItsIdInANewSession(how: Leaving) async throws {
+            let it = try await conversations(open: 1)
+            it.workspace.drafts[ref(1)] = Draft(text: "look")
+            it.workspace.sendDraft(ref(1))
+            let first = try #require(sends(it).last)
+            let before = it.workspace.conversation(for: ref(1))
+            await leaveAndReturn(it, how)
+            #expect(it.workspace.conversation(for: ref(1)) !== before)
+            connect(it, 1)
+            #expect(it.workspace.drafts[ref(1)]?.text == "look")
+            it.workspace.sendDraft(ref(1))
+            #expect(sends(it) == [first])
+        }
+
+        @Test(arguments: Leaving.allCases)
+        private func aNewSessionSettlesWhatWasSent(how: Leaving) async throws {
+            let it = try await conversations(open: 1)
+            it.workspace.drafts[ref(1)] = Draft(text: "look")
+            it.workspace.sendDraft(ref(1))
+            let id = try #require(sends(it).last?.id)
+            await leaveAndReturn(it, how)
+            it.conversations[ref(1)]?.onEvent?(.open)
+            guard case .state(let state, _, _) = IncomingMessage(Sample.firstState) else { return }
+            receive(it, 1, .state(state, items: [Item(id: id, kind: .user, text: "look", unread: true)], earlier: false))
+            #expect(it.workspace.drafts[ref(1)]?.isEmpty == true)
+            await leaveAndReturn(it, how)
+            it.conversations[ref(1)]?.onEvent?(.open)
+            receive(it, 1, .state(state, items: [], earlier: false))
+            #expect(it.workspace.drafts[ref(1)]?.text == "look", "the host has lost it")
+        }
+
+        @Test func itemsThatWereNotSentFromHereLeaveTheDraftsAlone() async throws {
+            let it = try await conversations(open: 1)
+            it.workspace.drafts[ref(1)] = Draft(text: "look")
+            it.workspace.sendDraft(ref(1))
+            try confirm(it, 1)
+            it.workspace.drafts[ref(1)]?.text = "next"
+            let changes = countChanges { _ = it.workspace.drafts }
+            receive(it, 1, .item(Item(id: "a", kind: .text, text: "Some")))
+            receive(it, 1, .text(id: "a", " more"))
+            receive(it, 1, .item(Item(id: "b", kind: .user, text: "from elsewhere")))
+            try confirm(it, 1)
+            #expect(changes() == 0)
+            try confirm(it, 1, unread: false)
+            #expect(changes() == 1)
+        }
+
+        /// Its files are let go, and one of the next message goes on being uploaded.
+        @Test func aMessageThatWasReadIsForgotten() async throws {
+            let it = try await conversations(open: 1)
+            it.workspace.attach([file], to: ref(1))
+            try await eventually { it.workspace.canSend(self.ref(1)) }
+            weak var sent = it.workspace.drafts[ref(1)]?.attachments.first
+            it.workspace.sendDraft(ref(1))
+            let gate = holdUploads(it)
+            it.workspace.attach([file], to: ref(1))
+            try await uploadHasBegun(it)
+            try confirm(it, 1)
+            #expect(sent != nil)
+            try confirm(it, 1, unread: false)
+            try await eventually { sent == nil }
+            gate.open()
+            try await eventually { it.workspace.canSend(self.ref(1)) }
         }
 
         @Test func aConversationHasNoCodeToCopyFromItsScreen() async throws {

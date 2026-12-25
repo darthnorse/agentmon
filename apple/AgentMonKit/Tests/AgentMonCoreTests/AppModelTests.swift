@@ -212,6 +212,24 @@ private let expired = StubURLProtocol.Reply.json(#"{"error":"unauthorized"}"#, s
         #expect(it.app.workspace?.drafts.isEmpty == true)
     }
 
+    @Test func aMessageSentBeforeTheSignInExpiredKeepsItsId() async throws {
+        let it = Fixture()
+        it.hub.set("servers/s1/sessions", listing([("api", "%1")], conversation: "claude"))
+        try await it.openFirst()
+        it.conversations.last?.onEvent?(.message(IncomingMessage(Sample.firstState)!))
+        it.app.workspace?.drafts[testRef] = Draft(text: "look")
+        it.app.workspace?.sendDraft(testRef)
+        let sent = try #require(it.conversations.last?.sent.last)
+        it.hub.set("servers", expired)
+        await it.app.fleet?.refresh()
+        try await signInAgain(it)
+        it.app.workspace?.presentation = .narrowSession
+        it.conversations.last?.onEvent?(.message(IncomingMessage(Sample.firstState)!))
+        it.app.workspace?.sendDraft(testRef)
+        #expect(it.conversations.count == 2)
+        #expect(it.conversations.last?.sent == [sent])
+    }
+
     @Test func aLateRefusalDoesNotUndoANewerSignIn() async throws {
         let it = Fixture()
         try await it.openFirst()

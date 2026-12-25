@@ -134,6 +134,7 @@ extension ConversationSession: PaneSession {
     public func session(for ref: PaneRef) -> OpenSession {
         if let session = sessions[ref] { return session }
         let session = isConversation(ref) ? OpenSession.conversation(makeConversation(ref)) : .terminal(makeTerminal(ref))
+        session.conversation?.editDraft = { [weak self] in self?.editDraft(ref, $0) }
         sessions[ref] = session
         fleet.track(session)
         return session
@@ -281,13 +282,17 @@ extension ConversationSession: PaneSession {
 
     /// Sends the message being written, which stays until the host has it.
     public func sendDraft(_ ref: PaneRef) {
-        guard canSend(ref), let sent = drafts[ref], let message = sent.message else { return }
-        conversation(for: ref)?.send(message) { [weak self] in
-            self?.drafts[ref]?.takeAway(sent)
-            if self?.drafts[ref]?.isEmpty == true { self?.drafts[ref] = nil }
-        } takenBack: { [weak self] in
-            self?.drafts[ref, default: Draft()].putBack(sent)
-        }
+        guard canSend(ref), let message = drafts[ref]?.message, let id = drafts[ref]?.sending(message) else { return }
+        conversation(for: ref)?.send(message, id: id)
+    }
+
+    /// For what the host says about the messages sent. All that shows a draft is drawn
+    /// again when `drafts` is written, so that is only done if one of them changed.
+    private func editDraft(_ ref: PaneRef, _ change: (inout Draft) -> Void) {
+        guard var draft = drafts[ref] else { return }
+        let before = draft.sent.map(\.isListed)
+        change(&draft)
+        if draft.sent.map(\.isListed) != before { drafts[ref] = draft.isEmpty && draft.sent.isEmpty ? nil : draft }
     }
 
     // MARK: Layout

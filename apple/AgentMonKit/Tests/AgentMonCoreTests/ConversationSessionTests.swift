@@ -7,14 +7,14 @@ import TestSupport
     @MainActor final class Fixture {
         let connection = RecordingConversation()
         var refreshes = 0
-        /// What became of the messages sent, by their text.
-        var log: [String] = []
+        var draft = Draft()
         private(set) var session: ConversationSession!
 
         init(_ items: [Item]? = [], earlier: Bool = false, patience: Duration = .seconds(10)) {
             session = ConversationSession(
                 ref: testRef, connection: connection, patience: patience,
                 refresh: { [weak self] in self?.refreshes += 1 })
+            session.editDraft = { [weak self] change in if let self { change(&draft) } }
             session.role = .active
             if let items { connect(items, earlier: earlier) }
         }
@@ -31,11 +31,15 @@ import TestSupport
         /// Returns the id it was sent with.
         @discardableResult
         func send(_ text: String) -> String {
-            session.send(
-                text, confirmed: { self.log.append("confirmed \(text)") },
-                takenBack: { self.log.append("taken back \(text)") })
-            return connection.sent.last?.id ?? ""
+            guard session.takesText else { return "" }
+            draft.text = text
+            let id = draft.sending(text)
+            session.send(text, id: id)
+            return id
         }
+
+        /// Whether the host has it, as far as the draft knows.
+        var isListed: [Bool] { draft.sent.map(\.isListed) }
 
         var texts: [String] { session.items.map(\.text) }
     }
@@ -154,13 +158,14 @@ import TestSupport
         #expect(it.connection.sent == [OutgoingMessage(.send, id: id, text: "hi")])
         #expect(it.session.isSending)
         it.receive(.item(message("another", "hi")))
-        #expect(it.log == [])
+        #expect(it.isListed == [false])
         it.send("more")
         #expect(it.connection.sent.count == 1)
         it.receive(.item(message(id, "hi")))
         #expect(!it.session.isSending)
+        #expect(it.draft.text == "" && it.isListed == [true])
         it.receive(.item(Item(id: id, kind: .user, text: "hi")))
-        #expect(it.log == ["confirmed hi"])
+        #expect(it.draft.text == "" && it.isListed == [])
     }
 
     @Test func aMessageThatWasCutOffIsNotSentAgain() {
@@ -169,7 +174,7 @@ import TestSupport
         it.emit(.dropped)
         #expect(!it.session.isSending)
         it.connect([])
-        #expect(it.log == [])
+        #expect(it.draft.text == "hi")
         #expect(it.connection.sent.count == 1)
     }
 
@@ -178,7 +183,7 @@ import TestSupport
         let id = it.send("hi")
         it.emit(.dropped)
         it.connect([message(id, "hi")])
-        #expect(it.log == ["confirmed hi"])
+        #expect(it.draft.text == "")
     }
 
     @Test(arguments: [true, false])
@@ -199,7 +204,7 @@ import TestSupport
             it.receive(.item(message(id, "hi")))
         }
         #expect(!it.session.isSending)
-        #expect(it.log == ["confirmed hi"])
+        #expect(it.draft.text == "")
     }
 
     @Test func aMessageIsLookedForOnceAtATime() {
@@ -225,7 +230,7 @@ import TestSupport
         it.receive(.full(message(id, "hi")))
         it.receive(.refused(id: id, reason: "Claude is not running."))
         #expect(it.session.refusal?.reason == "Claude is not running.")
-        #expect(it.log == ["confirmed hi", "taken back hi"])
+        #expect(it.draft.text == "hi")
     }
 
     @Test func onlyTheSameTextKeepsItsId() {
@@ -248,7 +253,7 @@ import TestSupport
         it.receive(.refused(id: id, reason: "The agent is not running."))
         #expect(!it.session.isSending)
         #expect(it.session.refusal?.reason == "The agent is not running.")
-        #expect(it.log == [])
+        #expect(it.draft.text == "hi")
     }
 
     @Test func aMessageRefusedAfterItWasConfirmedIsTakenBack() {
@@ -256,24 +261,93 @@ import TestSupport
         let first = it.send("one")
         it.receive(.item(message(first, "one")))
         let second = it.send("two")
+        // As the host tells it: the item goes, and then it says why.
         it.receive(.state(state(), items: [], earlier: false))
         it.receive(.refused(id: first, reason: "Claude is not running."))
-        #expect(it.log == ["confirmed one", "taken back one"])
+        #expect(it.draft.text == "one\ntwo")
         #expect(it.session.refusal?.reason == "Claude is not running.")
         #expect(it.session.isSending)
         it.receive(.item(message(second, "two")))
-        #expect(it.log.last == "confirmed two")
+        #expect(it.isListed == [false, true])
+    }
+
+    /// Among more than the host lists at once, where a look-up in vain has the same id.
+    @Test func soItIsInALongConversation() {
+        let it = Fixture([text("a")], earlier: true)
+        let id = it.send("hi")
+        it.receive(.item(message(id, "hi")))
+        it.receive(.state(state(), items: [text("a")], earlier: true))
+        #expect(!it.connection.sent.contains(OutgoingMessage(.open, id: id)))
+        it.receive(.refused(id: id, reason: "Claude is not running."))
+        #expect(it.session.refusal?.reason == "Claude is not running.")
+        #expect(it.draft.text == "hi")
+    }
+
+    @Test(arguments: [true, false])
+    func aMessageTakenBackWhileDisconnectedReturns(isLookedUp: Bool) {
+        let it = Fixture()
+        let one = it.send("one")
+        it.receive(.item(message(one, "one")))
+        let two = it.send("two")
+        it.receive(.item(message(two, "two")))
+        #expect(it.draft.text == "")
+        it.draft.text = "three"
+        it.emit(.dropped)
+        it.connect(isLookedUp ? [text("z")] : [], earlier: isLookedUp)
+        if isLookedUp {
+            let asked = it.connection.sent.filter { $0.t == .open }.compactMap(\.id)
+            #expect(Set(asked) == [one, two])
+            for id in asked { it.receive(.refused(id: id, reason: "This is not in the conversation.")) }
+        }
+        #expect(it.draft.text == "one\ntwo\nthree")
+        #expect(it.session.refusal == nil)
+    }
+
+    @Test(arguments: [true, false], [true, false])
+    func aMessageThatIsStillThereDoesNotReturn(isRead: Bool, isLookedUp: Bool) {
+        let it = Fixture()
+        let id = it.send("hi")
+        it.receive(.item(message(id, "hi")))
+        it.emit(.dropped)
+        let item = Item(id: id, kind: .user, text: "hi", unread: !isRead)
+        it.connect([isLookedUp ? text("z") : item], earlier: isLookedUp)
+        if isLookedUp { it.receive(.full(item)) }
+        #expect(it.draft.text == "")
+        #expect(it.isListed == (isRead ? [] : [true]))
+    }
+
+    /// Its item can be gone with the old program, as after /clear.
+    @Test func aMessageThatWasReadDoesNotReturn() {
+        let it = Fixture()
+        let id = it.send("hi")
+        it.receive(.item(message(id, "hi")))
+        it.receive(.item(Item(id: id, kind: .user, text: "hi")))
+        it.emit(.dropped)
+        it.connect([])
+        #expect(it.draft.text == "")
+    }
+
+    /// The host sends what was not read again when the program starts again.
+    @Test func aMessageThatCameBackAndIsListedAfterAllLeavesAgain() {
+        let it = Fixture()
+        let id = it.send("hi")
+        it.receive(.item(message(id, "hi")))
+        it.receive(.state(state(), items: [], earlier: false))
+        #expect(it.draft.text == "hi")
+        #expect(it.draft.sending("hi") == id)
+        it.receive(.item(message(id, "hi")))
+        #expect(it.draft.text == "")
     }
 
     @Test func twoSessionsConfirmTheirOwn() {
         let one = Fixture(), two = Fixture()
         let first = one.send("one"), second = two.send("two")
         two.receive(.item(message(second, "two")))
-        #expect(one.log == [])
+        #expect(one.draft.text == "one")
         #expect(one.session.isSending)
         one.receive(.item(message(first, "one")))
-        #expect(one.log == ["confirmed one"])
-        #expect(two.log == ["confirmed two"])
+        #expect(one.draft.text == "")
+        #expect(two.draft.text == "")
     }
 
     @Test func stoppingLeavesAnUnreadMessageAlone() {
