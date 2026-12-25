@@ -19,6 +19,8 @@ struct MessageList: View {
     @State private var reader = Reader()
     @State private var isDragging = false
     @State private var stackID = 0
+    @State private var showsTasks = false
+    @Environment(InputRouter.self) private var router
 
     private var look: TextLook { TextLook(size: fontSize * scale) }
 
@@ -32,7 +34,9 @@ struct MessageList: View {
                             isBeingWritten: session.isWorking && entry.id == session.items.last?.id, look: look)
                     }
                 }
-                if let working { Row { WorkingLine(text: working, look: look) } }
+                if let line {
+                    Row { WorkingLine(text: line, isWorking: session.isWorking, look: look, onPress: showTasks) }
+                }
                 if session.state?.status == .ended {
                     Row { Ending(session: session, reason: reason, look: look) }
                 }
@@ -69,6 +73,13 @@ struct MessageList: View {
                 }
             }
             .animates(.easeOut(duration: 0.15), value: reader.isAtEnd)
+        }
+        // Behind the line and not on it, as it goes when the last task ends.
+        .background(alignment: .bottom) {
+            Color.clear.frame(height: Self.margins.bottom + look.height(ofLines: 1))
+                .popover(isPresented: $showsTasks, arrowEdge: .top) {
+                    TasksView(session: session, look: look).onDisappear { router.focusActive() }
+                }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -172,6 +183,15 @@ struct MessageList: View {
 
     /// What the agent does now, and nil unless it works.
     var working: String? { session.isWorking ? doing(session.items) ?? "Working" : nil }
+
+    var line: String? {
+        let parts = [working, session.state.flatMap { runningTasks($0.runningTasks.count) }].compactMap(\.self)
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private var showTasks: (() -> Void)? {
+        session.state?.tasks.isEmpty == false ? { showsTasks = true } : nil
+    }
 
     /// Why the agent ended, unless a message says so already.
     var reason: String? {

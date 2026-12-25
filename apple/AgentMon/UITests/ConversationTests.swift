@@ -71,6 +71,35 @@ import XCTest
         XCTAssertEqual(Hub.sent(to: other).count, answered)
     }
 
+    func testABackgroundTaskIsReadAndStopped() {
+        continueAfterFailure = false
+        app.launchSignedIn()
+        app.ask("background", in: talk)
+        func button(_ format: String, _ text: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label \(format) %@", text)).firstMatch
+        }
+        // The two others end after a second.
+        let line = button("ENDSWITH", "1 running task")
+        XCTAssertTrue(line.waitForExistence(timeout: 15))
+        line.tap()
+
+        let task = button("BEGINSWITH", "Serve the site, Shell")
+        XCTAssertTrue(task.waitForExistence(timeout: 5))
+        task.tap()
+        let output = app.text("tick 0")
+        XCTAssertTrue(output.waitForExistence(timeout: 10))
+        let before = output.value as? String
+        XCTAssertTrue(waitUntil(timeout: 10) { output.value as? String != before })
+        app.press("Stop Serve the site")
+
+        app.navigationBars["Shell"].buttons.firstMatch.tap()
+        // Nothing runs now, and the list is still open.
+        let finished = button("BEGINSWITH", "Finished ")
+        XCTAssertTrue(finished.waitForExistence(timeout: 5))
+        finished.tap()
+        XCTAssertTrue(waitUntil(timeout: 10) { task.exists && task.label.hasSuffix("Stopped") })
+    }
+
     /// The keyboard can cover the box of one window and the top of another.
     private func select(_ talk: String) {
         let box = app.messageBox(of: talk)

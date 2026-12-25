@@ -58,17 +58,40 @@ struct Row<Content: View>: View {
     }
 }
 
+/// What the agent does now, and how many tasks run in the background.
 struct WorkingLine: View {
     let text: String
+    /// Else only tasks run.
+    let isWorking: Bool
     let look: TextLook
+    /// Nil if there are no tasks to show.
+    let onPress: (() -> Void)?
 
     var body: some View {
+        if let onPress {
+            Button(action: onPress) { line.contentShape(.rect) }
+                .buttonStyle(.plain)
+                .accessibilityHint("Shows the background tasks")
+        } else {
+            line
+        }
+    }
+
+    private var line: some View {
         HStack(spacing: 8) {
-            StatusDot(state: .working, size: 8).frame(width: look.size)
+            Group {
+                if isWorking {
+                    StatusDot(state: .working, size: 8)
+                } else {
+                    Image(systemName: "ellipsis").accessibilityHidden(true)
+                }
+            }
+            .frame(width: look.size)
             Text(text).lineLimit(1).truncationMode(.middle)
+            if onPress != nil { Image(systemName: "chevron.right").imageScale(.small).accessibilityHidden(true) }
         }
         .font(.system(size: look.size - 1))
-        .foregroundStyle(Palette.working)
+        .foregroundStyle(isWorking ? Palette.working : Palette.secondaryText)
     }
 }
 

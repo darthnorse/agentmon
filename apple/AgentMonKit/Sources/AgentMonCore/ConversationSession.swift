@@ -26,6 +26,8 @@ import Observation
     public var waiting: [Item] { items.filter(\.isWaiting) }
     /// Requests whose answer the host has neither taken nor refused yet.
     public private(set) var answering: Set<Item.ID> = []
+    /// Tasks that the host was asked to stop, until they end or it refuses.
+    public private(set) var stopping: Set<ConversationState.Task.ID> = []
     /// The one that a key may allow: the oldest, unless it has to be read or was
     /// answered just now.
     public var allowable: Item? {
@@ -114,7 +116,10 @@ import Observation
 
     public func setModel(_ id: String) { act(OutgoingMessage(.model, value: id)) }
     public func setMode(_ id: String) { act(OutgoingMessage(.mode, value: id)) }
-    public func stopTask(_ id: String) { act(OutgoingMessage(.stopTask, id: id)) }
+    public func stopTask(_ id: String) {
+        if phase == .live { stopping.insert(id) }
+        act(OutgoingMessage(.stopTask, id: id))
+    }
 
     private func act(_ message: OutgoingMessage) {
         guard phase == .live else { return }
@@ -203,6 +208,7 @@ import Observation
         self.phase = phase
         sending = nil
         answering = []
+        stopping = []
         lookedFor = []
         loadingBefore = nil
         for question in asking.keys { settle(question, with: nil) }
@@ -226,6 +232,7 @@ import Observation
         switch message {
         case .state(let state, let items, let earlier):
             self.state = state
+            stopping.formIntersection(state.runningTasks.map(\.id))
             let isFirst = phase != .live
             phase = .live
             if let items {
@@ -308,12 +315,14 @@ import Observation
             loadingBefore = nil
             return
         }
+        settle(OutgoingMessage(.open, id: id), with: nil)
+        settle(OutgoingMessage(.output, id: id), with: nil)
+        // Of a task it was only asked for the output, unless it is being stopped.
+        if stopping.remove(id) == nil, state?.tasks.contains(where: { $0.id == id }) == true { return }
         let outcome = index(of: id).flatMap { items[$0].request?.outcome }
         refusal = Refusal(id: id, reason: outcome == nil || outcome == "cancelled" ? reason : "Already answered")
         if id == sending { sending = nil }
         editDraft { $0.missing(id) }
-        settle(OutgoingMessage(.open, id: id), with: nil)
-        settle(OutgoingMessage(.output, id: id), with: nil)
     }
 }
 

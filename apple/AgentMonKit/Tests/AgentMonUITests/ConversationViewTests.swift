@@ -544,6 +544,11 @@ private struct AboveABox: View {
             window.contentView!.layoutSubtreeIfNeeded()
         }
 
+        /// A popover needs a window that is on screen.
+        func orderBack() { window.orderBack(nil) }
+        func close() { window.close() }
+        var hasPopover: Bool { window.childWindows?.isEmpty == false }
+
         func resize(width: CGFloat = 500, height: CGFloat) { window.setContentSize(NSSize(width: width, height: height)) }
 
         /// The list keeps hidden ones for later.
@@ -648,6 +653,9 @@ private struct AboveABox: View {
             window.isHidden = false
             window.layoutIfNeeded()
         }
+
+        func follow(_ link: String) { all(SelectableTextView.self, in: window).first?.onLink?(link) }
+        var hasAlert: Bool { window.rootViewController?.presentedViewController is UIAlertController }
 
         func resize(width: CGFloat = 500, height: CGFloat) { window.frame.size = CGSize(width: width, height: height) }
 

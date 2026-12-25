@@ -450,6 +450,41 @@ import TestSupport
         ])
     }
 
+    @Test func aTaskIsBeingStoppedUntilItEndsOrTheHostRefuses() {
+        let it = Fixture()
+        func say(_ states: ConversationState.Task.State...) {
+            it.receive(.state(state(tasks: states.enumerated().map { task("\($0)", $1) }), items: nil, earlier: false))
+        }
+        say(.running, .running)
+        it.session.stopTask("0")
+        it.session.stopTask("1")
+        say(.running, .running)
+        #expect(it.session.stopping == ["0", "1"])
+        say(.stopped, .running)
+        #expect(it.session.stopping == ["1"])
+        say(.running, .running)
+        #expect(it.session.stopping == ["1"], "a helper that runs again")
+        it.receive(.refused(id: "1", reason: "Broken pipe"))
+        #expect(it.session.stopping == [])
+        #expect(it.session.refusal?.reason == "Broken pipe")
+        it.session.stopTask("1")
+        #expect(it.session.refusal == nil)
+        it.emit(.dropped)
+        #expect(it.session.stopping == [])
+        it.session.stopTask("1")
+        #expect(it.session.stopping == [], "not connected")
+    }
+
+    @Test func anOutputThatIsRefusedIsNoRefusalToShow() async throws {
+        let it = Fixture()
+        it.receive(.state(state(tasks: [task("b1", .running)]), items: nil, earlier: false))
+        async let output = it.session.output(of: "b1")
+        try await eventually { it.connection.sent.count == 1 }
+        it.receive(.refused(id: "b1", reason: "There is no output to show."))
+        #expect(await output == nil)
+        #expect(it.session.refusal == nil)
+    }
+
     @Test func nothingIsSentUnlessLive() async {
         let it = Fixture(nil)
         func tryAll() async {
@@ -637,10 +672,16 @@ import TestSupport
     }
 }
 
-private func state(_ status: ConversationState.Status = .idle) -> ConversationState {
+private func state(
+    _ status: ConversationState.Status = .idle, tasks: [ConversationState.Task] = []
+) -> ConversationState {
     ConversationState(
         agent: "claude", id: "c1", model: "opus", mode: "default", status: status, endedBecause: "", models: [], modes: [],
-        commands: [], tasks: [])
+        commands: [], tasks: tasks)
+}
+
+private func task(_ id: String, _ state: ConversationState.Task.State) -> ConversationState.Task {
+    ConversationState.Task(id: id, kind: .shell, title: "Serve", started: 0, state: state)
 }
 
 private func text(_ id: String) -> Item { Item(id: id, kind: .text, text: id) }
