@@ -18,29 +18,31 @@ struct SidebarView: View {
                 .background(Palette.raised, in: .rect(cornerRadius: 11))
                 .padding(.top, max(titleBarHeight, 14))
 
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(groups) { group in
-                        Text(group.server.name)
-                            .textSize(13, weight: .semibold)
-                            .foregroundStyle(Palette.secondaryText)
-                            .padding(.horizontal, 10)
-                            .padding(.top, 14)
-                            .padding(.bottom, 4)
-                            .accessibilityAddTraits(.isHeader)
-                        if group.rows.isEmpty {
-                            Text("No sessions")
-                                .textSize(14)
+            KeyboardLifted { covered in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(groups) { group in
+                            Text(group.server.name)
+                                .textSize(13, weight: .semibold)
                                 .foregroundStyle(Palette.secondaryText)
                                 .padding(.horizontal, 10)
-                                .frame(height: listRowHeight)
+                                .padding(.top, 14)
+                                .padding(.bottom, 4)
+                                .accessibilityAddTraits(.isHeader)
+                            if group.rows.isEmpty {
+                                Text("No sessions")
+                                    .textSize(14)
+                                    .foregroundStyle(Palette.secondaryText)
+                                    .padding(.horizontal, 10)
+                                    .frame(height: listRowHeight)
+                            }
+                            ForEach(group.rows) { SidebarRow(app: app, workspace: workspace, row: $0) }
                         }
-                        ForEach(group.rows) { SidebarRow(app: app, workspace: workspace, row: $0) }
                     }
+                    .padding(.bottom, 12 + covered)
                 }
-                .padding(.bottom, 12)
+                .scrollIndicators(.hidden)
             }
-            .scrollIndicators(.hidden)
         }
         .padding(.horizontal, 12)
         .foregroundStyle(Palette.text)

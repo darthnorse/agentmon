@@ -54,6 +54,22 @@ import XCTest
         XCTAssertTrue(waitUntil { send.isAboveKeyboard(of: app) }, "\(send.frame)")
     }
 
+    func testTheLastSessionOfTheSidebarCanBeReachedWithTheKeyboardUp() throws {
+        continueAfterFailure = false
+        try turnToLandscape()
+        app.launchSignedIn()
+        app.openConversation(talks[0])
+        app.messageBox(of: talks[0]).tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(waitUntil { keyboard.isHittable })
+        let last = app.row(talks[3])
+        for _ in 1...3 where !last.isHittable {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.45))
+                .press(forDuration: 0, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.1)))
+        }
+        XCTAssertTrue(last.isAboveKeyboard(of: app), "\(last.frame)")
+    }
+
     private var talks: [String] { ["", "b", "c", "d"].map { Hub.conversation + $0 } }
 
     private var terminals: XCUIElementQuery { app.descendants(matching: .any).matching(identifier: "terminal") }
