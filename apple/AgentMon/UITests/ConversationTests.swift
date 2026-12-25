@@ -178,7 +178,7 @@ import XCTest
         XCTAssertTrue(waitUntil(timeout: 10) { output.value as? String != before })
         app.press("Stop Serve the site")
 
-        app.navigationBars["Shell"].buttons.firstMatch.tap()
+        app.buttons["BackButton"].firstMatch.tap()
         // Nothing runs now, and the list is still open.
         let finished = button("BEGINSWITH", "Finished ")
         XCTAssertTrue(finished.waitForExistence(timeout: 5))
