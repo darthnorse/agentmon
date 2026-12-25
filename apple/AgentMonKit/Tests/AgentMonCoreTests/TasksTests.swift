@@ -27,8 +27,7 @@ import Testing
 
     @Test func theOrderOfTheList() {
         let state = ConversationState(
-            version: 1, agent: "claude", id: "", folder: "", model: "", mode: "", status: .idle, since: 0, turns: 0, changes: 0,
-            endedBecause: "", endedWorking: false, models: [], modes: [], commands: [],
+            agent: "claude", id: "", model: "", mode: "", status: .idle, endedBecause: "", models: [], modes: [], commands: [],
             tasks: [
                 task("late", started: 5), task("first out", .done, started: 1, ended: 6), task("early", started: 2),
                 task("last out", .stopped, started: 1, ended: 9), task("between", .failed, started: 3, ended: 8),

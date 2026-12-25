@@ -374,7 +374,7 @@ import TestSupport
         workspace.close(shell)
         screen.resize(width: 1100, height: 680)
         screen.isInGrid = true
-        screen.show(GridView(app: app, workspace: workspace, lift: 0).environment(InputRouter()))
+        screen.show(GridView(app: app, workspace: workspace, lift: 0).environment(InputRouter()).environment(SessionManager()))
         try state("idle", messages(0..<before) + [long("a")])
         try await screen.rests()
         expectTheEnd()
@@ -396,7 +396,7 @@ import TestSupport
         for pane in panes { workspace.openSession(pane) }
         let lift = Box()
         screen.resize(width: 700, height: 700)
-        screen.show(LiftedGrid(app: app, workspace: workspace, lift: lift).environment(InputRouter()))
+        screen.show(LiftedGrid(app: app, workspace: workspace, lift: lift).environment(InputRouter()).environment(SessionManager()))
         try await screen.rests()
         let grid = GridView(app: app, workspace: workspace, lift: 0)
         let layout = tileLayout(

@@ -480,17 +480,17 @@ import TestSupport
     }
 
     @Test func nothingIsSentWhileTheWindowIsBeingSwitched() throws {
+        let session = try #require(workspace.conversation(for: one))
         func show(isSwitching: Bool) {
             screen.show(
-                Composer(app: app, workspace: workspace, ref: one, isSwitching: isSwitching).environment(router))
+                Composer(app: app, workspace: workspace, session: session, isSwitching: isSwitching).environment(router))
         }
         show(isSwitching: true)
         box(one).type("look")
         box(one).press("\r")
-        let session = try #require(workspace.conversation(for: one))
-        let composer = Composer(app: app, workspace: workspace, ref: one, isSwitching: true)
-        #expect(!composer.canPress(session))
-        composer.press(session)
+        let composer = Composer(app: app, workspace: workspace, session: session, isSwitching: true)
+        #expect(!composer.canPress)
+        composer.press()
         #expect(sent(one) == [])
         #expect(draft(one) == "look")
         show(isSwitching: false)

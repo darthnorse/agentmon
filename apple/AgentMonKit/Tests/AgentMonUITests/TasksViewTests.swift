@@ -20,9 +20,8 @@ import TestSupport
             .message(
                 .state(
                     ConversationState(
-                        version: 1, agent: "claude", id: "a", folder: "/", model: "m", mode: "plan", status: status, since: 0,
-                        turns: 0, changes: 0, endedBecause: "", endedWorking: false, models: [], modes: [], commands: [],
-                        tasks: tasks), items: items, earlier: false)))
+                        agent: "claude", id: "a", model: "m", mode: "plan", status: status, endedBecause: "", models: [], modes: [],
+                        commands: [], tasks: tasks), items: items, earlier: false)))
     }
 
     private func shell(

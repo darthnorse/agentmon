@@ -265,7 +265,7 @@ import Observation
             try await manage { try await $0.setView(row.key, conversation: choice != .terminal, stop: stop) }
         } catch { failure = error }
         // Until now the agent could read them, and others could be sent.
-        let unread = conversation?.items.filter(\.unread).map(\.text) ?? []
+        let unread = conversation?.items.filter(\.unread) ?? []
         let isListed = (try? await fleet?.list(serverID: row.server.id)) != nil
         guard let now = fleet?.row(for: row.ref) else {
             if let failure { throw failure }
@@ -276,7 +276,7 @@ import Observation
         let isRefused = if case .rejected(status: 409, _) = failure as? HubError { true } else { false }
         // After anything but a refusal the host can still be switching.
         if choice == .terminal, stop, !unread.isEmpty, isTerminal || !isListed || !isRefused {
-            workspace?.drafts[row.ref, default: Draft()].putBack(Draft(text: unread.joined(separator: "\n")))
+            workspace?.drafts[row.ref, default: Draft()].takeBack(unread)
         }
         if let failure, choice == .restart || isTerminal != (choice == .terminal) { throw failure }
     }

@@ -213,12 +213,12 @@ extension AppModelTests {
             let (it, row) = try await unread()
             let gate = StubURLProtocol.Gate()
             it.hub.set(view, .init(body: "{}", gate: gate))
-            it.hub.set("servers/s1/sessions", listing([("api", "%1")]))
             let connection = try #require(it.conversations.first)
             async let switched: Void = it.app.show(row, as: .terminal, stop: true)
             try await eventually { it.hub.received.contains { $0.url.contains("/view") } }
             connection.onEvent?(.message(.item(Item(id: "b", kind: .user, text: "first"))))
             connection.onEvent?(.message(.item(Item(id: "d", kind: .user, text: "third", unread: true))))
+            it.hub.set("servers/s1/sessions", listing([("api", "%1")]))
             gate.open()
             try await switched
             #expect(box(it) == "second\n/up/a.txt\nthird\nhalf")
@@ -238,6 +238,25 @@ extension AppModelTests {
             it.hub.set("servers/s1/sessions", listing([("api", "%1")]))
             try await it.app.show(row, as: .terminal, stop: true)
             #expect(it.app.workspace?.terminal(for: testRef) != nil)
+            #expect(box(it) == putBack)
+        }
+
+        @Test func aMessageSentHereComesBackOnceAlsoAfterTheWayBack() async throws {
+            let (it, row) = try await unread()
+            let workspace = try #require(it.app.workspace)
+            workspace.sendDraft(testRef)
+            let id = try #require(it.conversations.first?.sent.last?.id)
+            it.conversations.first?.onEvent?(.message(.item(Item(id: id, kind: .user, text: "half", unread: true))))
+            #expect(box(it) == "")
+            it.hub.set(view, .json("{}"))
+            it.hub.set("servers/s1/sessions", listing([("api", "%1")]))
+            try await it.app.show(row, as: .terminal, stop: true)
+            #expect(box(it) == putBack)
+            it.hub.set("servers/s1/sessions", listing([("api", "%1")], conversation: "claude"))
+            try await it.app.show(row, as: .conversation, stop: false)
+            #expect(workspace.conversation(for: testRef) != nil)
+            #expect(it.conversations.count == 2)
+            it.conversations.last?.onEvent?(.message(try #require(IncomingMessage(Sample.firstState))))
             #expect(box(it) == putBack)
         }
 

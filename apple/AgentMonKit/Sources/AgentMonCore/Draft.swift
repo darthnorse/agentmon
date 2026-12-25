@@ -59,6 +59,17 @@ import Foundation
         sent[index].isListed = false
     }
 
+    /// The agent will not read these. Some can be from another device.
+    mutating func takeBack(_ items: [Item]) {
+        for item in items.reversed() {
+            if sent.contains(where: { $0.id == item.id }) {
+                missing(item.id)
+            } else {
+                putBack(Sent(id: item.id, message: item.text, text: item.text, attachments: []))
+            }
+        }
+    }
+
     /// Text that was changed since, rather than added to, is all kept. Within a word
     /// it was changed: "okay" may have replaced "ok".
     private mutating func takeAway(_ sent: Sent) {
