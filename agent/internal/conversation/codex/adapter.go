@@ -48,7 +48,6 @@ func (a *adapter) Start(ctx context.Context, s conversation.Start) error {
 		state.Modes = offered(s.Mode)
 		state.AppliesLater = false
 	})
-	resumed := s.ID != ""
 	process, err := conversation.StartProcess("Codex", s.Folder, nil, a.command, "app-server")
 	if err != nil {
 		return err
@@ -61,7 +60,7 @@ func (a *adapter) Start(ctx context.Context, s conversation.Start) error {
 	maps.Copy(r.modes, a.modes)
 	r.Run = conversation.NewRun(a.c, process, &r.mu)
 	conversation.Listen(ctx, r.Run, a.patience, r.handle, r.ended)
-	if err := r.open(s, resumed, a.shown, a.loading); err != nil {
+	if err := r.open(s, a.shown, a.loading); err != nil {
 		if errors.Is(err, conversation.ErrNotRunning) {
 			select {
 			case <-r.Gone:

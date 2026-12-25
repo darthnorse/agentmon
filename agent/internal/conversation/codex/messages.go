@@ -204,7 +204,9 @@ func (r *run) clear(m *said, patience time.Duration) error {
 	}
 	r.clearing = false
 	r.mu.Unlock()
-	if _, err := r.openThread(r.c.State().Start, false, patience, noLimit); err != nil {
+	s := r.c.State().Start
+	s.ID = ""
+	if _, err := r.openThread(s, patience, noLimit); err != nil {
 		return err
 	}
 	r.mu.Lock()

@@ -43,6 +43,14 @@ type Known struct {
 	Heard               bool   // from the program that runs, since Keep
 }
 
+// or takes from before what k does not say. The ID is that of k.
+func (k Known) or(before Known) Known {
+	return Known{
+		ID: k.ID, Heard: k.Heard || before.Heard,
+		Mode: cmp.Or(k.Mode, before.Mode), Model: cmp.Or(k.Model, before.Model), Effort: cmp.Or(k.Effort, before.Effort),
+	}
+}
+
 type paneState struct {
 	Reported      bool         // by a conversation: hook events do not count
 	Seen          bool         // the program, since Keep: the login shell comes first
@@ -131,11 +139,10 @@ func (m *Machine) Apply(ev Event) (shared.State, bool) {
 	ps.State = next
 	ps.LastEvent = ev.Name
 	if ev.ClaudeSessionID != ps.Known.ID {
-		ps.Known = Known{ID: ev.ClaudeSessionID, Heard: ps.Known.Heard}
+		ps.Known = Known{Heard: ps.Known.Heard}
 	}
-	ps.Seen, ps.Known.Heard = true, ps.Known.Heard || ok
-	ps.Known.Mode, ps.Known.Model = cmp.Or(ev.Mode, ps.Known.Mode), cmp.Or(ev.Model, ps.Known.Model)
-	ps.Known.Effort = cmp.Or(ev.Effort, ps.Known.Effort)
+	ps.Known = Known{ID: ev.ClaudeSessionID, Mode: ev.Mode, Model: ev.Model, Effort: ev.Effort, Heard: ok}.or(ps.Known)
+	ps.Seen = true
 	ps.Epoch = ev.Epoch
 	ps.UpdatedAt = at
 	m.panes[k] = ps
@@ -188,14 +195,11 @@ func (m *Machine) Restore(target, pane string, known Known) {
 	defer m.mu.Unlock()
 	k := key{target, pane}
 	ps, there := m.panes[k]
-	switch now := ps.Known; {
+	switch {
 	case !there:
 		m.panes[k] = paneState{Known: known, Seen: true, UpdatedAt: m.now()}
-	case now.ID == known.ID:
-		ps.Known = Known{
-			ID: now.ID, Heard: now.Heard || known.Heard,
-			Mode: cmp.Or(now.Mode, known.Mode), Model: cmp.Or(now.Model, known.Model), Effort: cmp.Or(now.Effort, known.Effort),
-		}
+	case ps.Known.ID == known.ID:
+		ps.Known = ps.Known.or(known)
 		m.panes[k] = ps
 	}
 }

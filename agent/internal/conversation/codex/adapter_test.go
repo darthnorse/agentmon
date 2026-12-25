@@ -563,12 +563,7 @@ func (a app) overrides(turns int) (out []string) {
 
 func TestAChangeAppliesFromTheNextTurn(t *testing.T) {
 	a := standinWithLog(t, conversation.Start{})
-	turns := uint64(0)
-	hello := func() {
-		a.Say("hello")
-		turns++
-		a.Until("the answer", func() bool { return a.State.Turns == turns })
-	}
+	hello := func() { a.Said("hello") }
 	change := func(kind, value string) {
 		a.Tell(conversation.FromApp{T: kind, Value: value})
 		a.Until("the change", func() bool { return a.State.Mode == value || a.State.Model == value })
@@ -616,14 +611,11 @@ func TestAChosenEffortAppliesFromTheNextTurn(t *testing.T) {
 	if effort := a.Now().Effort; effort != "medium" {
 		t.Errorf("effort %q at the start", effort)
 	}
-	turns := uint64(0)
 	hello := func(effort string) {
 		t.Helper()
-		a.Say("hello")
-		turns++
-		a.Until("the answer", func() bool { return a.State.Turns == turns })
-		if now := a.Now().Effort; now != effort {
-			t.Errorf("effort %q after turn %d, want %q", now, turns, effort)
+		a.Said("hello")
+		if now := a.Now(); now.Effort != effort {
+			t.Errorf("effort %q after turn %d, want %q", now.Effort, now.Turns, effort)
 		}
 	}
 	change := func(kind, value string) {

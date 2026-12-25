@@ -139,17 +139,14 @@ func (c Conversations) view(ctx context.Context, run tmux.Runner, m *state.Machi
 	if err != nil {
 		return err
 	}
-	if kept := recordOf(found.Known[pane.ID]); kept.Program != "" {
-		running, err := tmux.Foreground(ctx, run, opts.SocketName, pane.ID)
+	if kept := recordOf(found.Known[pane.ID]); kept.ID == start.ID {
+		same, err := kept.isOfForeground(ctx, run, opts.SocketName, pane.ID)
 		if err != nil {
 			return err
 		}
-		if running != kept.Program {
+		if !same {
 			// Codex has started again since the last listing. It does not tell that it ends.
 			m.Keep(opts.TargetLabel, pane.ID, state.Known{})
-			if err := tmux.Remember(ctx, run, opts.SocketName, pane.ID, ""); err != nil {
-				return err
-			}
 			return errUnknownID
 		}
 	}

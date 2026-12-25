@@ -34,6 +34,12 @@ func recordOf(text string) (r record) {
 	return r
 }
 
+// isOfForeground is whether the program that it was kept for still runs in the pane.
+func (r record) isOfForeground(ctx context.Context, run tmux.Runner, socket, pane string) (bool, error) {
+	running, err := tmux.Foreground(ctx, run, socket, pane)
+	return running == r.Program, err
+}
+
 // runsAgent is whether Claude or Codex runs here as a terminal.
 func runsAgent(pane shared.Pane) bool { return pane.Conversation == "" && isAgent(pane.Command) }
 
@@ -60,11 +66,11 @@ func (o *memory) updatePane(ctx context.Context, t config.Target, pane shared.Pa
 	if runsAgent(pane) {
 		// Only at first: later, a pane that the machine knows nothing of has said so itself.
 		if kept.ID != "" && !o.read[t.Label] {
-			running, err := tmux.Foreground(ctx, o.run, t.SocketName, pane.ID)
+			same, err := kept.isOfForeground(ctx, o.run, t.SocketName, pane.ID)
 			if err != nil {
 				return err
 			}
-			if running == kept.Program {
+			if same {
 				o.m.Restore(t.Label, pane.ID, kept.Known)
 			} else {
 				kept = record{}

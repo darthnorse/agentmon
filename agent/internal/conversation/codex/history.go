@@ -9,9 +9,9 @@ import (
 	"agentmon/agent/internal/conversation"
 )
 
-// open begins a thread, or resumes one and gives its history to the
+// open begins a thread, or with an id resumes that one and gives its history to the
 // conversation. With shown, that has the thread's items already.
-func (r *run) open(s conversation.Start, resume, shown bool, patience time.Duration) error {
+func (r *run) open(s conversation.Start, shown bool, patience time.Duration) error {
 	err := r.call(patience, patience, "initialize", map[string]any{
 		"clientInfo":   map[string]any{"name": "agentmon", "title": "AgentMon", "version": "1"},
 		"capabilities": map[string]any{"experimentalApi": true},
@@ -23,11 +23,11 @@ func (r *run) open(s conversation.Start, resume, shown bool, patience time.Durat
 		return err
 	}
 
-	history, err := r.openThread(s, resume, patience, patience)
+	history, err := r.openThread(s, patience, patience)
 	if err != nil {
 		return err
 	}
-	if resume {
+	if s.ID != "" {
 		turns, err := r.history(history == "paginated", patience)
 		if err != nil {
 			return err
@@ -52,7 +52,7 @@ func (r *run) open(s conversation.Start, resume, shown bool, patience time.Durat
 }
 
 // openThread returns how Codex keeps the thread's history.
-func (r *run) openThread(s conversation.Start, resume bool, toWrite, toAnswer time.Duration) (history string, err error) {
+func (r *run) openThread(s conversation.Start, toWrite, toAnswer time.Duration) (history string, err error) {
 	// Otherwise the host's settings can let a model approve requests.
 	params := map[string]any{"approvalsReviewer": "user"}
 	if s.Model != "" {
@@ -65,7 +65,7 @@ func (r *run) openThread(s conversation.Start, resume bool, toWrite, toAnswer ti
 		params["approvalPolicy"], params["sandbox"] = policy, sandbox
 	}
 	method := "thread/start"
-	if resume {
+	if s.ID != "" {
 		method, params["threadId"], params["excludeTurns"] = "thread/resume", s.ID, true
 	} else {
 		params["cwd"] = s.Folder
@@ -92,7 +92,7 @@ func (r *run) openThread(s conversation.Start, resume bool, toWrite, toAnswer ti
 			r.plans = false
 			r.showMode()
 		}
-		if resume && now.Folder != "" {
+		if s.ID != "" && now.Folder != "" {
 			r.c.Update(func(state *conversation.State) { state.Folder = now.Folder })
 		}
 	})

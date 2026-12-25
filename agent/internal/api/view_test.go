@@ -676,6 +676,21 @@ func TestAProgramThatTookThePlaceOfAnotherIsNotStopped(t *testing.T) {
 	}
 }
 
+func TestAProgramThatTookThePlaceOfAnotherIsOpenedAsItself(t *testing.T) {
+	t.Parallel()
+	h := newViewHost(t)
+	h.inTerminal("codex")
+	h.hears(state.Event{Name: "Stop", ClaudeSessionID: "one"})
+	h.listed()
+	h.quits()
+	h.types("codex")
+	h.hears(state.Event{Name: "Stop", ClaudeSessionID: "two"})
+	h.switched(toConversation)
+	if id := conversationtest.Connect(t, h.mark().Socket).Now().ID; id != "two" {
+		t.Errorf("it opens %q", id)
+	}
+}
+
 func TestAnEventBeforeTheFirstListingDoesNotReplaceWhatWasKnown(t *testing.T) {
 	t.Parallel()
 	h := newViewHost(t)
