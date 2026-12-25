@@ -237,7 +237,7 @@ import TestSupport
             #expect(screen.button("Open in terminal") == nil)
         }
 
-        @Test func theMenuIsGreyWhileOneIsSwitched() async throws {
+        @Test func theMenuIsGreyAndSaysWhyWhileOneIsSwitched() async throws {
             try await open()
             screen.show(VStack { ViewChoices(app: app, ref: testRef) }.environment(manager))
             func isEnabled(_ name: String) -> Bool? { screen.button(name)?.isAccessibilityEnabled?() }
@@ -246,7 +246,10 @@ import TestSupport
             let gate = StubURLProtocol.Gate()
             answerSwitch(.init(body: "{}", gate: gate))
             manager.choose(.restart, for: testRef, in: app)
-            try await eventually { isEnabled("Open in terminal") == false && isEnabled("Restart conversation") == false }
+            let reason = "Not while a session is switching"
+            try await eventually {
+                isEnabled("Open in terminal, \(reason)") == false && isEnabled("Restart conversation, \(reason)") == false
+            }
             gate.open()
             try await eventually { isEnabled("Open in terminal") == true }
         }

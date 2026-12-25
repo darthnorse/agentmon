@@ -39,6 +39,8 @@ import XCTest
     /// On screen in every layout once signed in.
     var moreButton: XCUIElement { buttons["More"].firstMatch }
     var escapeKey: XCUIElement { buttons["Escape"].firstMatch }
+    /// One that has gone can still exist, out of sight.
+    var showsKeyboard: Bool { keyboards.firstMatch.exists && keyboards.firstMatch.isHittable }
 
     /// XCTest waits for animations to end before every step, and a blinking
     /// cursor never does. Naming the hub keeps the tests off any other one this

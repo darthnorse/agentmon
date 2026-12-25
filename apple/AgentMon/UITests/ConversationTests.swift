@@ -25,7 +25,7 @@ import XCTest
         XCTAssertTrue(waitUntil { app.keyboards.firstMatch.isHittable })
         sent.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             .press(forDuration: 0, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99)))
-        XCTAssertTrue(waitUntil { !app.keyboards.firstMatch.exists || !app.keyboards.firstMatch.isHittable })
+        XCTAssertTrue(waitUntil { !app.showsKeyboard })
     }
 
     func testTheKeyboardGoesOnceAMessageIsSent() {
@@ -38,7 +38,7 @@ import XCTest
             XCTAssertTrue(waitUntil { keyboard.isHittable })
             box.typeText(text)
             app.buttons["Send to \(talk)"].tap()
-            XCTAssertTrue(waitUntil { !keyboard.exists || !keyboard.isHittable }, text)
+            XCTAssertTrue(waitUntil { !app.showsKeyboard }, text)
             // The system can correct the last word when the keyboard goes.
             XCTAssertTrue(waitUntil { !["one", "teh", "the"].contains(box.value as? String) }, "\(box.value ?? "")")
         }
@@ -61,12 +61,12 @@ import XCTest
             box.tap()
             XCTAssertTrue(waitUntil { keyboard.isHittable })
             place.tap()
-            XCTAssertTrue(waitUntil { !keyboard.exists || !keyboard.isHittable })
+            XCTAssertTrue(waitUntil { !app.showsKeyboard })
         }
         box.tap()
         XCTAssertTrue(waitUntil { keyboard.isHittable })
         activity.tap()
-        XCTAssertFalse(waitUntil(timeout: 1) { !keyboard.exists || !keyboard.isHittable }, "a button does only its own thing")
+        XCTAssertFalse(waitUntil(timeout: 1) { !app.showsKeyboard }, "a button does only its own thing")
     }
 
     func testADoubleTapSelectsTheWordWithTheKeyboardOpen() {
@@ -106,7 +106,7 @@ import XCTest
         XCTAssertTrue(waitUntil { app.messageBox(of: other).value as? String == "a" })
         XCTAssertTrue(keyboard.isHittable)
         place.tap()
-        XCTAssertTrue(waitUntil { !keyboard.exists || !keyboard.isHittable })
+        XCTAssertTrue(waitUntil { !app.showsKeyboard })
     }
 
     func testATerminalSaysWhyItCantBeAConversation() {
