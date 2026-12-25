@@ -34,7 +34,7 @@ import XCTest
         // An iPhone simulator takes no letters from a hardware keyboard.
         try XCTSkipIf(app.frame.width < 700)
         app.openSession()
-        try connectHardwareKeyboard()
+        connectHardwareKeyboard()
         app.terminal.tap()
         XCTAssertTrue(app.escapeKey.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Hide the sidebar"].exists)

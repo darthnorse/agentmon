@@ -16,6 +16,7 @@ import XCTest
         start()
         for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
             XCUIDevice.shared.orientation = orientation
+            XCTAssertTrue(waitUntil(timeout: 10) { (app.frame.width > app.frame.height) == orientation.isLandscape })
             app.terminal.tap()
             XCTAssertTrue(waitUntil { app.escapeKey.isHittable }, "\(orientation.rawValue)")
             app.hideKeyboard()

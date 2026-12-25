@@ -89,7 +89,7 @@ import XCTest
     func testPastingText() throws {
         // An iPhone simulator takes no letters from a hardware keyboard.
         let takesKeys = app.frame.width > 700
-        if takesKeys { try connectHardwareKeyboard() }
+        if takesKeys { connectHardwareKeyboard() }
         app.terminal.tap()
         XCTAssertTrue(app.escapeKey.waitForExistence(timeout: 5))
         if takesKeys {

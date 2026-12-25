@@ -12,7 +12,7 @@ import XCTest
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
         app.launchSignedIn()
         app.start(hardwareKeyboard: true)
-        try connectHardwareKeyboard()
+        connectHardwareKeyboard()
         for session in sessions {
             if session == shell { app.openSession(session) } else { app.openConversation(session) }
         }
@@ -123,7 +123,7 @@ import XCTest
         XCTAssertTrue(copy.waitForExistence(timeout: 5))
         copy.tap()
         app.typeKey("x", modifierFlags: [])
-        try connectHardwareKeyboard()
+        connectHardwareKeyboard()
         let box = app.messageBox(of: talk)
         box.tap()
         app.typeKey("v", modifierFlags: .command)

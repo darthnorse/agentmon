@@ -43,7 +43,9 @@ import XCTest
     /// XCTest waits for animations to end before every step, and a blinking
     /// cursor never does. Naming the hub keeps the tests off any other one this
     /// simulator is signed in to. No sessions are open from an earlier test.
+    /// No hardware keyboard is connected either, which would keep the on-screen one away.
     func start(alertsOnDone: Bool = false, hardwareKeyboard: Bool = false) {
+        setHardwareKeyboard(connected: false)
         launchArguments = ["-steadyCursor", "YES", "-hubAddress", Hub.address, "-openPanes", "", "-lastKind", "terminal"]
         if hardwareKeyboard { launchArguments += ["-hardwareKeyboard", "YES"] }
         if alertsOnDone { launchArguments += ["-alertOnDone", "<true/>"] }
@@ -155,15 +157,20 @@ import XCTest
     /// XCTest connects a keyboard only while it types a key, sometimes too briefly for that,
     /// and what the system doesn't know as the app's, such as ⌘V, it can keep to itself.
     /// The next `typeKey` disconnects this one, but `typeText` does not. The end of the test
-    /// does: left connected, it would keep the on-screen keyboard from the tests that follow.
-    /// There is no public API for it.
-    func connectHardwareKeyboard() throws {
-        typealias SetAttached = @convention(c) (Bool, UInt8) -> Void
-        let symbol = try XCTUnwrap(dlsym(dlopen(nil, RTLD_NOW), "GSEventSetHardwareKeyboardAttached"))
-        let setAttached = unsafeBitCast(symbol, to: SetAttached.self)
-        addTeardownBlock { @MainActor in setAttached(false, 0) }
-        setAttached(true, 0)
+    /// does, for the tests that follow.
+    func connectHardwareKeyboard() {
+        addTeardownBlock { @MainActor in setHardwareKeyboard(connected: false) }
+        setHardwareKeyboard(connected: true)
     }
+}
+
+/// For the whole simulator. There is no public API for it.
+@MainActor private func setHardwareKeyboard(connected: Bool) {
+    typealias SetAttached = @convention(c) (Bool, UInt8) -> Void
+    guard let symbol = dlsym(dlopen(nil, RTLD_NOW), "GSEventSetHardwareKeyboardAttached") else {
+        return XCTFail("GSEventSetHardwareKeyboardAttached is gone")
+    }
+    unsafeBitCast(symbol, to: SetAttached.self)(connected, 0)
 }
 
 @MainActor func waitUntil(timeout: TimeInterval = 5, _ condition: () -> Bool) -> Bool {
