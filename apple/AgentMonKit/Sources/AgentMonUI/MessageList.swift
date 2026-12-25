@@ -103,12 +103,16 @@ struct MessageList: View {
         let hasOpened = new.opened != old.opened
         if isTied, !hasOpened {
             read(at: new.content - new.height)
-        } else if let reading = rows.reading, let top = rows.tops[reading.id] {
-            if hasOpened || top != reading.top {
-                rows.reading?.top = top
-                position.scrollTo(y: top - reading.place)
-            } else if new.offset != old.offset {
+        } else if let reading = rows.reading, let row = reading.rows.first(where: { rows.tops[$0.id] != nil }),
+            let top = rows.tops[row.id]
+        {
+            let hasMoved = hasOpened || top != row.top
+            if !hasMoved, new.offset != old.offset {
                 read(at: new.offset)
+            } else {
+                let offset = reading.offset + top - row.top
+                rows.reading = Rows.Reading(offset: offset, rows: rows.tops.all.drop { $0.id != row.id })
+                if hasMoved { position.scrollTo(y: offset) }
             }
         } else {
             goToEnd()
@@ -117,9 +121,9 @@ struct MessageList: View {
     }
 
     private func read(at offset: CGFloat) {
-        rows.reading = rows.tops.last(from: offset + Self.spacing - Self.margins.top).map {
-            Rows.Reading(id: $0.id, top: $0.top, place: $0.top - offset)
-        }
+        let all = rows.tops.all
+        let first = all.lastIndex { $0.top + Self.margins.top - Self.spacing <= offset } ?? 0
+        rows.reading = Rows.Reading(offset: offset, rows: all[first...])
     }
 
     /// Later, for two reasons. SwiftUI says that the reader scrolls only after the first

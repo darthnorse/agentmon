@@ -39,11 +39,11 @@ final class Rows {
     /// ones many come at once, as a list that glides stops when they do.
     static let newest = 20, page = 90
 
-    /// The first row in view: its top in the list, and in the window.
+    /// The rows from the first in view on, as that one can go: an allowed request joins
+    /// the activity before it.
     struct Reading {
-        let id: Entry.ID
-        var top: CGFloat
-        let place: CGFloat
+        let offset: CGFloat
+        let rows: ArraySlice<RowTops.Row>
     }
 
     let tops = RowTops()
@@ -64,9 +64,11 @@ final class Rows {
             return .activity(id: old.id, steps)
         }
         known = Set(entries.map(\.id))
-        func index(_ id: Entry.ID?) -> Int? { entries.firstIndex { $0.id == id } }
-        let start = first.flatMap { index($0) ?? index(reading?.id).map { max(0, $0 - Self.page) } }
-            ?? max(0, entries.count - newest)
+        func index(_ id: Entry.ID) -> Int? { entries.firstIndex { $0.id == id } }
+        func beforeReading() -> Int? {
+            reading?.rows.lazy.compactMap { index($0.id) }.first.map { max(0, $0 - Self.page) }
+        }
+        let start = first.flatMap { index($0) ?? beforeReading() } ?? max(0, entries.count - newest)
         shown = entries.dropFirst(start).first?.id
         count = entries.count - start
         earlier = start > 0 ? entries[max(0, start - Self.page)].id : nil
@@ -76,16 +78,16 @@ final class Rows {
 
 /// Where the rows are in their stack. A `Layout` may be asked on any thread.
 final class RowTops: Sendable {
-    private let tops = Mutex<[(id: Entry.ID, top: CGFloat)]>([])
+    typealias Row = (id: Entry.ID, top: CGFloat)
 
-    func set(_ new: [(id: Entry.ID, top: CGFloat)]) { tops.withLock { $0 = new } }
+    private let rows = Mutex<[Row]>([])
 
-    subscript(id: Entry.ID) -> CGFloat? { tops.withLock { $0.first { $0.id == id }?.top } }
-
-    /// The last that begins there or above, or else the first.
-    func last(from top: CGFloat) -> (id: Entry.ID, top: CGFloat)? {
-        tops.withLock { tops in tops.last { $0.top <= top } ?? tops.first }
+    var all: [Row] {
+        get { rows.withLock { $0 } }
+        set { rows.withLock { $0 = newValue } }
     }
+
+    subscript(id: Entry.ID) -> CGFloat? { all.first { $0.id == id }?.top }
 }
 
 /// A `VStack` that tells where its rows are.
@@ -105,13 +107,13 @@ struct RowStack: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let row = ProposedViewSize(width: bounds.width, height: nil)
         var top: CGFloat = 0
-        var rows: [(id: Entry.ID, top: CGFloat)] = []
+        var rows: [RowTops.Row] = []
         for subview in subviews {
             subview.place(at: CGPoint(x: bounds.minX, y: bounds.minY + top), proposal: row)
             if let id = subview[RowID.self] { rows.append((id, top)) }
             top += subview.sizeThatFits(row).height + spacing
         }
-        tops.set(rows)
+        tops.all = rows
     }
 }
 

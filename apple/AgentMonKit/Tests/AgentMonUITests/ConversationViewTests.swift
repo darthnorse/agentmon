@@ -258,6 +258,23 @@ import TestSupport
         #expect(place(reading).map { abs($0 - before) < 1 } == true)
     }
 
+    /// An allowed request joins the activity before it.
+    @Test(arguments: [0, 200]) func theNextMessageStaysWhenTheRowReadIsGone(words: Int) async throws {
+        func request(_ outcome: String?) -> Item {
+            let reason = "Because. " + String(repeating: "\n\nA paragraph.", count: 6)
+            return Item(
+                id: "q", kind: .request, request: Item.Request(ask: .command, title: "Run", command: "make", text: reason, outcome: outcome))
+        }
+        let next = Item(id: "n", kind: .text, text: "Next. " + String(repeating: "word ", count: words))
+        try await open(messages(0..<30) + [step("s"), request(nil), next] + messages(31..<43))
+        for _ in 0..<80 where place("Next.").map({ $0 < 100 }) ?? true { try await screen.scroll(up: 60) }
+        let before = try #require(place("Next."))
+        #expect(before < 200, "The request is the first row in view.")
+        receive(.item(request("allow")))
+        try await screen.rests()
+        #expect(place("Next.").map { abs($0 - before) < 1 } == true)
+    }
+
     @Test func aSelectionOutlivesTheNextMessage() async throws {
         try await open(messages(0..<30))
         let view = try #require(screen.textView("Message 29."))
