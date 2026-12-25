@@ -1,10 +1,21 @@
 import SwiftUI
 
 extension View {
-    /// Notices a click or tap anywhere in it, which still does what it does there. It is
-    /// not a plain one if it left text selected.
+    /// Notices a click or tap anywhere in it, which still does what it does there. On the
+    /// Mac it is not a plain one if it left text selected.
     func onWindowClick(_ action: @escaping (_ isPlain: Bool) -> Void) -> some View {
         modifier(WindowClicks(action: action))
+    }
+}
+
+extension PlatformView {
+    /// Itself, or the first one inside it.
+    func firstView(where matches: (PlatformView) -> Bool) -> PlatformView? {
+        if matches(self) { return self }
+        for view in subviews {
+            if let found = view.firstView(where: matches) { return found }
+        }
+        return nil
     }
 }
 
@@ -89,8 +100,7 @@ extension View {
     extension UIView {
         /// Message text has the keyboard only while some of it is selected.
         fileprivate var selectedText: SelectableTextView? {
-            if let text = self as? SelectableTextView, text.isFirstResponder { return text }
-            return subviews.lazy.compactMap(\.selectedText).first
+            firstView { $0 is SelectableTextView && $0.isFirstResponder } as? SelectableTextView
         }
     }
 #endif
