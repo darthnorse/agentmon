@@ -56,7 +56,7 @@
         @Test func turningItKeepsTheWindowsAndTheSetting() async throws {
             func isWide(_ width: CGFloat) -> Bool { split.map { abs($0.view.frame.width - width) < 1 } ?? false }
             show(onItsSide)
-            try await eventually { isWide(self.onItsSide.width - 280) }
+            try await eventually { isWide(self.onItsSide.width - sidebarWidth) }
             panes.conversations[talk]?.say(
                 conversationState(), items: (0..<60).map { Item(id: "m\($0)", kind: .text, text: "Message \($0).") })
             try await eventually { !self.all(SelectableTextView.self, in: self.window).isEmpty }
@@ -69,7 +69,7 @@
                 #expect(app.settings.sidebarVisible == true)
                 #expect(text.window != nil && self.terminal === terminal, "the windows were not built anew")
                 show(onItsSide)
-                try await eventually { isWide(self.onItsSide.width - 280) }
+                try await eventually { isWide(self.onItsSide.width - sidebarWidth) }
                 #expect(text.window != nil && self.terminal === terminal)
             }
             app.settings.sidebarVisible = false

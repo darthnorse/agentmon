@@ -80,7 +80,7 @@ struct DrawerHost: ViewModifier {
                             }
                             .overlay(alignment: .leading) { Palette.divider.frame(width: 1).ignoresSafeArea() }
                             .coversWindowClicks()
-                            .ignoresSafeArea(.container, edges: hasSystemBar ? [] : .top)
+                            .reachesIntoTitleBar()
                             .transition(reducesMotion ? .opacity : .move(edge: .trailing))
                     }
                 }

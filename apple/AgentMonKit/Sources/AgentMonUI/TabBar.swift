@@ -5,7 +5,6 @@ import SwiftUI
 struct TabBar: View {
     let app: AppModel
     let workspace: Workspace
-    @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
         TabStrip(active: workspace.active.flatMap(workspace.open.firstIndex)) {
@@ -20,7 +19,7 @@ struct TabBar: View {
                 workspace.activateNeighbour(drag.translation.width < 0 ? 1 : -1)
             }
         )
-        .animation(reducesMotion ? nil : .snappy(duration: 0.2), value: workspace.active)
+        .animates(.snappy(duration: 0.2), value: workspace.active)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Open sessions")
         .limitsTextSize()

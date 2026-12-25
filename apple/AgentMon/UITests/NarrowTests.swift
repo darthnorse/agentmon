@@ -56,6 +56,25 @@ import XCTest
         XCTAssertFalse(app.buttons["All sessions"].exists, "it was not opened")
     }
 
+    func testTheNextSessionIsNotLiftedForAKeyboardThatHasGone() throws {
+        try start()
+        app.openConversation(Hub.conversation)
+        let box = app.messageBox(of: Hub.conversation), next = app.messageBox(of: Hub.conversation2)
+        XCTAssertTrue(waitUntil { !app.showsKeyboard })
+        let place = box.frame.maxY
+        for round in 1...3 {
+            box.tap()
+            XCTAssertTrue(waitUntil { app.showsKeyboard && box.frame.maxY < place - 100 }, "round \(round)")
+            app.goHome()
+            XCTAssertTrue(waitUntil { !app.showsKeyboard })
+            app.openConversation(Hub.conversation2)
+            XCTAssertFalse(app.showsKeyboard)
+            XCTAssertTrue(waitUntil { abs(next.frame.maxY - place) < 1 }, "round \(round): \(next.frame), not \(place)")
+            app.goHome()
+            app.openConversation(Hub.conversation)
+        }
+    }
+
     func testSixTabs() throws {
         try start()
         for session in [Hub.session] + Hub.others {

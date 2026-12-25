@@ -37,15 +37,46 @@ struct AppMenu: View {
     @Environment(InputRouter.self) private var router
 
     var body: some View {
-        Menu {
+        BarMenu(title: "More", symbol: "ellipsis") {
             SettingsButton(isShown: $showsSettings)
             Button("Sign out", role: .destructive) { Task { await app.signOut() } }
-        } label: {
-            BarMenuIcon(symbol: "ellipsis")
         }
-        .menuIndicator(.hidden)
-        .barMenuStyle()
-        .accessibilityLabel("More")
         .sheet(isPresented: $showsSettings, onDismiss: { router.focusActive() }) { SettingsSheet(app: app) }
+    }
+}
+
+/// One button, as an upright Duo has no room for two beside the title. Neither is on while a
+/// window is maximized.
+struct ArrangementMenu: View {
+    let workspace: Workspace
+
+    var body: some View {
+        BarMenu(title: "Layout", symbol: symbol(workspace.arrangement)) {
+            option("Grid", .grid)
+            option("Focus", .focus)
+        }
+    }
+
+    private func option(_ name: String, _ arrangement: Arrangement) -> some View {
+        Toggle(
+            name, systemImage: symbol(arrangement),
+            isOn: Binding { workspace.arrangement == arrangement } set: { _ in workspace.arrange(as: arrangement) })
+    }
+
+    private func symbol(_ arrangement: Arrangement) -> String {
+        arrangement == .focus ? "rectangle.righthalf.inset.filled" : "square.grid.2x2"
+    }
+}
+
+/// Goes to the next session that waits for an answer.
+struct JumpButton: View {
+    let workspace: Workspace
+
+    var body: some View {
+        if let row = workspace.nextBlocked, row.ref != workspace.active {
+            Button { workspace.openSession(row.ref) } label: { JumpLabel(name: row.session.name) }
+                .plainInOurBar()
+                .accessibilityLabel("Go to \(row.session.name), needs you")
+        }
     }
 }

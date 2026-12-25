@@ -16,13 +16,13 @@ struct GridView: View {
     var body: some View {
         @Bindable var workspace = workspace
         GeometryReader { space in
-            let alone = workspace.showsOneWindow ? workspace.active.flatMap(workspace.open.firstIndex) : nil
+            let index = workspace.active.flatMap(workspace.open.firstIndex)
+            let alone = workspace.showsOneWindow ? index : nil
             let layout = tileLayout(
                 count: workspace.open.count, in: alone == nil ? space.size : tileSpace(in: space.size),
                 maxColumns: app.settings.maxColumns, minTileHeight: minTileHeight)
             // Not reported by the tile: while tiles are added its last report can be of a
             // place that it was in only for a moment.
-            let index = workspace.active.flatMap(workspace.open.firstIndex)
             let spaceBelow =
                 alone == nil ? index.map { space.size.height + scrolled - layout.bottom(ofTile: $0) } ?? 0 : 0
             ScrollViewReader { grid in
@@ -39,7 +39,8 @@ struct GridView: View {
                     .scrollTargetLayout()
                 }
                 .scrollDisabled(alone != nil || !layout.scrolls)
-                .scrollPosition(id: $workspace.gridPosition, anchor: .top)
+                // Only a change of it scrolls, and behind a window that is alone the grid loses its place.
+                .scrollPosition(id: alone == nil ? $workspace.gridPosition : .constant(nil), anchor: .top)
                 .scrollIndicators(alone == nil && layout.scrolls ? .automatic : .hidden)
                 // `scrollPosition` is not followed before the first layout.
                 .onAppear { if let ref = workspace.gridPosition { grid.scrollTo(ref, anchor: .top) } }
