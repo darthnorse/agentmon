@@ -1,11 +1,6 @@
 import AgentMonCore
 import SwiftUI
 
-extension EnvironmentValues {
-    /// Something is in front of the conversation.
-    @Entry var isListCovered = false
-}
-
 /// What the agent waits for: an approval, answers, or a decision about its plan.
 struct RequestCard: View {
     let session: ConversationSession
@@ -16,7 +11,6 @@ struct RequestCard: View {
     /// On the home list, and not in the session's window with its message box.
     var isOnHome = false
     @Environment(InputRouter.self) private var router
-    @Environment(\.isListCovered) private var isListCovered
     /// The requests that waited when the buttons began to work.
     @State private var armed: [Item.ID]?
     @State private var showsChoices = false
@@ -97,7 +91,7 @@ struct RequestCard: View {
     /// The one that is allowed by keyboard: here, so that it waits as the button does, and
     /// only where it can be read.
     private var isNext: Bool {
-        !isOnHome && !isListCovered && showsChoices && session.allowable?.id == id && router.session?.conversation === session
+        !isOnHome && router.drawer == nil && showsChoices && session.allowable?.id == id && router.session?.conversation === session
     }
 
     func isLight(_ choice: Item.Choice) -> Bool { choice.isAllow && request.warning == nil }

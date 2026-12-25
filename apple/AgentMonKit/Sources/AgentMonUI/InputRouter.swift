@@ -78,6 +78,8 @@ func webLink(_ link: String) -> URL? {
     var pendingPaste: PendingPaste?
     /// What a link says on screen needn't be where it leads.
     var pendingLink: URL?
+    /// While there is one, no window has the keyboard: Escape in a message box stops the agent.
+    private(set) var drawer: Drawer?
 
     func serve(_ workspace: Workspace) {
         self.workspace = workspace
@@ -108,7 +110,8 @@ func webLink(_ link: String) -> URL? {
     /// types, which gives it the keyboard directly.
     func focusActive(evenOnScreen: Bool = false) {
         isAwaited = false
-        guard let host = session?.host, evenOnScreen || hasHardwareKeyboard else { return }
+        guard let host = session?.host, drawer == nil, evenOnScreen || hasHardwareKeyboard
+        else { return }
         isAwaited = !host.isInWindow
         if !host.isFocused, !host.isCovered { host.focus() }
     }
@@ -127,6 +130,16 @@ func webLink(_ link: String) -> URL? {
         // The system gave it back, but another window was selected under the sheet.
         guard !host.hasCover else { return moveKeyboard(from: host, evenOnScreen: true) }
         workspace.activate(ref)
+    }
+
+    func show(_ drawer: Drawer) {
+        session?.host.clearKeyboard()
+        self.drawer = drawer
+    }
+
+    func closeDrawer(takesKeyboard: Bool = true) {
+        drawer = nil
+        if takesKeyboard { focusActive() }
     }
 
     func closeOnScreenKeyboard() {

@@ -8,7 +8,7 @@ import TestSupport
 @MainActor @Suite final class TasksViewTests {
     private typealias BackgroundTask = ConversationState.Task
     private let connection = RecordingConversation()
-    private lazy var session = ConversationSession(ref: testRef, connection: connection, refresh: {})
+    private lazy var session = ConversationSession(ref: testRef, connection: connection, patience: .seconds(120), refresh: {})
     private let screen = ListScreen()
     private let look = TextLook(size: 15)
 
@@ -50,7 +50,7 @@ import TestSupport
     @Test func theListCountsWhatFailed() {
         func title(_ states: BackgroundTask.State...) -> String {
             say(.idle, states.enumerated().map { shell("\($0)", $1) })
-            return TaskList(session: session, look: look).finishedTitle
+            return TaskList(session: session, look: look) { _ in }.finishedTitle
         }
         #expect(title(.done, .running, .stopped) == "Finished 2")
         #expect(title(.failed, .done, .failed) == "Finished 3 · 2 failed")
@@ -133,7 +133,7 @@ import TestSupport
 
     @Test func aListWithoutTasksSaysSo() async throws {
         say(.idle, [shell("a")])
-        screen.show(NavigationStack { TaskList(session: session, look: look) }.environment(InputRouter()))
+        screen.show(TaskList(session: session, look: look) { _ in }.environment(InputRouter()))
         try await screen.rests()
         #expect(screen.place("No background tasks") == nil)
         say(.idle, [])
@@ -198,22 +198,6 @@ import TestSupport
             try await screen.rests()
         }
 
-        @Test func theListOpensAboveTheLineAndStaysWhenTheLastTaskEnds() async throws {
-            say(.idle, [shell("a")], items: [Item(id: "m", kind: .text, text: "Hello")])
-            screen.show(MessageList(session: session, fontSize: 15).environment(InputRouter()))
-            screen.orderBack()
-            defer { screen.close() }
-            try await screen.rests()
-            let line = try #require(screen.button("1 running task")?.accessibilityFrame?())
-            screen.press("1 running task")
-            try await eventually { self.screen.popover != nil }
-            #expect(try #require(screen.popover).midY > line.maxY)
-            say(.idle, [shell("a", .stopped)])
-            try await eventually { self.screen.button("1 running task") == nil }
-            try await screen.rests()
-            #expect(screen.popover != nil)
-        }
-
         @Test func finishedTasksAreFoldedAtFirst() async throws {
             try await showList([shell("a"), shell("b", .failed)])
             #expect(screen.button("Stop Serve a") != nil)
@@ -256,16 +240,6 @@ import TestSupport
             #expect(screen.button(#"Stop rm a\u{202E}b"#) != nil)
             #expect(screen.spoken.filter { $0.contains("\u{202E}") } == [])
         }
-    #else
-        @Test func aLinkIsAskedAboutOverTheTasks() async throws {
-            say(.idle, [shell("a")])
-            session.stopTask("a")
-            connection.onEvent?(.message(.refused(id: "a", reason: "Broken pipe")))
-            screen.show(TasksView(session: session, look: look).environment(InputRouter()))
-            try await screen.rests()
-            screen.follow("https://example.com")
-            try await eventually { self.screen.hasAlert }
-        }
     #endif
 }
 
@@ -277,7 +251,7 @@ private struct Tasks: View {
     let arming: Arming
 
     var body: some View {
-        NavigationStack { TaskList(session: session, look: look, armedAfter: arming.delay) }
+        TaskList(session: session, look: look, armedAfter: arming.delay) { _ in }
     }
 }
 

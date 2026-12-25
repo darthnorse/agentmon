@@ -47,16 +47,12 @@ import Observation
         public let reason: String
     }
 
-    /// Steps of the activities that show theirs. A view would forget it when it is
-    /// far off screen or in another layout.
-    public var opened: Set<Item.ID> = []
-
     /// What is picked so far in requests with several questions, one list for each.
     public var picked: [Item.ID: [[String]]] = [:]
 
     /// Items that came with all of their output when it was asked for. The host cuts
     /// them again in each new listing.
-    public private(set) var whole: [Item.ID: Item] = [:]
+    private var whole: [Item.ID: Item] = [:]
 
     /// The view of its message box, which lives as long as the session.
     @ObservationIgnored public var composer: AnyObject?

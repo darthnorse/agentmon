@@ -66,6 +66,16 @@ import XCTest
         box.tap()
         XCTAssertTrue(waitUntil { keyboard.isHittable })
         activity.tap()
+        XCTAssertTrue(app.drawer.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitUntil { !app.showsKeyboard })
+        app.closeDrawer()
+
+        app.send("command", to: talk)
+        let deny = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Don't allow")).firstMatch
+        XCTAssertTrue(deny.waitForExistence(timeout: 10))
+        box.tap()
+        XCTAssertTrue(waitUntil { keyboard.isHittable && deny.isHittable && deny.isEnabled })
+        deny.tap()
         XCTAssertFalse(waitUntil(timeout: 1) { !app.showsKeyboard }, "a button does only its own thing")
     }
 
@@ -273,7 +283,7 @@ import XCTest
         XCTAssertTrue(waitUntil(timeout: 10) { output.value as? String != before })
         app.press("Stop Serve the site")
 
-        app.buttons["BackButton"].firstMatch.tap()
+        app.drawer.buttons["Background tasks"].tap()
         // Nothing runs now, and the list is still open.
         let finished = button("BEGINSWITH", "Finished ")
         XCTAssertTrue(finished.waitForExistence(timeout: 5))
@@ -303,12 +313,16 @@ import XCTest
     /// then, without the keyboard, which can cover a card or a row of the sidebar.
     func ask(_ recording: String, in talk: String) {
         openConversation(talk)
+        send(recording, to: talk)
+        start()
+    }
+
+    func send(_ text: String, to talk: String) {
         let before = Hub.sent(to: talk).count
         messageBox(of: talk).tap()
-        messageBox(of: talk).typeText(recording)
+        messageBox(of: talk).typeText(text)
         buttons["Send to \(talk)"].tap()
-        XCTAssertTrue(waitUntil(timeout: 10) { Hub.sent(to: talk).dropFirst(before).contains(recording) }, talk)
-        start()
+        XCTAssertTrue(waitUntil(timeout: 10) { Hub.sent(to: talk).dropFirst(before).contains(text) }, talk)
     }
 }
 

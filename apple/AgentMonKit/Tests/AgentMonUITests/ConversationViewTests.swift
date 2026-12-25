@@ -144,60 +144,6 @@ import TestSupport
         }
     }
 
-    private func output(_ lines: Int, cut: Bool = false) -> Item {
-        var step = Item.Step(verb: .run, title: "make", state: .done)
-        step.output = String(repeating: "a line of output\n", count: lines)
-        step.cut = cut
-        return Item(id: "s", kind: .step, step: step)
-    }
-
-    @Test(arguments: [5, 30, 40, 80, 120, 200], [0, 3])
-    func openingOrClosingAnActivityLeavesItsLineWhereItIs(lines: Int, after: Int) async throws {
-        try await open(messages(0..<30) + [output(lines)] + messages(31..<31 + after))
-        expectTheEnd()
-        let before = try #require(place("Message 29."))
-        for _ in 0..<2 {
-            session.opened = ["s"]
-            try await screen.rests()
-            #expect(place("Message 29.").map { abs($0 - before) < 1 } == true)
-            #expect(place("make").map { $0 > before && $0 < screen.height } == true)
-            session.opened = []
-            try await screen.rests()
-            #expect(place("Message 29.").map { abs($0 - before) < 1 } == true)
-            expectTheEnd()
-        }
-        receive(.item(message(40)))
-        try await screen.rests()
-        expectTheEnd()
-    }
-
-    @Test(arguments: [40, 200]) func soDoesShowingAllOfAnOutput(lines: Int) async throws {
-        session.opened = ["s"]
-        try await open(messages(0..<30) + [output(5, cut: true)] + messages(31..<33))
-        let before = try #require(place("make"))
-        let whole = Task { await session.loadWhole("s") }
-        try await eventually { self.connection.sent.contains { $0.t == .open } }
-        receive(.full(output(lines)))
-        #expect(await whole.value != nil)
-        try await screen.rests()
-        #expect(place("make").map { abs($0 - before) < 1 } == true)
-    }
-
-    /// They were asked for before, and the reader has not scrolled.
-    @Test(arguments: [4, 9, 15]) func olderMessagesLeaveAnOpenedActivityInView(count: Int) async throws {
-        try await open(messages(1..<count) + [output(80)], earlier: true)
-        #expect(asked == ["m1"])
-        session.opened = ["s"]
-        try await screen.rests()
-        let before = try #require(place("make"))
-        #expect(before > 0 && before < screen.height)
-        receive(.older(messages(100..<160), earlier: true))
-        try await screen.rests()
-        // At most the row at the top moves into view.
-        #expect(place("make").map { (0..<130).contains($0 - before + 5) } == true)
-        #expect(asked == ["m1"])
-    }
-
     @Test func whatIsReadStaysWhileTextComesBelow() async throws {
         try await open(messages(0..<100))
         try await screen.scroll(up: 1200)
@@ -425,18 +371,6 @@ import TestSupport
         #expect(rows.entries([step("x"), message(2)]).map(\.id) == ["x", "m2"])
     }
 
-    @Test func openedStepsStayOpenWhenOlderOnesJoinThemOrTheLayoutChanges() async throws {
-        session.opened = ["s2"]
-        try await open([step("s1", "one"), step("s2", "two")])
-        #expect(place("one") != nil && place("two") != nil)
-        state(items: [step("s0", "zero"), step("s1", "one"), step("s2", "two")] + messages(0..<100))
-        try await screen.rests()
-        try await screen.scrollToTop()
-        #expect(place("zero") != nil)
-        try await open([step("s0", "zero"), step("s2", "two")])
-        #expect(place("zero") != nil)
-    }
-
     // MARK: The end of the list
 
     /// What it does is said by the step above.
@@ -492,7 +426,7 @@ import TestSupport
         numbers.map { Item(id: "m\($0)", kind: .text, text: "Message \($0). " + String(repeating: "word ", count: $0 * 7 % 60)) }
     }
 
-    enum Reader: CaseIterable { case atTheEnd, scrolledUp, openedAnActivity }
+    enum Reader: CaseIterable { case atTheEnd, scrolledUp }
 
     /// After a restart, and when the host's latest do not follow on what was there.
     @Test(arguments: [500..<501, 500..<503, 500..<540, 29..<30, 27..<30, 10..<30], Reader.allCases)
@@ -503,9 +437,6 @@ import TestSupport
         switch reader {
         case .atTheEnd: break
         case .scrolledUp: try await screen.scroll(up: 900)
-        case .openedAnActivity:
-            workspace.conversation(for: talk)?.opened = ["r"]
-            try await screen.rests()
         }
         state(.idle, messages(left))
         try await screen.rests()
@@ -696,15 +627,8 @@ private struct AboveABox: View {
             window.contentView!.layoutSubtreeIfNeeded()
         }
 
-        /// A popover needs a window that is on screen.
-        func orderBack() {
-            // With room for one above and below.
-            if let screen = NSScreen.main?.visibleFrame { window.setFrameOrigin(NSPoint(x: screen.minX, y: screen.midY)) }
-            window.orderBack(nil)
-        }
+        func orderBack() { window.orderBack(nil) }
         func close() { window.close() }
-        /// On the screen, as an element's `accessibilityFrame` is.
-        var popover: NSRect? { window.childWindows?.first?.frame }
 
         func resize(width: CGFloat = 500, height: CGFloat) { window.setContentSize(NSSize(width: width, height: height)) }
 
@@ -900,7 +824,7 @@ extension ListScreen {
     var endsAbove: CGFloat { height - (allTexts.map(\.bottom).max() ?? -.infinity) }
 
     static let end = MessageList.margins.bottom - 1..<MessageList.margins.bottom + 6
-    /// Also with the working line or a closed activity below the last text.
+    /// Also with the working line or an activity below the last text.
     static let endOrLine = end.lowerBound..<end.upperBound + 60
 
     /// As a finger or a trackpad does.

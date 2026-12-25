@@ -9,8 +9,20 @@ struct WindowClick {
 
 extension View {
     /// Notices a click or tap anywhere in it, which still does what it does there.
-    func onWindowClick(_ action: @escaping (WindowClick) -> Void) -> some View {
-        modifier(WindowClicks(action: action))
+    /// - Parameter isWanted: Asked when it begins.
+    func onWindowClick(
+        isWanted: @escaping () -> Bool = { true }, _ action: @escaping (WindowClick) -> Void
+    ) -> some View {
+        modifier(WindowClicks(isWanted: isWanted, action: action))
+    }
+
+    /// Clicks on it are not noticed by what it covers. On iPhone and iPad that is so anyway.
+    func coversWindowClicks() -> some View {
+        #if os(macOS)
+            background(Cover())
+        #else
+            self
+        #endif
     }
 }
 
@@ -29,17 +41,30 @@ extension PlatformView {
     import AppKit
 
     private struct WindowClicks: ViewModifier {
+        let isWanted: () -> Bool
         let action: (WindowClick) -> Void
-        func body(content: Content) -> some View { content.background(ClickArea(action: action)) }
+        func body(content: Content) -> some View { content.background(ClickArea(isWanted: isWanted, action: action)) }
     }
 
+    private struct Cover: NSViewRepresentable {
+        func makeNSView(context: Context) -> CoverView { CoverView() }
+        func updateNSView(_ view: CoverView, context: Context) {}
+    }
+
+    private final class CoverView: NSView {}
+
     private struct ClickArea: NSViewRepresentable {
+        let isWanted: () -> Bool
         let action: (WindowClick) -> Void
         func makeNSView(context: Context) -> ClickAreaView { ClickAreaView() }
-        func updateNSView(_ view: ClickAreaView, context: Context) { view.action = action }
+        func updateNSView(_ view: ClickAreaView, context: Context) {
+            view.isWanted = isWanted
+            view.action = action
+        }
     }
 
     private final class ClickAreaView: NSView {
+        var isWanted: () -> Bool = { true }
         var action: ((WindowClick) -> Void)?
         private var monitor: Any?
         private var pressed: NSPoint?
@@ -54,10 +79,15 @@ extension PlatformView {
             }
         }
 
+        private func isCovered(at place: NSPoint) -> Bool {
+            window?.contentView?.firstView { $0 is CoverView && $0.bounds.contains($0.convert(place, from: nil)) } != nil
+        }
+
         private func notice(_ event: NSEvent) {
             let place = event.locationInWindow
             if event.type == .leftMouseDown {
-                pressed = event.window === window && visibleRect.contains(convert(place, from: nil)) ? place : nil
+                let isHere = event.window === window && visibleRect.contains(convert(place, from: nil))
+                pressed = isHere && !isCovered(at: place) && isWanted() ? place : nil
             } else if let start = pressed {
                 pressed = nil
                 // A selection can end beside its text.
@@ -74,11 +104,13 @@ extension PlatformView {
     import UIKit
 
     private struct WindowClicks: ViewModifier {
+        let isWanted: () -> Bool
         let action: (WindowClick) -> Void
-        func body(content: Content) -> some View { content.gesture(WindowTap(action: action)) }
+        func body(content: Content) -> some View { content.gesture(WindowTap(isWanted: isWanted, action: action)) }
     }
 
     private struct WindowTap: UIGestureRecognizerRepresentable {
+        let isWanted: () -> Bool
         let action: (WindowClick) -> Void
 
         func makeCoordinator(converter: CoordinateSpaceConverter) -> Beside { Beside() }
@@ -88,6 +120,10 @@ extension PlatformView {
             tap.cancelsTouchesInView = false
             tap.delegate = context.coordinator
             return tap
+        }
+
+        func updateUIGestureRecognizer(_ tap: UITapGestureRecognizer, context: Context) {
+            context.coordinator.isWanted = isWanted
         }
 
         func handleUIGestureRecognizerAction(_ tap: UITapGestureRecognizer, context: Context) {
@@ -101,11 +137,12 @@ extension PlatformView {
         }
 
         final class Beside: NSObject, UIGestureRecognizerDelegate {
+            var isWanted: () -> Bool = { true }
             weak var touch: UITouch?
 
             func gestureRecognizer(_: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
                 self.touch = touch
-                return true
+                return isWanted()
             }
 
             func gestureRecognizer(

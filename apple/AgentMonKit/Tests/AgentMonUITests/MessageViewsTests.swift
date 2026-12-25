@@ -221,7 +221,7 @@ private struct GrowingText: View {
             step.output = "one"
             step.changes = [.init(path: "a", diff: "+a")]
             step.cut = cut
-            host(StepView(session: session, id: "a", step: step, look: TextLook(size: 15)))
+            host(StepView(session: session, id: "a", step: step, look: TextLook(size: 15)) {})
             return texts.compactMap { $0.enclosingScrollView?.frame.width }
         }
         #expect(widths(cut: false) == [436, 436])

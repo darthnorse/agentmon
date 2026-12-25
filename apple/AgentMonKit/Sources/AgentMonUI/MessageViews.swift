@@ -11,7 +11,7 @@ struct EntryView: View {
 
     var body: some View {
         switch entry {
-        case .activity(_, let items): ActivityView(session: session, items: items, look: look)
+        case .activity(_, let items): ActivityLine(session: session, items: items, look: look)
         case .message(let item):
             switch item.kind {
             case .user: OwnMessage(text: item.text, isUnread: item.unread, look: look)
@@ -101,7 +101,7 @@ private struct AnsweredRequest: View {
     }
 }
 
-private struct Answer: View {
+struct Answer: View {
     let text: String
     let look: TextLook
 
@@ -318,13 +318,17 @@ private struct TableGrid: View {
 
 // MARK: Activity
 
-/// One line for several steps, which opens to show each of them.
-private struct ActivityView: View {
+/// One line for several steps, which the drawer shows.
+private struct ActivityLine: View {
     let session: ConversationSession
     let items: [Item]
     let look: TextLook
+    @Environment(InputRouter.self) private var router
 
-    private var isOpen: Bool { items.contains { session.opened.contains($0.id) } }
+    private var isShown: Bool {
+        guard case .activity(session.ref, let id) = router.drawer else { return false }
+        return items.contains { $0.id == id }
+    }
 
     private var symbol: String {
         if items.contains(where: { $0.step?.state == .running }) { return "ellipsis" }
@@ -332,35 +336,21 @@ private struct ActivityView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button(action: toggle) {
-                QuietLine(symbol: symbol, look: look) {
-                    Text(summary(items)).lineLimit(1)
-                    Image(systemName: "chevron.right")
-                        .imageScale(.small)
-                        .rotationEffect(.degrees(isOpen ? 90 : 0))
-                        .accessibilityHidden(true)
-                }
-                .contentShape(.rect)
+        Button(action: toggle) {
+            QuietLine(symbol: symbol, look: look) {
+                Text(summary(items)).lineLimit(1)
+                Image(systemName: "chevron.right").imageScale(.small).accessibilityHidden(true)
             }
-            .buttonStyle(.plain)
-            .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
-            if isOpen {
-                ForEach(items) { item in
-                    if let step = item.step {
-                        StepView(session: session, id: item.id, step: step, look: look)
-                    } else {
-                        Answer(text: item.request?.answer ?? "", look: look)
-                    }
-                }
-                .padding(.leading, look.size + 8)
-            }
+            .contentShape(.rect)
         }
+        .buttonStyle(.plain)
+        .accessibilityHint("Shows the steps")
+        .modifier(DrawerLine(isShown: isShown))
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func toggle() {
-        if isOpen { session.opened.subtract(items.map(\.id)) } else { session.opened.insert(items[0].id) }
+        if isShown { router.closeDrawer() } else { router.show(.activity(session.ref, items[0].id)) }
     }
 }
 
@@ -370,6 +360,7 @@ struct StepView: View {
     /// Its output and changes may be cut.
     let step: Item.Step
     let look: TextLook
+    let onShowAll: () -> Void
     @State private var isAsking = false
 
     private var small: TextLook { TextLook(size: look.size - 1) }
@@ -408,6 +399,7 @@ struct StepView: View {
 
     private func showAll() {
         isAsking = true
+        onShowAll()
         Task {
             await session.loadWhole(id)
             isAsking = false

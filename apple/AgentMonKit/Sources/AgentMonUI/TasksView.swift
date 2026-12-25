@@ -2,37 +2,11 @@ import AgentMonCore
 import SwiftUI
 
 /// The commands and helpers that a conversation runs, or ran, in the background.
-struct TasksView: View {
-    let session: ConversationSession
-    let look: TextLook
-    /// Only for links. The app's own question about one does not appear over a popover.
-    @State private var links = InputRouter()
-
-    var body: some View {
-        NavigationStack {
-            TaskList(session: session, look: look)
-                .navigationTitle("Background tasks")
-                .toolbarTitleDisplayMode(.inline)
-                .navigationDestination(for: ConversationState.Task.ID.self) { id in
-                    if let task = session.state?.tasks.first(where: { $0.id == id }) {
-                        TaskDetails(session: session, task: task, look: look)
-                    } else {
-                        Text("This task is no longer listed.").foregroundStyle(Palette.secondaryText)
-                    }
-                }
-        }
-        .frame(idealWidth: 420, idealHeight: 480)
-        .sheetSize(isTall: false)
-        .preferredColorScheme(.dark)
-        .confirmations(links)
-        .environment(links)
-    }
-}
-
 struct TaskList: View {
     let session: ConversationSession
     let look: TextLook
     var armedAfter = Duration.seconds(0.5)
+    let onOpen: (ConversationState.Task.ID) -> Void
     @State private var showsRunning = true
     @State private var showsFinished = false
     /// The running tasks when the stop buttons began to work.
@@ -80,7 +54,7 @@ struct TaskList: View {
             .accessibilityValue(isOpen.wrappedValue ? "Expanded" : "Collapsed")
             if isOpen.wrappedValue {
                 ForEach(tasks) { task in
-                    TaskRow(session: session, task: task, look: look, isArmed: isArmed, opens: true)
+                    TaskRow(session: session, task: task, look: look, isArmed: isArmed) { onOpen(task.id) }
                 }
             }
         }
@@ -93,7 +67,8 @@ private struct TaskRow: View {
     let task: ConversationState.Task
     let look: TextLook
     var isArmed = true
-    var opens = false
+    /// Nil where its details are.
+    var onOpen: (() -> Void)?
 
     private var title: String { task.title.unhidden(inProse: task.kind == .helper) }
     private var canStop: Bool { isArmed && session.phase == .live && !session.stopping.contains(task.id) }
@@ -101,8 +76,8 @@ private struct TaskRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .top, spacing: 8) {
-                if opens {
-                    NavigationLink(value: task.id) { what }.buttonStyle(.plain)
+                if let onOpen {
+                    Button(action: onOpen) { what }.buttonStyle(.plain)
                 } else {
                     what
                 }
@@ -139,7 +114,7 @@ private struct TaskRow: View {
 }
 
 extension ConversationState.Task.Kind {
-    fileprivate var name: String { self == .shell ? "Shell" : "Helper" }
+    var name: String { self == .shell ? "Shell" : "Helper" }
 }
 
 /// Counts by itself while the task runs.
@@ -167,6 +142,7 @@ struct TaskDetails: View {
     var askedEvery = Duration.seconds(2)
     /// Nil until the first answer.
     @State private var output: String?
+    @State private var isAtEnd = true
 
     private var small: TextLook { TextLook(size: look.size - 1) }
     private var isRunning: Bool { task.state == .running }
@@ -187,34 +163,26 @@ struct TaskDetails: View {
             }
             .padding(16)
             Divider().overlay(Palette.divider)
-            GeometryReader { space in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        if let command = task.command {
-                            CodeBox(text: small.command(command), copied: command, wraps: true)
-                        }
-                        if let output, output.isEmpty {
-                            QuietText(text: "No output", look: look)
-                        } else if let output {
-                            CodeBox(text: small.code(output, Palette.secondaryText), copied: nil, wraps: true)
-                        }
-                        if let activity = task.activity {
-                            if isRunning {
-                                QuietText(text: activity.unhidden(inProse: true), look: look)
-                            } else {
-                                BlocksView(text: activity, look: look).equatable()
-                            }
+            LatestScrollView(isAtEnd: task.kind == .shell ? $isAtEnd : .constant(false)) {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let command = task.command {
+                        CodeBox(text: small.command(command), copied: command, wraps: true)
+                    }
+                    if let output, output.isEmpty {
+                        QuietText(text: "No output", look: look)
+                    } else if let output {
+                        CodeBox(text: small.code(output, Palette.secondaryText), copied: nil, wraps: true)
+                    }
+                    if let activity = task.activity {
+                        if isRunning {
+                            QuietText(text: activity.unhidden(inProse: true), look: look)
+                        } else {
+                            BlocksView(text: activity, look: look).equatable()
                         }
                     }
-                    .padding(16)
-                    // The anchor would else hold a short output at the bottom.
-                    .frame(maxWidth: .infinity, minHeight: space.size.height, alignment: .topLeading)
                 }
-                .defaultScrollAnchor(task.kind == .shell ? .bottom : .top)
             }
         }
-        .navigationTitle(task.kind.name)
-        .toolbarTitleDisplayMode(.inline)
         .task(id: [asksForOutput, isRunning]) {
             guard asksForOutput else { return }
             repeat {

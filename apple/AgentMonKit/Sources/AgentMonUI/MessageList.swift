@@ -20,7 +20,6 @@ struct MessageList: View {
     @State private var newest = Rows.newest
     @State private var geometry: ListGeometry?
     @State private var isScrolling = false
-    @State private var showsTasks = false
     @Environment(InputRouter.self) private var router
 
     private var look: TextLook { TextLook(size: fontSize * scale) }
@@ -40,15 +39,6 @@ struct MessageList: View {
                 }
                 .animates(.easeOut(duration: 0.15), value: isAtEnd)
             }
-            // Behind the line and not on it, as it goes when the last task ends.
-            .background(alignment: .bottom) {
-                Color.clear.frame(height: lastLine)
-                    .popover(isPresented: $showsTasks, arrowEdge: popoverAboveEdge) {
-                        TasksView(session: session, look: look).onDisappear { router.focusActive() }
-                    }
-            }
-            .environment(\.isListCovered, showsTasks)
-            .onChange(of: session.waiting.last?.id) { if $1 != nil { showsTasks = false } }
     }
 
     private var list: some View {
@@ -64,7 +54,10 @@ struct MessageList: View {
                     .layoutValue(key: RowStack.RowID.self, value: entry.id)
                 }
                 if let line {
-                    Row { WorkingLine(text: line, isWorking: session.isWorking, look: look, onPress: showTasks) }
+                    Row {
+                        WorkingLine(text: line, isWorking: session.isWorking, look: look, onPress: showTasks)
+                            .modifier(DrawerLine(isShown: areTasksShown))
+                    }
                 }
                 if session.state?.status == .ended {
                     Row { Ending(session: session, reason: reason, look: look) }
@@ -83,8 +76,7 @@ struct MessageList: View {
         .onScrollGeometryChange(for: ListGeometry.self) {
             ListGeometry(
                 offset: $0.visibleRect.minY, content: $0.contentSize.height, height: $0.containerSize.height,
-                first: rows.shown, earliest: session.items.first?.id, isLive: session.phase == .live,
-                opened: [session.opened, Set(session.whole.keys)])
+                first: rows.shown, earliest: session.items.first?.id, isLive: session.phase == .live)
         } action: { old, new in
             geometryChanged(from: old, to: new)
         }
@@ -103,14 +95,12 @@ struct MessageList: View {
     /// What is read stays where it is, whatever changes around it.
     private func geometryChanged(from old: ListGeometry, to new: ListGeometry) {
         geometry = new
-        let hasOpened = new.opened != old.opened
-        if hasOpened { isAtEnd = new.space < lastLine }
-        if isTied, !hasOpened {
+        if isTied {
             read(at: new.content - new.height)
         } else if let reading = rows.reading, let row = reading.rows.first(where: { rows.tops[$0.id] != nil }),
             let top = rows.tops[row.id]
         {
-            let hasMoved = hasOpened || top != row.top
+            let hasMoved = top != row.top
             if !hasMoved, new.offset != old.offset {
                 read(at: new.offset)
                 if new.space < lastLine, old.space >= lastLine { rows.end = new.offset + new.space }
@@ -166,7 +156,15 @@ struct MessageList: View {
     }
 
     private var showTasks: (() -> Void)? {
-        session.state?.tasks.isEmpty == false ? { showsTasks = true } : nil
+        guard session.state?.tasks.isEmpty == false else { return nil }
+        return { if areTasksShown { router.closeDrawer() } else { router.show(.tasks(session.ref)) } }
+    }
+
+    private var areTasksShown: Bool {
+        switch router.drawer {
+        case .tasks(session.ref), .task(session.ref, _): true
+        default: false
+        }
     }
 
     /// Why the agent ended, unless a message says so already.
@@ -182,8 +180,6 @@ private struct ListGeometry: Equatable {
     let first: Entry.ID?
     let earliest: Item.ID?
     let isLive: Bool
-    /// Its change and that of the height come together only here.
-    let opened: [Set<Item.ID>]
 
     /// Below what is in view.
     var space: CGFloat { content - offset - height }

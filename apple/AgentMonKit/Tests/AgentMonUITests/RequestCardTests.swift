@@ -270,14 +270,17 @@ import TestSupport
         let step = Item(
             id: "s", kind: .step,
             step: .init(verb: .run, title: "ls\(mark)", state: .done, changes: [.init(path: "a\(mark)", diff: "+b\(mark)")]))
-        session.opened = ["s"]
         connect(
             marked.map { waiting in
                 var request = waiting.request!
                 request.outcome = request.ask == .question ? "answered" : "deny"
                 request.answers = [["Red\(mark)"]]
                 return item(waiting.id, request)
-            } + [step])
+            })
+        try await screen.rests()
+        #expect(screen.allTexts.contains { $0.text.contains(#"\u{202E}"#) })
+        #expect(screen.allTexts.filter { $0.text.contains(mark) }.map(\.text) == [])
+        screen.show(ActivitySteps(session: session, items: [step], look: TextLook(size: 15)).environment(InputRouter()))
         try await screen.rests()
         #expect(screen.allTexts.contains { $0.text.contains(#"\u{202E}"#) })
         #expect(screen.allTexts.filter { $0.text.contains(mark) }.map(\.text) == [])
@@ -368,7 +371,6 @@ import TestSupport
 
         private func showConversation(_ status: ConversationState.Status, _ items: [Item]) async throws {
             screen.show(MessageList(session: session, fontSize: 15).environment(router))
-            screen.orderBack()
             tell(status, items)
             try await screen.rests()
         }
@@ -378,27 +380,20 @@ import TestSupport
             connection.say(conversationState(status, tasks: runningTasks(1)), items: items)
         }
 
-        @Test func theListOfTasksClosesForANewRequest() async throws {
-            defer { screen.close() }
-            try await showConversation(.working, [Item(id: "m", kind: .text, text: "Hello")])
-            screen.press("Working · 1 running task")
-            try await eventually { self.screen.popover != nil }
-            connection.onEvent?(.message(.item(command("r"))))
-            tell(.waiting, nil)
-            try await eventually { self.screen.popover == nil }
-        }
-
-        @Test func commandReturnAllowsNothingUnderTheListOfTasks() async throws {
+        @Test func commandReturnAllowsNothingWhileTheDrawerIsOpen() async throws {
             let workspace = try serve()
-            defer { withExtendedLifetime(workspace) { screen.close() } }
+            defer { withExtendedLifetime(workspace) {} }
             try await showConversation(.waiting, [command("r")])
             try await eventually { self.screen.works("Allow r") }
             screen.press("1 running task")
-            try await eventually { self.screen.popover != nil }
+            #expect(router.drawer == .tasks(testRef))
             try await screen.rests()
             _ = screen.pressCommandReturn()
             #expect(choices == [])
-            #expect(screen.popover != nil)
+            router.closeDrawer()
+            try await screen.rests()
+            #expect(screen.pressCommandReturn())
+            #expect(choices == ["r allow"])
         }
 
         @Test func commandReturnAllowsNothingDangerousOrInAnotherWindow() async throws {

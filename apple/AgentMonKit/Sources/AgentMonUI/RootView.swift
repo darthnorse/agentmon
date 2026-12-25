@@ -45,6 +45,7 @@ struct RootView: View {
                             SessionListView(app: app, fleet: fleet, workspace: workspace)
                         }
                     }
+                    .modifier(DrawerHost(app: app, workspace: workspace, size: space.size))
                     .onChange(of: isWide(space.size), initial: true) { _, isWide in
                         workspace.fit(isWide: isWide)
                     }
