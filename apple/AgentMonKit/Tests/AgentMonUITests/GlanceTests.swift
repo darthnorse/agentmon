@@ -59,40 +59,21 @@ import TestSupport
 #if os(macOS)
     /// Conversations outside their windows: on the home list and in the rail.
     @MainActor @Suite final class OutsideWindowsTests {
-        private let app = AppModel(settings: Settings(UserDefaults(suiteName: UUID().uuidString)!))
-        private let workspace: Workspace
-        private let connections = Connections()
+        private let app = AppModel(settings: newSettings())
+        private let panes: OpenPanes
+        private var workspace: Workspace { panes.workspace }
         private let router = InputRouter()
         private let screen = ListScreen()
         private let shown = Previewed()
         private let one = PaneRef(serverID: "s1", target: "default", paneID: "%1")
         private let two = PaneRef(serverID: "s1", target: "default", paneID: "%2")
 
-        private final class Connections { var all: [PaneRef: RecordingConversation] = [:] }
-
         init() throws {
-            app.settings.openPanes = [one, two]
-            app.settings.conversationPanes = [one, two]
-            let client = HubClient(
-                address: try HubAddress(userInput: "http://localhost:1", allowLocalHTTP: true), tokens: MemoryTokenStore())
-            workspace = Workspace(
-                client: client, fleet: Fleet(client: client), states: SessionStates(), settings: app.settings
-            ) { ref in
-                TerminalSession(ref: ref, connection: RecordingConnection(), snapshot: { Data() }, refresh: {}, onState: { _ in })
-            } makeConversation: { [connections] ref in
-                let connection = RecordingConversation()
-                connections.all[ref] = connection
-                return ConversationSession(ref: ref, connection: connection, refresh: {})
-            } onSeen: { _ in }
+            panes = try OpenPanes(conversations: [one, two], settings: app.settings, presentation: .narrowHome)
         }
 
-        private func say(_ items: [Item], in ref: PaneRef) throws {
-            let json = #"""
-                {"t":"state","version":1,"agent":"claude","id":"a","folder":"/","model":"m","mode":"plan","status":"waiting",
-                "since":0,"turns":0,"changes":0,"endedBecause":"","models":[],"modes":[],"commands":[],"tasks":[]}
-                """#
-            guard case .state(let state, _, _) = try #require(IncomingMessage(json)) else { return }
-            connections.all[ref]?.onEvent?(.message(.state(state, items: items, earlier: false)))
+        private func say(_ items: [Item], in ref: PaneRef) {
+            panes.conversations[ref]?.say(conversationState(.waiting), items: items)
         }
 
         private func request(_ request: Item.Request) -> Item { Item(id: "r", kind: .request, request: request) }
@@ -125,14 +106,14 @@ import TestSupport
         private func showHome(_ items: [Item], armedAfter: Duration = .zero) async throws {
             shown.armedAfter = armedAfter
             preview(one)
-            try say(items, in: one)
+            say(items, in: one)
             screen.show(Home(app: app, workspace: workspace, shown: shown).environment(router).environment(SessionManager()))
             try await screen.rests()
         }
 
         private func works(_ button: String) -> Bool { screen.button(button)?.isAccessibilityEnabled?() == true }
         private func press(_ button: String) { _ = screen.button(button)?.accessibilityPerformPress?() }
-        private func answers(_ ref: PaneRef) -> [OutgoingMessage] { connections.all[ref]!.sent.filter { $0.t == .answer } }
+        private func answers(_ ref: PaneRef) -> [OutgoingMessage] { panes.conversations[ref]!.sent.filter { $0.t == .answer } }
 
         // MARK: Home
 
@@ -154,13 +135,36 @@ import TestSupport
         @Test func anotherSessionsCardWaitsAgainThoughItsRequestHasTheSameID() async throws {
             try await showHome([command("make")])
             try await eventually { self.works("Allow make") }
-            try say([command("rm")], in: two)
+            say([command("rm")], in: two)
             shown.armedAfter = .seconds(60)
             preview(two)
             try await eventually { self.screen.button("Allow rm") != nil }
             #expect(!works("Allow rm"))
             press("Allow rm")
             #expect(answers(one) + answers(two) == [])
+        }
+
+        @Test func theKeysOfAnotherTerminalWaitAgain() async throws {
+            let first = PaneRef(serverID: "s1", target: "default", paneID: "%3")
+            let second = PaneRef(serverID: "s1", target: "default", paneID: "%4")
+            func ask(_ ref: PaneRef) {
+                preview(ref)
+                if let session = workspace.terminal(for: ref) { _ = TerminalHost.host(for: session) }
+                panes.terminals[ref]?.onEvent?(.open)
+                panes.terminals[ref]?.onEvent?(.message(.output(Data("Continue?".utf8))))
+            }
+            screen.show(Home(app: app, workspace: workspace, shown: shown).environment(router).environment(SessionManager()))
+            ask(first)
+            try await eventually { self.works("1") }
+            press("1")
+            #expect(panes.terminals[first]?.sent == Array("1".utf8))
+            shown.armedAfter = .seconds(60)
+            ask(second)
+            try await eventually { self.workspace.terminal(for: second)?.isDrawn == true }
+            try await screen.rests()
+            #expect(screen.button("1") != nil && !works("1"))
+            press("1")
+            #expect(panes.terminals[second]?.sent == [])
         }
 
         @Test func theNextRequestIsShownFromItsStart() async throws {
@@ -170,7 +174,7 @@ import TestSupport
             let top = try #require(screen.place("make 0"))
             screen.scrollBoxes(to: 300)
             try await eventually { self.screen.place("make 0") == top - 300 }
-            connections.all[one]?.onEvent?(.message(.item(command(first, id: "a", outcome: "allow"))))
+            panes.conversations[one]?.onEvent?(.message(.item(command(first, id: "a", outcome: "allow"))))
             try await eventually { self.screen.place("echo 0") != nil }
             try await screen.rests()
             #expect(screen.place("echo 0") == top)
@@ -178,7 +182,7 @@ import TestSupport
 
         @Test func aRefusalStandsOnlyUnderItsOwnRequest() async throws {
             try await showHome([command("make", id: "a"), command("echo", id: "b")])
-            func refuse(_ id: String) { connections.all[one]?.onEvent?(.message(.refused(id: id, reason: "No \(id)"))) }
+            func refuse(_ id: String) { panes.conversations[one]?.onEvent?(.message(.refused(id: id, reason: "No \(id)"))) }
             refuse("m")
             refuse("b")
             refuse("")
@@ -186,7 +190,7 @@ import TestSupport
             #expect(!screen.spoken.contains { $0.hasPrefix("No ") })
             refuse("a")
             try await eventually { self.screen.says("No a") }
-            connections.all[one]?.onEvent?(.message(.item(command("make", id: "a", outcome: "allow"))))
+            panes.conversations[one]?.onEvent?(.message(.item(command("make", id: "a", outcome: "allow"))))
             refuse("a")
             try await eventually { self.works("Allow echo") }
             #expect(!screen.says("Already answered") && !screen.says("No a"))
@@ -195,7 +199,7 @@ import TestSupport
         @Test func aCardWithoutConnectionSaysSo() async throws {
             try await showHome([command("make")])
             #expect(!screen.says("Reconnecting…"))
-            connections.all[one]?.onEvent?(.dropped)
+            panes.conversations[one]?.onEvent?(.dropped)
             try await eventually { self.screen.says("Reconnecting…") }
             #expect(!works("Allow make"))
         }
@@ -239,7 +243,7 @@ import TestSupport
             try await showHome([command("make")])
             try await eventually { self.works("Allow make") }
             press("Allow make")
-            connections.all[one]?.onEvent?(.message(.refused(id: "r", reason: "Broken pipe")))
+            panes.conversations[one]?.onEvent?(.message(.refused(id: "r", reason: "Broken pipe")))
             try await eventually { self.screen.says("Broken pipe") && self.works("Allow make") }
         }
 
@@ -258,13 +262,13 @@ import TestSupport
         @Test func theRailShowsWhatIsWaitingAsText() async throws {
             workspace.presentation = .wide
             workspace.show(one, as: .focus)
-            try say([Item(id: "m", kind: .text, text: "Hello")], in: one)
-            try say([command("make")], in: two)
+            say([Item(id: "m", kind: .text, text: "Hello")], in: one)
+            say([command("make")], in: two)
             screen.show(FocusView(app: app, workspace: workspace, width: 1000).environment(router).environment(SessionManager()))
             try await eventually { self.screen.spoken.contains("Wants to run: make") }
             let height = try #require(screen.element(saying: "Wants to run: make")?.accessibilityFrame?().height)
             for text in ["Done", (0..<60).map { "word\($0)" }.joined(separator: " ")] {
-                try say([Item(id: "m", kind: .text, text: "**\(text)**")], in: two)
+                say([Item(id: "m", kind: .text, text: "**\(text)**")], in: two)
                 try await eventually { self.screen.element(saying: text) != nil }
                 try await screen.rests()
                 #expect(screen.element(saying: text)?.accessibilityFrame?().height == height)

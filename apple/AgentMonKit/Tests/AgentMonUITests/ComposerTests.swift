@@ -13,61 +13,44 @@ import TestSupport
 #endif
 
 @MainActor @Suite final class ComposerTests {
-    private let app = AppModel(settings: Settings(UserDefaults(suiteName: UUID().uuidString)!))
-    private let workspace: Workspace
-    private let connections = Connections()
+    private let app = AppModel(settings: newSettings())
+    private let panes: OpenPanes
+    private var workspace: Workspace { panes.workspace }
     private let screen = Screen()
     private let router = InputRouter()
     private let one = PaneRef(serverID: "s1", target: "default", paneID: "%1")
     private let two = PaneRef(serverID: "s1", target: "default", paneID: "%2")
 
-    private final class Connections { var made: [PaneRef: RecordingConversation] = [:] }
-
     init() throws {
-        app.settings.openPanes = [one, two]
-        app.settings.conversationPanes = [one, two]
-        let client = HubClient(
-            address: try HubAddress(userInput: "http://localhost:1", allowLocalHTTP: true), tokens: MemoryTokenStore())
-        workspace = Workspace(
-            client: client, fleet: Fleet(client: client), states: SessionStates(), settings: app.settings
-        ) { ref in
-            TerminalSession(ref: ref, connection: RecordingConnection(), snapshot: { Data() }, refresh: {}, onState: { _ in })
-        } makeConversation: { [connections] ref in
-            let connection = RecordingConversation()
-            connections.made[ref] = connection
-            return ConversationSession(ref: ref, connection: connection, refresh: {})
-        } onSeen: { _ in }
-        workspace.presentation = .wide
+        panes = try OpenPanes(conversations: [one, two], settings: app.settings)
         router.serve(workspace)
-        for ref in [one, two] { try report("idle", ref) }
+        for ref in [one, two] { report(.idle, ref) }
     }
 
     private func report(
-        _ status: String, _ ref: PaneRef, mode: String = "Plans only", commands: [String] = []
-    ) throws {
-        let commands = commands.map { #"{"name":"\#($0)","detail":"","hint":""}"# }.joined(separator: ",")
-        let state = #"""
-            {"t":"state","version":1,"agent":"claude","id":"a","folder":"/","model":"m","mode":"plan","status":"\#(status)",
-            "since":0,"turns":0,"changes":0,"endedBecause":"","models":[{"id":"m","name":"Opus","detail":""}],
-            "modes":[{"id":"plan","name":"\#(mode)","unsafe":false}],"commands":[\#(commands)],"tasks":[]}
-            """#
-        connections.made[ref]?.onEvent?(.message(try #require(IncomingMessage(state))))
+        _ status: ConversationState.Status, _ ref: PaneRef, mode: String = "Plans only", commands: [String] = []
+    ) {
+        panes.conversations[ref]?.say(
+            conversationState(
+                status, models: [.init(id: "m", name: "Opus", detail: "")],
+                modes: [.init(id: "plan", name: mode, unsafe: false)],
+                commands: commands.map { .init(name: $0, detail: "", hint: "") }))
     }
 
     private func sent(_ ref: PaneRef) -> [String?] {
-        connections.made[ref]!.sent.map { $0.t == .send ? $0.text : $0.t.rawValue }
+        panes.conversations[ref]!.sent.map { $0.t == .send ? $0.text : $0.t.rawValue }
     }
 
     /// The host has the last message sent, which it lists as unread at first.
     private func confirm(_ ref: PaneRef) throws {
-        let sent = try #require(connections.made[ref]?.sent.last)
+        let sent = try #require(panes.conversations[ref]?.sent.last)
         let item = Item(id: try #require(sent.id), kind: .user, text: sent.text ?? "", unread: true)
-        connections.made[ref]?.onEvent?(.message(.item(item)))
+        panes.conversations[ref]?.onEvent?(.message(.item(item)))
     }
 
     private func refuse(_ ref: PaneRef) throws {
-        let id = try #require(connections.made[ref]?.sent.last?.id)
-        connections.made[ref]?.onEvent?(.message(.refused(id: id, reason: "No.")))
+        let id = try #require(panes.conversations[ref]?.sent.last?.id)
+        panes.conversations[ref]?.onEvent?(.message(.refused(id: id, reason: "No.")))
     }
 
     private func host(_ ref: PaneRef) -> ComposerHost { ComposerHost.host(for: workspace.conversation(for: ref)!) }
@@ -142,15 +125,15 @@ import TestSupport
         #expect(workspace.active == two)
     }
 
-    @Test func escapeStopsOnlyAnAgentThatWorks() throws {
+    @Test func escapeStopsOnlyAnAgentThatWorks() {
         showGrid()
         box(one).type("half")
         box(one).press("\u{1b}")
-        try report("waiting", one)
-        connections.made[one]?.onEvent?(.message(.item(request("r"))))
+        report(.waiting, one)
+        panes.conversations[one]?.onEvent?(.message(.item(request("r"))))
         box(one).press("\u{1b}")
         #expect(sent(one) == [])
-        try report("working", one)
+        report(.working, one)
         box(one).press("\u{1b}")
         #expect(sent(one) == ["stop"])
         #expect(sent(two) == [])
@@ -161,24 +144,24 @@ import TestSupport
         Item(id: id, kind: .request, request: .init(ask: .command, title: "", outcome: outcome))
     }
 
-    @Test func whatWaitsWithoutARequestCanBeStopped() throws {
+    @Test func whatWaitsWithoutARequestCanBeStopped() {
         showGrid()
-        try report("waiting", one)
+        report(.waiting, one)
         #expect(composer(one).stops && composer(one).canPress)
         composer(one).press()
         box(one).type("half")
         #expect(!composer(one).stops)
         box(one).press("\u{1b}")
         #expect(sent(one) == ["stop", "stop"])
-        connections.made[one]?.onEvent?(.message(.item(request("r"))))
+        panes.conversations[one]?.onEvent?(.message(.item(request("r"))))
         box(one).press("\u{1b}")
         #expect(sent(one) == ["stop", "stop"])
     }
 
     #if os(macOS)
-        @Test func commandPeriodStopsUnlessAWordIsBeingComposed() throws {
+        @Test func commandPeriodStopsUnlessAWordIsBeingComposed() {
             showGrid()
-            try report("working", one)
+            report(.working, one)
             let keys = HardwareKeys(router: router)
             let event = MessageTextView.event(".", [.command])
             box(one).compose("かな")
@@ -192,8 +175,8 @@ import TestSupport
 
     // MARK: Commands
 
-    private func showCommands(_ status: String = "idle") throws {
-        for ref in [one, two] { try report(status, ref, commands: ["compact", "review-pr", "review"]) }
+    private func showCommands(_ status: ConversationState.Status = .idle) {
+        for ref in [one, two] { report(status, ref, commands: ["compact", "review-pr", "review"]) }
         showGrid()
     }
 
@@ -202,8 +185,8 @@ import TestSupport
     }
 
     @Test(arguments: ["\r", "\t"])
-    func returnAndTabWriteTheSelectedCommand(key: String) throws {
-        try showCommands()
+    func returnAndTabWriteTheSelectedCommand(key: String) {
+        showCommands()
         box(one).type("/")
         #expect(offered(one) == ["compact", "review-pr", "review"])
         #expect(offered(two) == [])
@@ -223,7 +206,7 @@ import TestSupport
     }
 
     @Test func aNameInFullIsSentUnlessAnotherWasSelected() throws {
-        try showCommands()
+        showCommands()
         box(one).type("/review")
         #expect(offered(one) == ["review", "review-pr"])
         box(one).press("\r")
@@ -242,8 +225,8 @@ import TestSupport
         #expect(sent(two) == [])
     }
 
-    @Test func theFirstIsSelectedAgainAfterMoreIsTyped() throws {
-        try showCommands()
+    @Test func theFirstIsSelectedAgainAfterMoreIsTyped() {
+        showCommands()
         box(one).type("/")
         box(one).press(down)
         box(one).press(down)
@@ -254,7 +237,7 @@ import TestSupport
 
     /// What was chosen or closed is of no account in a later message.
     @Test func eachMessageBeginsWithAFreshList() throws {
-        try showCommands()
+        showCommands()
         box(one).type("/review")
         box(one).press(down)
         box(one).press("\r")
@@ -283,28 +266,28 @@ import TestSupport
         #expect(CommandChoices(workspace: workspace, ref: one).selected?.name == "compact")
     }
 
-    @Test func theSelectedCommandStaysWhenOthersComeBeforeIt() throws {
-        try showCommands()
+    @Test func theSelectedCommandStaysWhenOthersComeBeforeIt() {
+        showCommands()
         box(one).type("/")
         box(one).press(down)
-        try report("idle", one, commands: ["agents", "clear", "compact", "review-pr", "review"])
+        report(.idle, one, commands: ["agents", "clear", "compact", "review-pr", "review"])
         box(one).press("\r")
         #expect(draft(one) == "/review-pr ")
     }
 
-    @Test func noCommandsWhileTheMessageIsOnItsWay() throws {
-        try showCommands("working")
+    @Test func noCommandsWhileTheMessageIsOnItsWay() {
+        showCommands(.working)
         box(one).type("/compact")
         box(one).press("\r")
         #expect(offered(one) == [])
         box(one).press("\u{1b}")
         #expect(sent(one) == ["/compact", "stop"])
-        connections.made[one]?.onEvent?(.dropped)
+        panes.conversations[one]?.onEvent?(.dropped)
         #expect(offered(one) == ["compact"], "it was not sent")
     }
 
     @Test func whatReturnWritesIsInSightAfterEachLetter() async throws {
-        try report("idle", one, commands: (0..<20).map { "command\($0)" })
+        report(.idle, one, commands: (0..<20).map { "command\($0)" })
         workspace.drafts[one] = Draft(text: "/")
         screen.show(CommandList(choices: CommandChoices(workspace: workspace, ref: one)))
         try await eventually { screen.listOffset == 0 }
@@ -314,8 +297,8 @@ import TestSupport
         try await eventually { screen.listOffset == 0 }
     }
 
-    @Test func escapeClosesTheListBeforeItStopsTheAgent() throws {
-        try showCommands("working")
+    @Test func escapeClosesTheListBeforeItStopsTheAgent() {
+        showCommands(.working)
         box(one).type("/re")
         box(one).press("\u{1b}")
         #expect(offered(one) == [])
@@ -329,8 +312,8 @@ import TestSupport
         #expect(sent(one) == ["stop", "/rev"])
     }
 
-    @Test func theCursorIsBehindTheCommand() throws {
-        try showCommands()
+    @Test func theCursorIsBehindTheCommand() {
+        showCommands()
         box(one).type("/co")
         box(one).selection = NSRange(location: 1, length: 0)
         box(one).press("\r")
@@ -341,7 +324,7 @@ import TestSupport
     }
 
     @Test func aCommandCanBeTappedWhileAWordIsComposed() throws {
-        try showCommands()
+        showCommands()
         box(one).type("/")
         box(one).compose("co")
         let choices = CommandChoices(workspace: workspace, ref: one)
@@ -351,8 +334,8 @@ import TestSupport
         #expect(draft(one) == "/compact ")
     }
 
-    @Test func onlyTheActiveWindowOffersCommands() throws {
-        try showCommands()
+    @Test func onlyTheActiveWindowOffersCommands() {
+        showCommands()
         box(one).type("/")
         workspace.activate(two)
         #expect(offered(one) == [])
@@ -361,21 +344,21 @@ import TestSupport
     }
 
     /// The list would cover the request, which Cmd+Return allows.
-    @Test func noCommandsWhileARequestWaits() throws {
-        try showCommands("waiting")
+    @Test func noCommandsWhileARequestWaits() {
+        showCommands(.waiting)
         box(one).type("/re")
         #expect(offered(one).count == 2)
         let request = Item.Request(ask: .command, title: "Run", choices: [.init(id: "allow", label: "Allow", detail: "")])
         var item = Item(id: "r", kind: .request, request: request)
-        connections.made[one]?.onEvent?(.message(.item(item)))
+        panes.conversations[one]?.onEvent?(.message(.item(item)))
         #expect(offered(one) == [])
         item.request?.outcome = "allow"
-        connections.made[one]?.onEvent?(.message(.item(item)))
+        panes.conversations[one]?.onEvent?(.message(.item(item)))
         #expect(offered(one).count == 2)
     }
 
-    @Test func withoutAListTheArrowsMoveTheCursorAndTabIsTyped() throws {
-        try showCommands()
+    @Test func withoutAListTheArrowsMoveTheCursorAndTabIsTyped() {
+        showCommands()
         box(one).type("/none")
         #if os(macOS)
             box(one).press(up)
@@ -393,7 +376,7 @@ import TestSupport
         showGrid()
         #expect(!composer(one).stops)
         #expect(!composer(one).canPress, "nothing to send")
-        try report("working", one)
+        report(.working, one)
         #expect(composer(one).stops)
         box(one).type("and then")
         #expect(!composer(one).stops)
@@ -404,12 +387,12 @@ import TestSupport
         #expect(composer(one).stops)
         composer(one).press()
         #expect(sent(one) == ["and then", "stop"])
-        connections.made[one]?.onEvent?(.dropped)
+        panes.conversations[one]?.onEvent?(.dropped)
         #expect(!composer(one).canPress, "not connected")
         #expect(sent(two) == [])
     }
 
-    @Test func aBlankMessageIsNotSent() throws {
+    @Test func aBlankMessageIsNotSent() {
         showGrid()
         box(one).type(" \n ")
         #expect(!composer(one).canPress)
@@ -436,7 +419,7 @@ import TestSupport
         workspace.sendDraft(one)
         try refuse(one)
         #expect(composer(one).note == "No.")
-        connections.made[one]?.onEvent?(.dropped)
+        panes.conversations[one]?.onEvent?(.dropped)
         #expect(composer(one).note == "Not connected")
         #expect(composer(two).note == nil)
     }
@@ -498,7 +481,7 @@ import TestSupport
         #expect(sent(one) == ["look"])
     }
 
-    @Test func sendingWaitsWhileNotConnectedAndTypingDoesNot() throws {
+    @Test func sendingWaitsWhileNotConnectedAndTypingDoesNot() {
         showGrid()
         box(one).type("look")
         workspace.sendDraft(one)
@@ -507,9 +490,9 @@ import TestSupport
         #expect(draft(one) == "look more")
         box(one).press("\r")
         #expect(sent(one) == ["look"])
-        connections.made[one]?.onEvent?(.dropped)
+        panes.conversations[one]?.onEvent?(.dropped)
         #expect(!workspace.canSend(one), "not connected")
-        try report("idle", one)
+        report(.idle, one)
         #expect(workspace.canSend(one))
     }
 
@@ -631,8 +614,8 @@ import TestSupport
     }
 
     @Test(arguments: ["Asks first", "Works in this folder"])
-    func theTextGetsItsOwnRowWhereItIsNarrow(mode: String) throws {
-        try report("idle", one, mode: mode)
+    func theTextGetsItsOwnRowWhereItIsNarrow(mode: String) {
+        report(.idle, one, mode: mode)
         var rows: [Bool] = []
         for width in stride(from: 220, through: 600, by: 10) as StrideThrough<CGFloat> {
             show(width: width)
@@ -745,7 +728,7 @@ import TestSupport
         }
     #endif
 
-    @Test func itGrowsFromOneLineToSix() throws {
+    @Test func itGrowsFromOneLineToSix() {
         showGrid()
         func height() -> CGFloat { box(one).size(ProposedViewSize(width: 300, height: nil))!.height }
         #expect(height() == 44)
@@ -763,14 +746,14 @@ import TestSupport
         #expect(narrow > wide)
     }
 
-    @Test func theLabelSaysWhatItIsFor() throws {
+    @Test func theLabelSaysWhatItIsFor() {
         showGrid()
         #expect(box(one).label == "Message session")
-        try report("waiting", one)
+        report(.waiting, one)
         showGrid()
         #expect(box(one).label == "Or tell session what to do")
         #expect(box(two).label == "Message session")
-        connections.made[one]?.onEvent?(.dropped)
+        panes.conversations[one]?.onEvent?(.dropped)
         showGrid()
         #expect(box(one).label == "Message session")
     }

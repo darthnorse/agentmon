@@ -47,8 +47,8 @@ public func viewQuestion(
 
     let tasks = conversation?.runningTasks.count ?? 0
     var running: [String] = []
-    if conversation.map({ $0.status == .working }) ?? (state == .working) { running.append("\(agent) is still working") }
-    if conversation.map({ $0.status == .waiting }) ?? (state == .blocked) { running.append("\(agent) is waiting for an answer") }
+    if conversation?.status == .working { running.append("\(agent) is still working") }
+    if conversation?.status == .waiting { running.append("\(agent) is waiting for an answer") }
     if tasks > 0 { running.append(tasks == 1 ? "1 background task runs" : "\(tasks) background tasks run") }
 
     var sentences: [String] = []

@@ -95,28 +95,20 @@ private let ref = PaneRef(serverID: "s1", target: "", paneID: "%12")
                 conversation = ConversationConnection(
                     ref: ref, client: client, delay: delay, pingEvery: pingEvery, pongWithin: pongWithin)
             }
-            terminal?.onEvent = { [weak self] in
-                let event: Event = switch $0 {
-                case .connecting: .connecting
-                case .open: .open
-                case .output, .state: .content
-                case .dropped: .dropped
-                case .tooMany: .tooMany
-                case .unauthorized: .unauthorized
-                }
-                self?.events.append(event)
+            terminal?.onEvent = { [weak self] in self?.note($0) }
+            conversation?.onEvent = { [weak self] in self?.note($0) }
+        }
+
+        private func note<Message>(_ event: PaneEvent<Message>) {
+            let event: Event = switch event {
+            case .connecting: .connecting
+            case .open: .open
+            case .message: .content
+            case .dropped: .dropped
+            case .tooMany: .tooMany
+            case .unauthorized: .unauthorized
             }
-            conversation?.onEvent = { [weak self] in
-                let event: Event = switch $0 {
-                case .connecting: .connecting
-                case .open: .open
-                case .message: .content
-                case .dropped: .dropped
-                case .tooMany: .tooMany
-                case .unauthorized: .unauthorized
-                }
-                self?.events.append(event)
-            }
+            events.append(event)
         }
 
         func open() { terminal?.open(); conversation?.open() }

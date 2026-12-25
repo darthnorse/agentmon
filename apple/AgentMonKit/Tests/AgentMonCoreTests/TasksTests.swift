@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 
 @testable import AgentMonCore
 
@@ -26,8 +27,7 @@ import Testing
     }
 
     @Test func theOrderOfTheList() {
-        let state = ConversationState(
-            agent: "claude", id: "", model: "", mode: "", status: .idle, endedBecause: "", models: [], modes: [], commands: [],
+        let state = conversationState(
             tasks: [
                 task("late", started: 5), task("first out", .done, started: 1, ended: 6), task("early", started: 2),
                 task("last out", .stopped, started: 1, ended: 9), task("between", .failed, started: 3, ended: 8),

@@ -43,25 +43,19 @@ import TestSupport
 #if os(macOS)
     /// A terminal under a header, as in the app, with a keyboard over its lower part.
     @MainActor @Suite final class LiftedTerminalTests {
-        private let workspace: Workspace
+        private let panes: OpenPanes
         private let session: TerminalSession
-        private let connection = RecordingConnection()
+        private var workspace: Workspace { panes.workspace }
+        private var connection: RecordingConnection { panes.terminals[testRef]! }
         private let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 400, height: 500), styleMask: [], backing: .buffered, defer: true)
         private var host: TerminalHost { TerminalHost.host(for: session) }
 
         init() throws {
             window.isReleasedWhenClosed = false
-            let settings = Settings(UserDefaults(suiteName: UUID().uuidString)!)
-            settings.openPanes = [testRef]
-            let client = HubClient(
-                address: try HubAddress(userInput: "http://localhost:1", allowLocalHTTP: true), tokens: MemoryTokenStore())
-            workspace = Workspace(client: client, fleet: Fleet(client: client), states: SessionStates(), settings: settings) { [connection] in
-                TerminalSession(ref: $0, connection: connection, snapshot: { Data() }, refresh: {}, onState: { _ in })
-            } makeConversation: {
-                ConversationSession(ref: $0, connection: RecordingConversation(), refresh: {})
-            } onSeen: { _ in }
-            workspace.presentation = .wide
+            let settings = newSettings()
+            panes = try OpenPanes(terminals: [testRef], settings: settings)
+            let workspace = panes.workspace!
             session = try #require(workspace.terminal(for: testRef))
             let router = InputRouter()
             window.contentView = NSHostingView(
@@ -76,7 +70,7 @@ import TestSupport
 
         private func show(_ output: String) {
             connection.onEvent?(.open)
-            connection.onEvent?(.output(Data(output.utf8)))
+            connection.onEvent?(.message(.output(Data(output.utf8))))
         }
 
         @Test func aFullTerminalMovesTheWholeWay() async throws {

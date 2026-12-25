@@ -30,32 +30,36 @@ struct PaneAddress: Sendable {
     }
 }
 
-/// A web socket to one pane, reopened whenever it drops.
-@MainActor final class PaneSocket {
-    enum Event {
-        case connecting, open, data(Data), text(String)
-        case dropped, tooMany, unauthorized
-    }
+/// What a pane's connection says.
+public enum PaneEvent<Message: Equatable & Sendable>: Equatable, Sendable {
+    case connecting, open, message(Message)
+    case dropped, tooMany, unauthorized
+}
 
-    var onEvent: ((Event) -> Void)?
+/// A web socket to one pane, reopened whenever it drops.
+@MainActor final class PaneSocket<Message: Equatable & Sendable> {
+    var onEvent: ((PaneEvent<Message>) -> Void)?
 
     private let address: PaneAddress
     private let client: HubClient
     private let retry: Retry
     private let pingEvery: Duration
     private let pongWithin: Duration
+    private let read: (URLSessionWebSocketTask.Message) -> Message?
     private var running: Task<Void, Never>?
     private var socket: URLSessionWebSocketTask?
 
+    /// - Parameter read: Nil for what is to be left out.
     init(
         _ address: PaneAddress, client: HubClient, delay: @escaping (Int) -> Duration,
-        pingEvery: Duration, pongWithin: Duration
+        pingEvery: Duration, pongWithin: Duration, read: @escaping (URLSessionWebSocketTask.Message) -> Message?
     ) {
         self.address = address
         self.client = client
         retry = Retry(delay: delay)
         self.pingEvery = pingEvery
         self.pongWithin = pongWithin
+        self.read = read
     }
 
     func open() {
@@ -79,7 +83,7 @@ struct PaneAddress: Sendable {
     private func run() async {
         while !Task.isCancelled {
             onEvent?(.connecting)
-            let end: Event
+            let end: PaneEvent<Message>
             do {
                 try await listen()
                 end = .dropped
@@ -92,7 +96,7 @@ struct PaneAddress: Sendable {
             }
             guard !Task.isCancelled else { return }
             socket = nil
-            if case .unauthorized = end {
+            if end == .unauthorized {
                 running = nil
                 onEvent?(end)
                 return
@@ -116,11 +120,7 @@ struct PaneAddress: Sendable {
             while !Task.isCancelled {
                 let message = try await socket.receive()
                 guard !Task.isCancelled else { return }
-                switch message {
-                case .data(let data): onEvent?(.data(data))
-                case .string(let text): onEvent?(.text(text))
-                @unknown default: break
-                }
+                if let message = read(message) { onEvent?(.message(message)) }
             }
         } onCancel: {
             socket.cancel(with: .goingAway, reason: nil)

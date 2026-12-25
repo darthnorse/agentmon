@@ -10,11 +10,11 @@
     /// Who has the keyboard. On iPhone and iPad a window without an app never has it, so
     /// there the app's own tests show it.
     @MainActor @Suite final class FocusTests {
-        private let app = AppModel(settings: Settings(UserDefaults(suiteName: UUID().uuidString)!))
-        private let fleet: Fleet
-        private let workspace: Workspace
+        private let app = AppModel(settings: newSettings())
+        private let panes: OpenPanes
+        private var fleet: Fleet { panes.fleet }
+        private var workspace: Workspace { panes.workspace }
         private let router = InputRouter()
-        private let connections = Connections()
         private let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1200, height: 800), styleMask: [.titled], backing: .buffered, defer: false)
         private let talk = PaneRef(serverID: "s1", target: "default", paneID: "%1")
@@ -23,31 +23,10 @@
         private let shell2 = PaneRef(serverID: "s1", target: "default", paneID: "%4")
         private let later = (5...14).map { PaneRef(serverID: "s1", target: "default", paneID: "%\($0)") }
 
-        private final class Connections {
-            var talks: [PaneRef: RecordingConversation] = [:]
-            var shells: [PaneRef: RecordingConnection] = [:]
-        }
-
         init() throws {
             window.isReleasedWhenClosed = false
-            app.settings.openPanes = [talk, talk2, shell, shell2]
-            app.settings.conversationPanes = [talk, talk2]
             app.settings.sidebarVisible = true
-            let client = HubClient(
-                address: try HubAddress(userInput: "http://localhost:1", allowLocalHTTP: true), tokens: MemoryTokenStore())
-            fleet = Fleet(client: client)
-            workspace = Workspace(client: client, fleet: fleet, states: SessionStates(), settings: app.settings) {
-                [connections] ref in
-                let connection = RecordingConnection()
-                connections.shells[ref] = connection
-                return TerminalSession(
-                    ref: ref, connection: connection, settle: .zero, snapshot: { Data() }, refresh: {}, onState: { _ in })
-            } makeConversation: { [connections] ref in
-                let connection = RecordingConversation()
-                connections.talks[ref] = connection
-                return ConversationSession(ref: ref, connection: connection, refresh: {})
-            } onSeen: { _ in }
-            workspace.presentation = .wide
+            panes = try OpenPanes(conversations: [talk, talk2], terminals: [shell, shell2], settings: app.settings)
         }
 
         private func show(size: CGSize = CGSize(width: 1200, height: 800)) async throws {
@@ -55,18 +34,12 @@
             window.contentView = NSHostingView(
                 rootView: Stage(app: app, fleet: fleet, workspace: workspace, router: router, size: size))
             window.contentView!.layoutSubtreeIfNeeded()
-            for ref in [talk, talk2] { try say("Some words to select here", in: ref) }
+            for ref in [talk, talk2] { say("Some words to select here", in: ref) }
             try await eventually { [self] in text(in: talk) != nil && (size.width < 1200 || text(in: talk2) != nil) }
         }
 
-        private func say(_ text: String, in ref: PaneRef) throws {
-            let json = #"""
-                {"t":"state","version":1,"agent":"claude","id":"a","folder":"/","model":"m","mode":"plan","status":"idle",
-                "since":0,"turns":0,"changes":0,"endedBecause":"","models":[],"modes":[],"commands":[],"tasks":[]}
-                """#
-            guard case .state(let state, _, _) = try #require(IncomingMessage(json)) else { return }
-            connections.talks[ref]?.onEvent?(
-                .message(.state(state, items: [Item(id: "a", kind: .text, text: text)], earlier: false)))
+        private func say(_ text: String, in ref: PaneRef) {
+            panes.conversations[ref]?.say(conversationState(), items: [Item(id: "a", kind: .text, text: text)])
         }
 
         private func view(_ ref: PaneRef) -> NSView {
@@ -165,7 +138,7 @@
             let last = later.last!
             try await settled()
             type("a")
-            #expect(connections.shells[last]?.sent == Array("a".utf8))
+            #expect(panes.terminals[last]?.sent == Array("a".utf8))
             for ref in [shell, talk] {
                 workspace.openSession(ref)
                 type("b")
@@ -176,7 +149,7 @@
                 try await settled()
                 #expect(hasKeyboard(last))
             }
-            #expect(connections.shells[last]?.sent == Array("a".utf8))
+            #expect(panes.terminals[last]?.sent == Array("a".utf8))
         }
 
         /// Or the on-screen keyboard would fall and rise again, which the app tests can't see.
@@ -211,7 +184,7 @@
                 workspace.openSession(large)
                 try await settled()
             }
-            #expect(connections.shells[large]?.sent == [])
+            #expect(panes.terminals[large]?.sent == [])
         }
 
         @Test func aSessionThatChangesItsKindKeepsTheKeyboard() async throws {

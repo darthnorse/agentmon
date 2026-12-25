@@ -7,7 +7,7 @@ import TestSupport
     @MainActor final class Log {
         var events: [ConnectionEvent] = []
         var output: Data {
-            events.reduce(into: Data()) { if case .output(let data) = $1 { $0 += data } }
+            events.reduce(into: Data()) { if case .message(.output(let data)) = $1 { $0 += data } }
         }
         func count(_ event: ConnectionEvent) -> Int { events.count { $0 == event } }
     }
@@ -47,7 +47,7 @@ import TestSupport
         connection.open()
         let screen = Data((0..<3_000_000).map { UInt8(truncatingIfNeeded: $0) })
         try await hub.nextConnection().sendBinary(screen)
-        try await eventually { log.events.last == .output(screen) }
+        try await eventually { log.events.last == .message(.output(screen)) }
     }
 
     @Test func textFramesAreNeverOutput() async throws {
@@ -65,8 +65,8 @@ import TestSupport
         try await eventually { log.output == Data("end".utf8) }
         #expect(log.events == [
             .connecting, .open,
-            .state(StateEventFrame(server: "s1", target: "", session: "api", state: .blocked)),
-            .output(Data("end".utf8)),
+            .message(.state(StateEventFrame(server: "s1", target: "", session: "api", state: .blocked))),
+            .message(.output(Data("end".utf8))),
         ])
     }
 

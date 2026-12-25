@@ -31,7 +31,7 @@ private let small = GridSize(cols: 50, rows: 40)
         }
 
         func emit(_ event: ConnectionEvent) { connection.onEvent?(event) }
-        func output(_ text: String) { emit(.output(Data(text.utf8))) }
+        func output(_ text: String) { emit(.message(.output(Data(text.utf8)))) }
 
         /// Open, sized by nobody else, and showing `small`.
         func openAlone() async throws {
@@ -216,9 +216,9 @@ private let small = GridSize(cols: 50, rows: 40)
     @Test func onlyTheActiveTerminalReportsStatus() {
         let it = Fixture()
         let frame = StateEventFrame(server: "s1", target: "default", session: "api", state: .blocked)
-        it.emit(.state(frame))
+        it.emit(.message(.state(frame)))
         it.session.role = .visible
-        it.emit(.state(frame))
+        it.emit(.message(.state(frame)))
         #expect(it.states == [frame])
     }
 

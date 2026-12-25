@@ -12,14 +12,9 @@ import TestSupport
     private let arming = Arming()
     private let router = InputRouter()
 
-    private func connect(_ requests: [Item]) throws {
+    private func connect(_ requests: [Item]) {
         session.role = .visible
-        let json = #"""
-            {"t":"state","version":1,"agent":"claude","id":"a","folder":"/","model":"m","mode":"plan","status":"waiting",
-            "since":0,"turns":0,"changes":0,"endedBecause":"","models":[],"modes":[],"commands":[],"tasks":[]}
-            """#
-        guard case .state(let state, _, _) = try #require(IncomingMessage(json)) else { return }
-        connection.onEvent?(.message(.state(state, items: requests, earlier: false)))
+        connection.say(conversationState(.waiting), items: requests)
     }
 
     private func item(_ id: String, _ request: Item.Request) -> Item { Item(id: id, kind: .request, request: request) }
@@ -37,9 +32,9 @@ import TestSupport
         .init(title: "", text: text, options: options.map { .init(label: $0, detail: "") }, several: several)
     }
 
-    private func card(_ questions: Item.Question...) throws -> RequestCard {
+    private func card(_ questions: Item.Question...) -> RequestCard {
         let request = Item.Request(ask: .question, title: "Claude has questions", questions: questions)
-        try connect([item("q", request)])
+        connect([item("q", request)])
         return RequestCard(session: session, id: "q", request: request, look: TextLook(size: 15))
     }
 
@@ -47,15 +42,15 @@ import TestSupport
 
     // MARK: Questions
 
-    @Test func aPressAnswersTheOnlyQuestion() throws {
-        let card = try card(question("Colour?", "Red", "Blue"))
+    @Test func aPressAnswersTheOnlyQuestion() {
+        let card = card(question("Colour?", "Red", "Blue"))
         #expect(!card.hasSend)
         card.pick("Blue", at: 0)
         #expect(connection.sent == [OutgoingMessage(.answer, id: "q", answers: [["Blue"]])])
     }
 
-    @Test func severalQuestionsAreSentOnceEachHasAnAnswer() throws {
-        let card = try card(question("Colour?", "Red", "Blue"), question("Places?", "A", "B", "C", several: true))
+    @Test func severalQuestionsAreSentOnceEachHasAnAnswer() {
+        let card = card(question("Colour?", "Red", "Blue"), question("Places?", "A", "B", "C", several: true))
         #expect(card.hasSend && !card.canSend)
         card.pick("Red", at: 0)
         card.pick("Blue", at: 0)
@@ -69,8 +64,8 @@ import TestSupport
         #expect(!card.canSend)
     }
 
-    @Test func oneQuestionWithSeveralAnswersIsSentToo() throws {
-        let card = try card(question("Places?", "A", "B", several: true))
+    @Test func oneQuestionWithSeveralAnswersIsSentToo() {
+        let card = card(question("Places?", "A", "B", several: true))
         #expect(card.hasSend)
         card.pick("B", at: 0)
         #expect(answers == [])
@@ -78,9 +73,9 @@ import TestSupport
         #expect(answers == [[["B"]]])
     }
 
-    @Test func aQuestionWithoutOptionsIsAnsweredInTheMessageBox() throws {
-        #expect(try !card(question("Colour?", "Red"), question("Where?")).hasSend)
-        #expect(try !card(question("Where?")).hasSend)
+    @Test func aQuestionWithoutOptionsIsAnsweredInTheMessageBox() {
+        #expect(!card(question("Colour?", "Red"), question("Where?")).hasSend)
+        #expect(!card(question("Where?")).hasSend)
     }
 
     // MARK: On screen
@@ -88,7 +83,7 @@ import TestSupport
     private func show(_ requests: [Item], armedAfter: Duration = .zero) async throws {
         arming.delay = armedAfter
         screen.show(Cards(session: session, arming: arming).environment(router))
-        try connect(requests)
+        connect(requests)
         try await screen.rests()
     }
 
@@ -211,7 +206,7 @@ import TestSupport
                 warning: "Dangerous rm operation", choices: [.init(id: "allow", label: "Allow", detail: "")]))
     }
 
-    @Test func onlyThePlainAllowIsLight() throws {
+    @Test func onlyThePlainAllowIsLight() {
         func light(_ ids: String..., warning: String? = nil) -> [String] {
             let request = Item.Request(
                 ask: .command, title: "", warning: warning, choices: ids.map { .init(id: $0, label: "", detail: "") })
@@ -263,7 +258,7 @@ import TestSupport
             id: "s", kind: .step,
             step: .init(verb: .run, title: "ls\(mark)", state: .done, changes: [.init(path: "a\(mark)", diff: "+b\(mark)")]))
         session.opened = ["s"]
-        try connect(
+        connect(
             marked.map { waiting in
                 var request = waiting.request!
                 request.outcome = request.ask == .question ? "answered" : "deny"
@@ -275,8 +270,8 @@ import TestSupport
         #expect(screen.allTexts.filter { $0.text.contains(mark) }.map(\.text) == [])
     }
 
-    @Test func theAnswerHasTheOptionAsItCame() throws {
-        let card = try card(question("Colour?", "Red\(mark)"))
+    @Test func theAnswerHasTheOptionAsItCame() {
+        let card = card(question("Colour?", "Red\(mark)"))
         card.pick("Red\(mark)", at: 0)
         #expect(answers == [[["Red\(mark)"]]])
     }
@@ -285,7 +280,7 @@ import TestSupport
         let plan = Item.Request(ask: .plan, title: "Claude has a plan", text: "Three columns", outcome: "yes")
         let asked = Item.Request(ask: .question, title: "", questions: [question("Colour?", "Red")], outcome: "refused")
         screen.show(MessageList(session: session, fontSize: 15).environment(InputRouter()))
-        try connect([command("r", "make all")])
+        connect([command("r", "make all")])
         try await screen.rests()
         #expect(screen.place("make all") != nil)
         connection.onEvent?(.message(.item(command("r", "make all", outcome: "deny"))))
@@ -369,13 +364,7 @@ import TestSupport
 
         private func tell(_ status: ConversationState.Status, _ items: [Item]?) {
             session.role = .active
-            let task = ConversationState.Task(id: "t", kind: .shell, title: "Serve", started: 0, state: .running)
-            connection.onEvent?(
-                .message(
-                    .state(
-                        ConversationState(
-                            agent: "claude", id: "a", model: "m", mode: "plan", status: status, endedBecause: "", models: [],
-                            modes: [], commands: [], tasks: [task]), items: items, earlier: false)))
+            connection.say(conversationState(status, tasks: runningTasks(1)), items: items)
         }
 
         @Test func theListOfTasksClosesForANewRequest() async throws {

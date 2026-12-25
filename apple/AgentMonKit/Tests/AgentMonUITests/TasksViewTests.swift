@@ -16,12 +16,7 @@ import TestSupport
 
     private func say(_ status: ConversationState.Status = .idle, _ tasks: [BackgroundTask], items: [Item]? = nil) {
         session.role = .visible
-        connection.onEvent?(
-            .message(
-                .state(
-                    ConversationState(
-                        agent: "claude", id: "a", model: "m", mode: "plan", status: status, endedBecause: "", models: [], modes: [],
-                        commands: [], tasks: tasks), items: items, earlier: false)))
+        connection.say(conversationState(status, tasks: tasks), items: items)
     }
 
     private func shell(

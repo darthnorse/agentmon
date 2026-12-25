@@ -34,8 +34,7 @@ struct HomePreview: View {
     let workspace: Workspace
     let row: SessionRow
     var armedAfter = Duration.seconds(1)
-    /// Another session or question can take this place just as a key is pressed.
-    @State private var isArmed = false
+    @State private var armed: [PaneRef]?
     @ScaledMetric private var scale = 1.0
 
     var body: some View {
@@ -89,12 +88,7 @@ struct HomePreview: View {
         .foregroundStyle(Palette.text)
         .background(Palette.card)
         .clipShape(.rect(cornerRadius: 20))
-        .task(id: isDrawn ? row.ref : nil) {
-            isArmed = false
-            guard isDrawn else { return }
-            try? await Task.sleep(for: armedAfter)
-            isArmed = !Task.isCancelled
-        }
+        .arms($armed, with: isDrawn ? [row.ref] : [], after: armedAfter)
     }
 
     /// Nil for an older agent, which doesn't say how wide its lines are.
@@ -141,7 +135,7 @@ struct HomePreview: View {
         }
         .limitsTextSize()
         .padding(9)
-        .disabled(!isDrawn || !isArmed)
+        .disabled(!isDrawn || armed != [row.ref])
         .opacity(session.phase == .live ? 1 : 0.5)
     }
 }

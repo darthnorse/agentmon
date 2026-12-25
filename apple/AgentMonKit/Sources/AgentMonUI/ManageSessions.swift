@@ -41,39 +41,38 @@ import SwiftUI
     }
 
     func choose(_ choice: ViewChoice, for ref: PaneRef, in app: AppModel) {
-        go(choice, ref, app.fleet?.row(for: ref)?.key, agreedTo: nil, in: app)
+        if let row = app.fleet?.row(for: ref) { go(choice, row, agreedTo: nil, in: app) }
     }
 
     func confirm(_ question: ViewQuestion, in app: AppModel) {
-        go(question.choice, question.row.ref, question.row.key, agreedTo: question.text, in: app)
+        go(question.choice, question.row, agreedTo: question.text, in: app)
     }
 
     /// Asks first, unless all there is to say now has been agreed to.
-    /// - Parameter key: The session it was chosen for. Another one can get its pane's id.
-    private func go(
-        _ choice: ViewChoice, _ ref: PaneRef, _ key: SessionKey?, agreedTo text: String?, in app: AppModel
-    ) {
+    /// - Parameter chosen: Another session can get its pane's id meanwhile.
+    private func go(_ choice: ViewChoice, _ chosen: SessionRow, agreedTo text: String?, in app: AppModel) {
         func row() -> SessionRow? {
-            guard let row = app.fleet?.row(for: ref), row.key == key, viewChoices(row).contains(choice) else { return nil }
+            guard let row = app.fleet?.row(for: chosen.ref), row.key == chosen.key, viewChoices(row).contains(choice)
+            else { return nil }
             return row
         }
-        switching = .running(choice, ref)
+        switching = .running(choice, chosen.ref)
         Task {
             var conversation: ConversationSession?
             do {
                 if choice == .conversation {
                     // Only a listing tells a terminal's mode, and that another device was faster.
-                    try await app.fleet?.list(serverID: ref.serverID)
+                    try await app.fleet?.list(serverID: chosen.server.id)
                 } else if row() != nil {
-                    conversation = try await app.connectedConversation(ref)
+                    conversation = try await app.connectedConversation(chosen.ref)
                 }
             } catch {
                 switching = nil
-                return fail(choice, app.name(of: ref), error)
+                return fail(choice, chosen.session.name, error)
             }
             guard let row = row(), choice == .conversation || conversation != nil else { return switching = nil }
             let question = viewQuestion(
-                choice, row, state: app.state(of: ref), conversation: conversation?.state,
+                choice, row, state: app.state(of: chosen.ref), conversation: conversation?.state,
                 unread: conversation?.items.count(where: \.unread) ?? 0)
             if let question, question.text != text {
                 switching = .asking(question)

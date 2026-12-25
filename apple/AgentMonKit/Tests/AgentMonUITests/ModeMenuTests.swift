@@ -15,17 +15,18 @@
 
         /// Shows the menu's rows in a window, as a menu that is open blocks everything else.
         private func report(
-            mode: String = "ask", model: String = "opus", agent: String = "claude", status: String = "idle"
+            mode: String = "ask", model: String = "opus", agent: String = "claude", status: ConversationState.Status = .idle
         ) throws {
             session.role = .visible
-            let json = #"""
-                {"t":"state","version":1,"agent":"\#(agent)","id":"a","folder":"/","model":"\#(model)","mode":"\#(mode)",
-                "status":"\#(status)","since":0,"turns":0,"changes":0,"endedBecause":"","commands":[],"tasks":[],
-                "models":[{"id":"sonnet","name":"Sonnet","detail":""},{"id":"opus","name":"Opus","detail":""}],
-                "modes":[{"id":"plan","name":"Plans only","unsafe":false},{"id":"ask","name":"Asks first","unsafe":false},
-                {"id":"skip","name":"Skips all checks","unsafe":true},{"id":"skip2","name":"Skips too","unsafe":true}]}
-                """#
-            connection.onEvent?(.message(try #require(IncomingMessage(json))))
+            connection.say(
+                conversationState(
+                    status, agent: agent, model: model, mode: mode,
+                    models: [.init(id: "sonnet", name: "Sonnet", detail: ""), .init(id: "opus", name: "Opus", detail: "")],
+                    modes: [
+                        .init(id: "plan", name: "Plans only", unsafe: false), .init(id: "ask", name: "Asks first", unsafe: false),
+                        .init(id: "skip", name: "Skips all checks", unsafe: true),
+                        .init(id: "skip2", name: "Skips too", unsafe: true),
+                    ]))
             let state = try #require(session.state)
             screen.show(VStack { ModeChoices(session: session, state: state) { self.questions.append($0) } })
         }
@@ -96,10 +97,10 @@
         }
 
         @Test(arguments: [
-            ("codex", "working", true), ("codex", "waiting", true), ("codex", "idle", false), ("codex", "done", false),
-            ("claude", "working", false),
-        ])
-        func codexAppliesItFromTheNextTurn(agent: String, status: String, isLater: Bool) throws {
+            ("codex", .working, true), ("codex", .waiting, true), ("codex", .idle, false), ("codex", .done, false),
+            ("claude", .working, false),
+        ] as [(String, ConversationState.Status, Bool)])
+        func codexAppliesItFromTheNextTurn(agent: String, status: ConversationState.Status, isLater: Bool) throws {
             try report(agent: agent, status: status)
             #expect(screen.says("Applies from the next turn") == isLater)
         }

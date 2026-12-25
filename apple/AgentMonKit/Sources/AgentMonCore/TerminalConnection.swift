@@ -1,9 +1,10 @@
 import Foundation
 
-public enum ConnectionEvent: Equatable, Sendable {
-    case connecting, open, output(Data), state(StateEventFrame)
-    case dropped, tooMany, unauthorized
+public enum TerminalMessage: Equatable, Sendable {
+    case output(Data), state(StateEventFrame)
 }
+
+public typealias ConnectionEvent = PaneEvent<TerminalMessage>
 
 @MainActor public protocol TerminalConnecting: AnyObject {
     var onEvent: ((ConnectionEvent) -> Void)? { get set }
@@ -21,19 +22,26 @@ public enum ConnectionEvent: Equatable, Sendable {
 
 /// One pane's terminal, reopened whenever it drops.
 @MainActor public final class TerminalConnection: TerminalConnecting {
-    public var onEvent: ((ConnectionEvent) -> Void)?
+    public var onEvent: ((ConnectionEvent) -> Void)? {
+        get { socket.onEvent }
+        set { socket.onEvent = newValue }
+    }
 
-    private let ref: PaneRef
-    private let socket: PaneSocket
+    private let socket: PaneSocket<TerminalMessage>
 
     public init(
         ref: PaneRef, client: HubClient, delay: @escaping (Int) -> Duration = backoff,
         pingEvery: Duration = .seconds(15), pongWithin: Duration = .seconds(10)
     ) {
-        self.ref = ref
         socket = PaneSocket(
-            Self.address(of: ref), client: client, delay: delay, pingEvery: pingEvery, pongWithin: pongWithin)
-        socket.onEvent = { [weak self] in self?.handle($0) }
+            Self.address(of: ref), client: client, delay: delay, pingEvery: pingEvery, pongWithin: pongWithin
+        ) {
+            switch $0 {
+            case .data(let data): .output(data)
+            case .string(let text): Self.stateFrame(text, of: ref).map { .state($0) }
+            @unknown default: nil
+            }
+        }
     }
 
     public func open() { socket.open() }
@@ -74,19 +82,7 @@ public enum ConnectionEvent: Equatable, Sendable {
         PaneAddress(ref: ref, name: "io", query: ["restore": "1"])
     }
 
-    private func handle(_ event: PaneSocket.Event) {
-        switch event {
-        case .connecting: onEvent?(.connecting)
-        case .open: onEvent?(.open)
-        case .data(let data): onEvent?(.output(data))
-        case .text(let text): stateFrame(text).map { onEvent?(.state($0)) }
-        case .dropped: onEvent?(.dropped)
-        case .tooMany: onEvent?(.tooMany)
-        case .unauthorized: onEvent?(.unauthorized)
-        }
-    }
-
-    private func stateFrame(_ text: String) -> StateEventFrame? {
+    private static func stateFrame(_ text: String, of ref: PaneRef) -> StateEventFrame? {
         struct Body: Decodable {
             let t: String
             let state: SessionState

@@ -213,13 +213,13 @@ import Observation
             // A listing asked for now could be answered before tmux has applied a
             // size sent in the same moment.
             if !updateSize(reported: false) { refresh() }
-        case .output where surface == nil:
+        case .message(.output) where surface == nil:
             missedOutput = true
-        case .output(let data):
+        case .message(.output(let data)):
             waiting += data
             if repainting != nil { sinceRepaint += data }
             if role == .active { flush() } else { flushSoon() }
-        case .state(let frame):
+        case .message(.state(let frame)):
             if role == .active { onState(frame) }
         case .dropped:
             phase = .reconnecting

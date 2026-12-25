@@ -16,7 +16,7 @@ import TestSupport
         hub.set("me", .json(me))
         hub.set("events", .init(delay: 60))
         hub.set("servers", .json(#"[{"id":"s1","name":"host"}]"#))
-        let settings = Settings(UserDefaults(suiteName: UUID().uuidString)!)
+        let settings = newSettings()
         settings.hubAddress = "https://\(hub.host)"
         app = AppModel(
             settings: settings, allowLocalHTTP: false, configuration: hub.configuration,
@@ -36,7 +36,7 @@ import TestSupport
 
     private var switches: [String] { hub.received.filter { $0.url.contains("/view") }.map(\.body) }
 
-    private func open(conversation: Bool = true, status: String = "idle", items: [Item] = []) async throws {
+    private func open(conversation: Bool = true, status: ConversationState.Status = .idle, items: [Item] = []) async throws {
         list(conversation: conversation)
         answerSwitch(.json("{}"))
         await app.launch()
@@ -47,18 +47,11 @@ import TestSupport
         screen.show(
             SessionWindow(app: app, workspace: workspace, ref: testRef)
                 .environment(InputRouter()).environment(manager))
-        if conversation { try report(status, items: items) }
+        if conversation { report(status, items: items) }
     }
 
-    private func report(_ status: String, tasks: Int = 0, items: [Item] = []) throws {
-        let tasks = (0..<tasks).map { #"{"id":"\#($0)","kind":"shell","title":"t","started":0,"state":"running"}"# }
-        let json = #"""
-            {"t":"state","version":1,"agent":"claude","id":"a","folder":"/","model":"m","mode":"plan","status":"\#(status)",
-            "since":0,"turns":0,"changes":0,"endedBecause":"","models":[],"modes":[],"commands":[],
-            "tasks":[\#(tasks.joined(separator: ","))]}
-            """#
-        guard case .state(let state, _, _) = try #require(IncomingMessage(json)) else { return }
-        connection.onEvent?(.message(.state(state, items: items, earlier: false)))
+    private func report(_ status: ConversationState.Status, tasks: Int = 0, items: [Item] = []) {
+        connection.say(conversationState(status, tasks: runningTasks(tasks)), items: items)
     }
 
     private var isTerminal: Bool { app.workspace?.terminal(for: testRef) != nil }
@@ -71,10 +64,10 @@ import TestSupport
     }
 
     @Test func whatChangedSinceTheQuestionIsAskedAgain() async throws {
-        try await open(status: "working")
+        try await open(status: .working)
         manager.choose(.terminal, for: testRef, in: app)
         try await eventually { manager.question?.text == "Claude is still working. It stops." }
-        try report("idle", tasks: 1)
+        report(.idle, tasks: 1)
         try agree()
         try await eventually { manager.question?.text == "1 background task runs. It stops." }
         #expect(switches == [])
@@ -91,7 +84,7 @@ import TestSupport
         try await eventually { connection.log.last == "retry" }
         #expect(manager.isSwitching)
         #expect(manager.question == nil)
-        try report("idle", tasks: 1)
+        report(.idle, tasks: 1)
         try await eventually { manager.question?.text == "1 background task runs. It stops." }
         #expect(manager.question?.button == "Stop and open")
         #expect(switches == [])
@@ -99,7 +92,7 @@ import TestSupport
 
     /// tmux starts its numbering over when its server does.
     @Test(arguments: [false, true]) func anotherSessionInThePaneIsLeftAlone(isConversation: Bool) async throws {
-        try await open(conversation: isConversation, status: "working")
+        try await open(conversation: isConversation, status: .working)
         manager.choose(isConversation ? .terminal : .conversation, for: testRef, in: app)
         try await eventually { manager.question != nil }
         hub.set(
@@ -116,10 +109,10 @@ import TestSupport
     }
 
     @Test func whatHasEndedMeanwhileIsNotStopped() async throws {
-        try await open(status: "working")
+        try await open(status: .working)
         manager.choose(.terminal, for: testRef, in: app)
         try await eventually { manager.question != nil }
-        try report("done")
+        report(.done)
         list(conversation: false)
         try agree()
         try await eventually { isTerminal && !manager.isSwitching }
@@ -173,14 +166,14 @@ import TestSupport
     #if os(macOS)
         /// Its alert follows right after the one that was agreed to.
         @Test func aQuestionAskedAgainIsShown() async throws {
-            try await open(status: "working")
+            try await open(status: .working)
             screen.show(Color.clear.managesSessions(manager, in: app).environment(InputRouter()))
             screen.orderBack()
             defer { screen.close() }
             manager.choose(.terminal, for: testRef, in: app)
             try await eventually { screen.alert != nil }
             let first = screen.alert
-            try report("idle", tasks: 1)
+            report(.idle, tasks: 1)
             #expect(screen.pressInAlert("Stop and open"))
             try await eventually { screen.alert != nil && screen.alert !== first }
             #expect(manager.question?.text == "1 background task runs. It stops.")
@@ -209,7 +202,7 @@ import TestSupport
         }
 
         @Test func aNoticeOpensTheTerminalAfterAQuestion() async throws {
-            try await open(status: "working", items: [notice])
+            try await open(status: .working, items: [notice])
             try await eventually { screen.button("Open in terminal") != nil }
             #expect(screen.button("Open in terminal")?.accessibilityPerformPress?() == true)
             try await eventually { manager.question != nil }

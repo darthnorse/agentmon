@@ -25,7 +25,7 @@ import TestSupport
         func connect(_ items: [Item], earlier: Bool = false) {
             emit(.connecting)
             emit(.open)
-            receive(.state(state(), items: items, earlier: earlier))
+            receive(.state(conversationState(), items: items, earlier: earlier))
         }
 
         /// Returns the id it was sent with.
@@ -48,14 +48,14 @@ import TestSupport
 
     @Test func aStateReplacesEverythingButWhatItLeavesOut() {
         let it = Fixture([text("a"), text("b")], earlier: true)
-        it.receive(.state(state(.working), items: nil, earlier: false))
+        it.receive(.state(conversationState(.working), items: nil, earlier: false))
         #expect(it.session.state?.status == .working)
         #expect(it.texts == ["a", "b"])
         #expect(it.session.hasEarlier)
-        it.receive(.state(state(), items: [text("c")], earlier: false))
+        it.receive(.state(conversationState(), items: [text("c")], earlier: false))
         #expect(it.texts == ["c"])
         #expect(!it.session.hasEarlier)
-        it.receive(.state(state(), items: [], earlier: false))
+        it.receive(.state(conversationState(), items: [], earlier: false))
         #expect(it.texts == [])
     }
 
@@ -127,7 +127,7 @@ import TestSupport
     @Test func earlierItemsForAnotherListAreLeftOut() {
         let it = Fixture([text("c")], earlier: true)
         it.session.loadEarlier()
-        it.receive(.state(state(), items: [text("x")], earlier: true))
+        it.receive(.state(conversationState(), items: [text("x")], earlier: true))
         it.receive(.older([text("a"), text("b")], earlier: false))
         #expect(it.texts == ["x"])
         #expect(it.session.hasEarlier)
@@ -212,7 +212,7 @@ import TestSupport
         let id = it.send("hi")
         it.emit(.dropped)
         it.connect([text("y")], earlier: true)
-        it.receive(.state(state(), items: [text("z")], earlier: true))
+        it.receive(.state(conversationState(), items: [text("z")], earlier: true))
         #expect(it.connection.sent.count { $0 == OutgoingMessage(.open, id: id) } == 1)
         it.send("hi")
         for _ in it.connection.sent.filter({ $0.t == .open }) {
@@ -262,7 +262,7 @@ import TestSupport
         it.receive(.item(message(first, "one")))
         let second = it.send("two")
         // As the host tells it: the item goes, and then it says why.
-        it.receive(.state(state(), items: [], earlier: false))
+        it.receive(.state(conversationState(), items: [], earlier: false))
         it.receive(.refused(id: first, reason: "Claude is not running."))
         #expect(it.draft.text == "one\ntwo")
         #expect(it.session.refusal?.reason == "Claude is not running.")
@@ -276,7 +276,7 @@ import TestSupport
         let it = Fixture([text("a")], earlier: true)
         let id = it.send("hi")
         it.receive(.item(message(id, "hi")))
-        it.receive(.state(state(), items: [text("a")], earlier: true))
+        it.receive(.state(conversationState(), items: [text("a")], earlier: true))
         #expect(!it.connection.sent.contains(OutgoingMessage(.open, id: id)))
         it.receive(.refused(id: id, reason: "Claude is not running."))
         #expect(it.session.refusal?.reason == "Claude is not running.")
@@ -332,7 +332,7 @@ import TestSupport
         let it = Fixture()
         let id = it.send("hi")
         it.receive(.item(message(id, "hi")))
-        it.receive(.state(state(), items: [], earlier: false))
+        it.receive(.state(conversationState(), items: [], earlier: false))
         #expect(it.draft.text == "hi")
         #expect(it.draft.sending("hi") == id)
         it.receive(.item(message(id, "hi")))
@@ -453,7 +453,7 @@ import TestSupport
     @Test func aTaskIsBeingStoppedUntilItEndsOrTheHostRefuses() {
         let it = Fixture()
         func say(_ states: ConversationState.Task.State...) {
-            it.receive(.state(state(tasks: states.enumerated().map { task("\($0)", $1) }), items: nil, earlier: false))
+            it.receive(.state(conversationState(tasks: states.enumerated().map { task("\($0)", $1) }), items: nil, earlier: false))
         }
         say(.running, .running)
         it.session.stopTask("0")
@@ -477,7 +477,7 @@ import TestSupport
 
     @Test func anOutputThatIsRefusedIsNoRefusalToShow() async throws {
         let it = Fixture()
-        it.receive(.state(state(tasks: [task("b1", .running)]), items: nil, earlier: false))
+        it.receive(.state(conversationState(tasks: [task("b1", .running)]), items: nil, earlier: false))
         async let output = it.session.output(of: "b1")
         try await eventually { it.connection.sent.count == 1 }
         it.receive(.refused(id: "b1", reason: "There is no output to show."))
@@ -487,7 +487,7 @@ import TestSupport
 
     @Test func anOutputRefusedAfterStopWasPressedIsNoRefusedStop() async throws {
         let it = Fixture()
-        it.receive(.state(state(tasks: [task("b1", .running)]), items: nil, earlier: false))
+        it.receive(.state(conversationState(tasks: [task("b1", .running)]), items: nil, earlier: false))
         async let output = it.session.output(of: "b1")
         try await eventually { it.connection.sent.count == 1 }
         it.session.stopTask("b1")
@@ -502,10 +502,10 @@ import TestSupport
 
     @Test func anOutputRefusedAfterARestartIsNoRefusalToShow() async throws {
         let it = Fixture()
-        it.receive(.state(state(tasks: [task("b1", .running)]), items: nil, earlier: false))
+        it.receive(.state(conversationState(tasks: [task("b1", .running)]), items: nil, earlier: false))
         async let output = it.session.output(of: "b1")
         try await eventually { it.connection.sent.count == 1 }
-        it.receive(.state(state(), items: nil, earlier: false))
+        it.receive(.state(conversationState(), items: nil, earlier: false))
         it.receive(.refused(id: "b1", reason: "There is no output to show."))
         #expect(await output == nil)
         #expect(it.session.refusal == nil)
@@ -514,7 +514,7 @@ import TestSupport
     /// With Codex a task has the id of its command's step.
     @Test func aStepOfATaskThatCannotBeOpenedSaysWhy() async throws {
         let it = Fixture()
-        it.receive(.state(state(tasks: [task("b1", .running)]), items: nil, earlier: false))
+        it.receive(.state(conversationState(tasks: [task("b1", .running)]), items: nil, earlier: false))
         async let whole = it.session.loadWhole("b1")
         try await eventually { it.connection.sent.count == 1 }
         it.receive(.refused(id: "b1", reason: "This is not in the conversation."))
@@ -550,7 +550,7 @@ import TestSupport
     func nothingWorksOrWaitsWithoutAConnection(event: ConversationEvent) {
         for status in [ConversationState.Status.working, .waiting] {
             let it = Fixture()
-            it.receive(.state(state(status), items: nil, earlier: false))
+            it.receive(.state(conversationState(status), items: nil, earlier: false))
             #expect(it.session.isWorking == (status == .working))
             #expect(it.session.isWaiting == (status == .waiting))
             #expect(it.session.canStop)
@@ -558,7 +558,7 @@ import TestSupport
             #expect(!it.session.isWorking && !it.session.isWaiting && !it.session.canStop)
         }
         let ended = Fixture()
-        ended.receive(.state(state(.working), items: nil, earlier: false))
+        ended.receive(.state(conversationState(.working), items: nil, earlier: false))
         ended.session.end()
         #expect(!ended.session.isWorking)
     }
@@ -566,7 +566,7 @@ import TestSupport
     /// As in what the host reports when it does not know what is asked.
     @Test func aWaitWithoutARequestCanBeStopped() {
         let it = Fixture()
-        it.receive(.state(state(.waiting), items: [Item(id: "n", kind: .notice, text: "?")], earlier: false))
+        it.receive(.state(conversationState(.waiting), items: [Item(id: "n", kind: .notice, text: "?")], earlier: false))
         #expect(it.session.canStop)
         it.receive(.item(request("r")))
         #expect(!it.session.canStop)
@@ -708,14 +708,6 @@ import TestSupport
         #expect(it.session.phase == .ended)
         #expect(it.connection.log == ["open", "close"])
     }
-}
-
-private func state(
-    _ status: ConversationState.Status = .idle, tasks: [ConversationState.Task] = []
-) -> ConversationState {
-    ConversationState(
-        agent: "claude", id: "c1", model: "opus", mode: "default", status: status, endedBecause: "", models: [], modes: [],
-        commands: [], tasks: tasks)
 }
 
 private func task(_ id: String, _ state: ConversationState.Task.State) -> ConversationState.Task {

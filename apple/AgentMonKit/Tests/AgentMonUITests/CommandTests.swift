@@ -47,7 +47,7 @@ import TestSupport
     }
 
     private func signedOut() -> AppCommands {
-        let app = AppModel(settings: Settings(UserDefaults(suiteName: UUID().uuidString)!))
+        let app = AppModel(settings: newSettings())
         return AppCommands(app: app, router: InputRouter(), manager: SessionManager())
     }
 

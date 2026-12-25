@@ -29,6 +29,24 @@ import Synchronization
     public func close() { log.append("close") }
     public func retryNow() { log.append("retry") }
     public func send(_ message: OutgoingMessage) { sent.append(message) }
+
+    public func say(_ state: ConversationState, items: [Item]? = nil, earlier: Bool = false) {
+        onEvent?(.message(.state(state, items: items, earlier: earlier)))
+    }
+}
+
+public func conversationState(
+    _ status: ConversationState.Status = .idle, agent: String = "claude", id: String = "a", model: String = "m",
+    mode: String = "plan", endedBecause: String = "", models: [ConversationState.Model] = [],
+    modes: [ConversationState.Mode] = [], commands: [Command] = [], tasks: [ConversationState.Task] = []
+) -> ConversationState {
+    ConversationState(
+        agent: agent, id: id, model: model, mode: mode, status: status, endedBecause: endedBecause, models: models,
+        modes: modes, commands: commands, tasks: tasks)
+}
+
+public func runningTasks(_ count: Int) -> [ConversationState.Task] {
+    (0..<count).map { .init(id: "\($0)", kind: .shell, title: "t", started: 0, state: .running) }
 }
 
 @MainActor public final class RecordingSurface: TerminalSurface {
@@ -76,11 +94,10 @@ public struct TimedOut: Error {
 extension Workspace {
     /// With these open, and the first one active.
     public static func holding(_ sessions: OpenSession...) throws -> Workspace {
-        let settings = Settings(UserDefaults(suiteName: UUID().uuidString)!)
+        let settings = newSettings()
         settings.openPanes = sessions.map(\.base.ref)
         settings.conversationPanes = sessions.compactMap(\.conversation?.ref)
-        let client = HubClient(
-            address: try HubAddress(userInput: "http://localhost:1", allowLocalHTTP: true), tokens: MemoryTokenStore())
+        let client = try unreachableClient()
         let workspace = Workspace(
             client: client, fleet: Fleet(client: client), states: SessionStates(), settings: settings,
             makeTerminal: { ref in sessions.compactMap(\.terminal).first { $0.ref == ref }! },
@@ -88,4 +105,39 @@ extension Workspace {
         workspace.presentation = .wide
         return workspace
     }
+}
+
+/// A workspace with these panes open, and the connections it has made.
+@MainActor public final class OpenPanes {
+    public let fleet: Fleet
+    public private(set) var workspace: Workspace!
+    public private(set) var conversations: [PaneRef: RecordingConversation] = [:]
+    public private(set) var terminals: [PaneRef: RecordingConnection] = [:]
+
+    public init(
+        conversations: [PaneRef] = [], terminals: [PaneRef] = [], settings: Settings = newSettings(),
+        presentation: Presentation = .wide
+    ) throws {
+        settings.openPanes = conversations + terminals
+        settings.conversationPanes = conversations
+        let client = try unreachableClient()
+        fleet = Fleet(client: client)
+        workspace = Workspace(client: client, fleet: fleet, states: SessionStates(), settings: settings) { [weak self] ref in
+            let connection = RecordingConnection()
+            self?.terminals[ref] = connection
+            return TerminalSession(
+                ref: ref, connection: connection, settle: .zero, snapshot: { Data() }, refresh: {}, onState: { _ in })
+        } makeConversation: { [weak self] ref in
+            let connection = RecordingConversation()
+            self?.conversations[ref] = connection
+            return ConversationSession(ref: ref, connection: connection, refresh: {})
+        } onSeen: { _ in }
+        workspace.presentation = presentation
+    }
+}
+
+@MainActor public func newSettings() -> Settings { Settings(UserDefaults(suiteName: UUID().uuidString)!) }
+
+private func unreachableClient() throws -> HubClient {
+    HubClient(address: try HubAddress(userInput: "http://localhost:1", allowLocalHTTP: true), tokens: MemoryTokenStore())
 }

@@ -28,7 +28,7 @@
 
     @MainActor @Suite struct SessionFormTests {
         private let screen = ListScreen()
-        private let settings = Settings(UserDefaults(suiteName: UUID().uuidString)!)
+        private let settings = newSettings()
 
         private func show(_ programs: [Provider]?, editing: SessionManager.Editing = .new) {
             screen.show(SessionForm(

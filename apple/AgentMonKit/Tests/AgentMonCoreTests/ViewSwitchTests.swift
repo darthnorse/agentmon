@@ -14,16 +14,9 @@ import TestSupport
         return SessionRow(server: ServerSummary(id: "s1", name: "host"), session: session, pane: pane, paneCount: 1)
     }
 
-    private func conversation(_ status: String, tasks: Int = 0, id: String = "a") throws -> ConversationState {
-        let tasks = (0..<tasks).map { #"{"id":"\#($0)","kind":"shell","title":"t","started":0,"state":"running"}"# }
-            + [#"{"id":"old","kind":"shell","title":"t","started":0,"ended":1,"state":"done"}"#]
-        let json = #"""
-            {"t":"state","version":1,"agent":"claude","id":"\#(id)","folder":"/","model":"m","mode":"plan","status":"\#(status)",
-            "since":0,"turns":0,"changes":0,"endedBecause":"","models":[],"modes":[],"commands":[],
-            "tasks":[\#(tasks.joined(separator: ","))]}
-            """#
-        guard case .state(let state, _, _) = try #require(IncomingMessage(json)) else { throw TimedOut() }
-        return state
+    private func conversation(_ status: ConversationState.Status, tasks: Int = 0, id: String = "a") -> ConversationState {
+        let old = ConversationState.Task(id: "old", kind: .shell, title: "t", started: 0, ended: 1, state: .done)
+        return conversationState(status, id: id, tasks: runningTasks(tasks) + [old])
     }
 
     // MARK: What the menu offers
@@ -72,23 +65,22 @@ import TestSupport
     }
 
     @Test(arguments: [ViewChoice.terminal, .restart]) func anIdleConversationIsNotAskedAbout(choice: ViewChoice) throws {
-        #expect(ask(choice, row(conversation: .claude)) == nil)
-        for status in ["idle", "done", "ended"] {
-            #expect(ask(choice, row(conversation: .claude), .idle, try conversation(status)) == nil)
+        for status in [ConversationState.Status.idle, .done, .ended] {
+            #expect(ask(choice, row(conversation: .claude), .idle, conversation(status)) == nil)
         }
-        #expect(ask(choice, row(conversation: .claude), .idle, try conversation("idle", id: "")) == nil)
+        #expect(ask(choice, row(conversation: .claude), .idle, conversation(.idle, id: "")) == nil)
     }
 
     @Test(arguments: [
-        ("working", 0, "Claude is still working. It stops."),
-        ("waiting", 0, "Claude is waiting for an answer. It stops."),
-        ("working", 1, "Claude is still working, and 1 background task runs. They stop."),
-        ("working", 2, "Claude is still working, and 2 background tasks run. They stop."),
-        ("idle", 1, "1 background task runs. It stops."),
-        ("done", 2, "2 background tasks run. They stop."),
-    ])
-    func whatStopsIsNamed(status: String, tasks: Int, text: String) throws {
-        let state = try conversation(status, tasks: tasks)
+        (.working, 0, "Claude is still working. It stops."),
+        (.waiting, 0, "Claude is waiting for an answer. It stops."),
+        (.working, 1, "Claude is still working, and 1 background task runs. They stop."),
+        (.working, 2, "Claude is still working, and 2 background tasks run. They stop."),
+        (.idle, 1, "1 background task runs. It stops."),
+        (.done, 2, "2 background tasks run. They stop."),
+    ] as [(ConversationState.Status, Int, String)])
+    func whatStopsIsNamed(status: ConversationState.Status, tasks: Int, text: String) throws {
+        let state = conversation(status, tasks: tasks)
         let open = try #require(ask(.terminal, row(conversation: .claude), .idle, state))
         #expect(open.title == "Open api in the terminal?")
         #expect(open.text == text)
@@ -101,25 +93,20 @@ import TestSupport
         #expect(restart.stop)
     }
 
-    @Test func theListingCountsWhileTheConversationIsNotConnected() {
-        #expect(ask(.terminal, row(conversation: .codex), .working)?.text == "Codex is still working. It stops.")
-        #expect(ask(.terminal, row(conversation: .codex), .blocked)?.text == "Codex is waiting for an answer. It stops.")
-    }
-
-    @Test func withNothingToContinueItSaysSo() throws {
-        let question = ask(.terminal, row(conversation: .claude), .working, try conversation("working", id: ""))
+    @Test func withNothingToContinueItSaysSo() {
+        let question = ask(.terminal, row(conversation: .claude), .working, conversation(.working, id: ""))
         #expect(question?.text == "Claude is still working. It stops. This starts a new conversation, as there is none to continue yet.")
     }
 
     @Test func anUnreadMessageGoesBackToTheMessageBox() throws {
-        let row = row(conversation: .claude), ended = try conversation("ended")
+        let row = row(conversation: .claude), ended = conversation(.ended)
         let one = try #require(ask(.terminal, row, .idle, ended, unread: 1))
         #expect(one.text == "A message was not read yet. It goes back to the message box.")
         #expect(one.button == "Open")
         #expect(one.stop, "the host refuses otherwise")
         #expect(ask(.terminal, row, .idle, ended, unread: 2)?.text
             == "2 messages were not read yet. They go back to the message box.")
-        #expect(ask(.terminal, row, .idle, try conversation("working"), unread: 1)?.text
+        #expect(ask(.terminal, row, .idle, conversation(.working), unread: 1)?.text
             == "Claude is still working. It stops. A message was not read yet. It goes back to the message box.")
         #expect(ask(.restart, row, .idle, ended, unread: 1) == nil, "a restart sends it")
     }

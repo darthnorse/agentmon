@@ -1,7 +1,4 @@
-public enum ConversationEvent: Equatable, Sendable {
-    case connecting, open, message(IncomingMessage)
-    case dropped, tooMany, unauthorized
-}
+public typealias ConversationEvent = PaneEvent<IncomingMessage>
 
 @MainActor public protocol ConversationConnecting: AnyObject {
     var onEvent: ((ConversationEvent) -> Void)? { get set }
@@ -15,9 +12,12 @@ public enum ConversationEvent: Equatable, Sendable {
 
 /// One pane's conversation, reopened whenever it drops.
 @MainActor public final class ConversationConnection: ConversationConnecting {
-    public var onEvent: ((ConversationEvent) -> Void)?
+    public var onEvent: ((ConversationEvent) -> Void)? {
+        get { socket.onEvent }
+        set { socket.onEvent = newValue }
+    }
 
-    private let socket: PaneSocket
+    private let socket: PaneSocket<IncomingMessage>
 
     public init(
         ref: PaneRef, client: HubClient, delay: @escaping (Int) -> Duration = backoff,
@@ -25,24 +25,12 @@ public enum ConversationEvent: Equatable, Sendable {
     ) {
         socket = PaneSocket(
             PaneAddress(ref: ref, name: "conversation"), client: client, delay: delay, pingEvery: pingEvery,
-            pongWithin: pongWithin)
-        socket.onEvent = { [weak self] in self?.handle($0) }
+            pongWithin: pongWithin
+        ) { if case .string(let text) = $0 { IncomingMessage(text) } else { nil } }
     }
 
     public func open() { socket.open() }
     public func close() { socket.close() }
     public func retryNow() { socket.retryNow() }
     public func send(_ message: OutgoingMessage) { socket.send(.string(message.json)) }
-
-    private func handle(_ event: PaneSocket.Event) {
-        switch event {
-        case .connecting: onEvent?(.connecting)
-        case .open: onEvent?(.open)
-        case .text(let text): IncomingMessage(text).map { onEvent?(.message($0)) }
-        case .data: break
-        case .dropped: onEvent?(.dropped)
-        case .tooMany: onEvent?(.tooMany)
-        case .unauthorized: onEvent?(.unauthorized)
-        }
-    }
 }

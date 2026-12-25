@@ -22,14 +22,9 @@ import TestSupport
     private func receive(_ message: IncomingMessage) { connection.onEvent?(.message(message)) }
 
     private func state(
-        _ status: String = "working", items: [Item]? = nil, earlier: Bool = false, endedBecause: String = ""
-    ) throws {
-        let json = #"""
-            {"t":"state","version":1,"agent":"claude","id":"a","folder":"/","model":"m","mode":"plan","status":"\#(status)",
-            "since":0,"turns":0,"changes":0,"endedBecause":"\#(endedBecause)","models":[],"modes":[],"commands":[],"tasks":[]}
-            """#
-        guard case .state(let state, _, _) = try #require(IncomingMessage(json)) else { return }
-        receive(.state(state, items: items, earlier: earlier))
+        _ status: ConversationState.Status = .working, items: [Item]? = nil, earlier: Bool = false, endedBecause: String = ""
+    ) {
+        connection.say(conversationState(status, endedBecause: endedBecause), items: items, earlier: earlier)
     }
 
     private func message(_ number: Int) -> Item {
@@ -51,7 +46,7 @@ import TestSupport
     private func open(_ items: [Item], earlier: Bool = false) async throws {
         session.role = .visible
         screen.show(MessageList(session: session, fontSize: 15).environment(InputRouter()))
-        try state(items: items, earlier: earlier)
+        state(items: items, earlier: earlier)
         try await screen.rests()
     }
 
@@ -103,7 +98,7 @@ import TestSupport
             try await screen.rests()
             expectTheEnd()
         }
-        try state("done")
+        state(.done)
         try await screen.rests()
         expectTheEnd()
     }
@@ -122,7 +117,7 @@ import TestSupport
         let box = Box()
         session.role = .visible
         screen.show(AboveABox(box: box, session: session).environment(InputRouter()))
-        try state(items: messages(0..<100))
+        state(items: messages(0..<100))
         for height in [100.0, 300, 0, 20, 40, 60, 0] {
             box.height = height
             try await screen.rests()
@@ -258,7 +253,7 @@ import TestSupport
         let reading = try reading()
         let before = try #require(place(reading))
         connection.onEvent?(.dropped)
-        try state(items: messages(listed..<105))
+        state(items: messages(listed..<105))
         try await screen.rests()
         #expect(place(reading).map { abs($0 - before) < 1 } == true)
     }
@@ -301,7 +296,7 @@ import TestSupport
         connection.onEvent?(.dropped)
         try await screen.scrollToTop()
         #expect(asked == [])
-        try state(items: messages(300..<400), earlier: true)
+        state(items: messages(300..<400), earlier: true)
         try await screen.rests()
         #expect(asked == ["m300"])
     }
@@ -341,7 +336,7 @@ import TestSupport
         session.opened = ["s2"]
         try await open([step("s1", "one"), step("s2", "two")])
         #expect(place("one") != nil && place("two") != nil)
-        try state(items: [step("s0", "zero"), step("s1", "one"), step("s2", "two")] + messages(0..<100))
+        state(items: [step("s0", "zero"), step("s1", "one"), step("s2", "two")] + messages(0..<100))
         try await screen.rests()
         try await screen.scrollToTop()
         #expect(place("zero") != nil)
@@ -351,71 +346,56 @@ import TestSupport
 
     // MARK: The end of the list
 
-    @Test func theWorkingLineNamesTheRunningStep() throws {
-        func line(_ status: String, _ items: [Item]) throws -> String? {
-            try state(status, items: items)
+    @Test func theWorkingLineNamesTheRunningStep() {
+        func line(_ status: ConversationState.Status, _ items: [Item]) -> String? {
+            state(status, items: items)
             return MessageList(session: session, fontSize: 15).working
         }
         session.role = .visible
         let running = [step("a"), step("b", "go test ./...", .running)]
-        #expect(try line("working", running) == "Running go test ./...")
-        #expect(try line("working", running + [message(1)]) == "Running go test ./...")
-        #expect(try line("working", [step("a")]) == "Working")
-        #expect(try line("working", []) == "Working")
-        for status in ["waiting", "done", "idle", "ended"] { #expect(try line(status, running) == nil) }
+        #expect(line(.working, running) == "Running go test ./...")
+        #expect(line(.working, running + [message(1)]) == "Running go test ./...")
+        #expect(line(.working, [step("a")]) == "Working")
+        #expect(line(.working, []) == "Working")
+        for status in [ConversationState.Status.waiting, .done, .idle, .ended] { #expect(line(status, running) == nil) }
     }
 
-    @Test func anEndSaysWhyOnce() throws {
+    @Test func anEndSaysWhyOnce() {
         func reason() -> String? { MessageList(session: session, fontSize: 15).reason }
         session.role = .visible
         let notice = Item(id: "n", kind: .notice, text: "Claude ended: out of memory", offer: .restart)
-        try state("ended", items: [message(1), notice], endedBecause: "out of memory")
+        state(.ended, items: [message(1), notice], endedBecause: "out of memory")
         #expect(reason() == nil)
-        try state("ended", endedBecause: "claude was not found")
+        state(.ended, endedBecause: "claude was not found")
         #expect(reason() == "claude was not found")
-        try state("idle")
+        state(.idle)
         #expect(reason() == nil)
     }
 }
 
 /// With the message box, in a workspace.
 @MainActor @Suite(.serialized) final class ConversationWindowTests {
-    private let app = AppModel(settings: Settings(UserDefaults(suiteName: UUID().uuidString)!))
-    private let workspace: Workspace
-    private let connection = RecordingConversation()
+    private let app = AppModel(settings: newSettings())
+    private let panes: OpenPanes
+    private var workspace: Workspace { panes.workspace }
+    private var connection: RecordingConversation { panes.conversations[talk]! }
     private let screen = ListScreen()
     private let talk = PaneRef(serverID: "s1", target: "default", paneID: "%1")
     private let shell = PaneRef(serverID: "s1", target: "default", paneID: "%2")
     private let lines = Item(id: "l", kind: .text, text: (1...8).map { "Line \($0)" }.joined(separator: "\n"))
 
     init() throws {
-        app.settings.openPanes = [talk, shell]
-        app.settings.conversationPanes = [talk]
-        let client = HubClient(
-            address: try HubAddress(userInput: "http://localhost:1", allowLocalHTTP: true), tokens: MemoryTokenStore())
-        workspace = Workspace(
-            client: client, fleet: Fleet(client: client), states: SessionStates(), settings: app.settings
-        ) { ref in
-            TerminalSession(ref: ref, connection: RecordingConnection(), snapshot: { Data() }, refresh: {}, onState: { _ in })
-        } makeConversation: { [connection] ref in
-            ConversationSession(ref: ref, connection: connection, refresh: {})
-        } onSeen: { _ in }
-        workspace.presentation = .wide
+        panes = try OpenPanes(conversations: [talk], terminals: [shell], settings: app.settings)
     }
 
     private func show(_ items: [Item]) async throws {
         screen.show(ConversationView(app: app, workspace: workspace, session: workspace.conversation(for: talk)!).environment(InputRouter()))
-        try state("idle", items)
+        state(.idle, items)
         try await screen.rests()
     }
 
-    private func state(_ status: String, _ items: [Item]) throws {
-        let json = #"""
-            {"t":"state","version":1,"agent":"claude","id":"a","folder":"/","model":"m","mode":"plan","status":"\#(status)",
-            "since":0,"turns":0,"changes":0,"endedBecause":"","models":[],"modes":[],"commands":[],"tasks":[]}
-            """#
-        guard case .state(let state, _, _) = try #require(IncomingMessage(json)) else { return }
-        connection.onEvent?(.message(.state(state, items: items, earlier: false)))
+    private func state(_ status: ConversationState.Status, _ items: [Item]) {
+        connection.say(conversationState(status), items: items)
     }
 
     private func messages(_ numbers: Range<Int>) -> [Item] {
@@ -437,7 +417,7 @@ import TestSupport
             workspace.conversation(for: talk)?.opened = ["r"]
             try await screen.rests()
         }
-        try state("idle", messages(left))
+        state(.idle, messages(left))
         try await screen.rests()
         #expect(!screen.texts.isEmpty)
         if reader == .atTheEnd || left.lowerBound == 500 {
@@ -457,7 +437,7 @@ import TestSupport
         screen.resize(width: 1100, height: 680)
         screen.isInGrid = true
         screen.show(GridView(app: app, workspace: workspace, lift: 0).environment(InputRouter()).environment(SessionManager()))
-        try state("idle", messages(0..<before) + [long("a")])
+        state(.idle, messages(0..<before) + [long("a")])
         try await screen.rests()
         expectTheEnd()
         let wide = screen.height
@@ -546,7 +526,7 @@ import TestSupport
                     text: number % 3 == 1 ? "```\nlet a = \(number)\n```\n\n- one\n- two" : String(repeating: "words go on ", count: number % 50))
             }
             try await show(items)
-            try state("working", items + [Item(id: "long", kind: .text)])
+            state(.working, items + [Item(id: "long", kind: .text)])
             var timesShown = 0
             for number in 0..<200 {
                 connection.onEvent?(.message(.text(id: "long", "Line \(number) of a long reply.\n")))
@@ -561,7 +541,7 @@ import TestSupport
         @Test func anEndedAgentCanBeStartedAgain() async throws {
             try await show([lines])
             #expect(screen.button("Start again") == nil)
-            try state("ended", [lines])
+            state(.ended, [lines])
             try await eventually { self.screen.button("Start again")?.isAccessibilityEnabled?() == true }
             #expect(screen.button("Start again")?.accessibilityPerformPress?() == true)
             #expect(connection.sent == [OutgoingMessage(.restart, stop: false)])
@@ -577,7 +557,7 @@ import TestSupport
             connection.onEvent?(event)
             try await eventually { self.screen.says(text) }
             #expect(screen.place("Line 1") != nil)
-            try state("idle", [lines])
+            state(.idle, [lines])
             try await eventually { !self.screen.says(text) }
         }
     #endif
@@ -656,16 +636,14 @@ private struct AboveABox: View {
 
         var alert: NSWindow? { window.attachedSheet }
         func pressInAlert(_ label: String) -> Bool {
-            let button = alert.map(elements)?.first {
-                $0.accessibilityRole?() == .button && $0.accessibilityLabel?() == label
-            }
+            guard let alert, let button = button(label, in: alert) else { return false }
             // Its answer is false though it worked.
-            _ = button?.accessibilityPerformPress?()
-            return button != nil
+            _ = button.accessibilityPerformPress?()
+            return true
         }
 
-        func button(_ label: String) -> AnyObject? {
-            elements.first { $0.accessibilityRole?() == .button && $0.accessibilityLabel?() == label }
+        func button(_ label: String, in other: NSWindow? = nil) -> AnyObject? {
+            elements(in: other ?? window).first { $0.accessibilityRole?() == .button && $0.accessibilityLabel?() == label }
         }
 
         func hasField(_ identifier: String) -> Bool {
