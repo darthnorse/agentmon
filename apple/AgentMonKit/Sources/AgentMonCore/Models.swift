@@ -69,6 +69,8 @@ public struct Session: Codable, Hashable, Sendable {
     public let sizedBy: Int?
     /// This terminal can be opened as a conversation.
     public var canConverse: Bool?
+    /// Why it can't, in words for the user. Nil from an older agent too.
+    public var whyNot: String?
     /// The mode Claude would then start in. Nil while not known, and for Codex.
     public var mode: String?
 }

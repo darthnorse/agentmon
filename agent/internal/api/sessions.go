@@ -112,6 +112,12 @@ func livePanes(sessions []shared.Session) map[string]bool {
 	return panes
 }
 
+func hasConversation(session shared.Session) bool {
+	return slices.ContainsFunc(session.Windows, func(w shared.Window) bool {
+		return slices.ContainsFunc(w.Panes, func(p shared.Pane) bool { return p.Conversation != "" })
+	})
+}
+
 func sessionPaneIDs(session shared.Session) []string {
 	var panes []string
 	for _, window := range session.Windows {
@@ -161,6 +167,7 @@ func (c Conversations) create(ctx context.Context, socket, name, folder, agent, 
 // agents has what the handlers need to know of each one, by the name of its
 // program.
 var agents = map[string]struct {
+	name        string
 	skipsChecks string // the mode without any checks
 	// asksFirst is the mode for a terminal whose mode is unknown. It is empty for
 	// Codex: what its hooks say is not one of its modes, and it tells itself.
@@ -170,8 +177,8 @@ var agents = map[string]struct {
 	startIsHeard bool
 	inTerminal   func(s conversation.Start, root bool) []string
 }{
-	"claude": {claude.SkipsChecks, claude.AsksFirst, true, claude.InTerminal},
-	"codex":  {codex.SkipsChecks, "", false, func(s conversation.Start, _ bool) []string { return codex.InTerminal(s) }},
+	"claude": {"Claude", claude.SkipsChecks, claude.AsksFirst, true, claude.InTerminal},
+	"codex":  {"Codex", codex.SkipsChecks, "", false, func(s conversation.Start, _ bool) []string { return codex.InTerminal(s) }},
 }
 
 func isAgent(program string) bool {
@@ -428,7 +435,7 @@ func KillSessionHandler(cfg config.Config, kill SessionKiller, capture report.Us
 }
 
 // stampState fills Session.State from the machine's per-pane states (rolled up),
-// and CanConverse and Mode. A nil machine (hooks disabled) leaves every session
+// and CanConverse, WhyNot and Mode. A nil machine (hooks disabled) leaves every session
 // StateUnknown.
 func stampState(m *state.Machine, target string, sessions []shared.Session, conversations Conversations) {
 	for i := range sessions {
@@ -439,7 +446,12 @@ func stampState(m *state.Machine, target string, sessions []shared.Session, conv
 	}
 	for i := range sessions {
 		sessions[i].State = m.Rollup(target, sessionPaneIDs(sessions[i]))
-		if _, start, err := conversations.fromTerminal(m, target, sessions[i]); err == nil {
+		if hasConversation(sessions[i]) {
+			continue
+		}
+		if _, start, err := conversations.fromTerminal(m, target, sessions[i]); err != nil {
+			sessions[i].WhyNot = err.Error()
+		} else {
 			sessions[i].CanConverse, sessions[i].Mode = true, claude.ModeName(start.Mode)
 		}
 	}

@@ -11,14 +11,9 @@ public func viewChoices(_ row: SessionRow) -> [ViewChoice] {
 /// Why it can't be chosen now. Nil if it can.
 public func whyNot(_ choice: ViewChoice, _ row: SessionRow, _ state: SessionState, isSwitching: Bool) -> String? {
     if isSwitching { return "Not while a session is switching" }
-    if choice == .conversation {
-        if row.session.windows.flatMap(\.panes).count != 1 { return "Not with more than one pane" }
-        if let provider = row.provider, row.server.conversations?.contains(provider) != true {
-            return "\(provider.name) was not found on this server"
-        }
-        // The host learns which conversation it is from the program's next event.
-        if row.session.canConverse != true { return "Send a message first" }
-    }
+    // An older agent gives no reason. Mostly it then waits for the program's next
+    // event, which says which conversation it is.
+    if choice == .conversation, row.session.canConverse != true { return row.session.whyNot ?? "Send a message first" }
     return switch state {
     case .working: "Not while it works"
     case .blocked: "Not while it waits for you"

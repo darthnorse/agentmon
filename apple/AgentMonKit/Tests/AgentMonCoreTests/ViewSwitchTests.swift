@@ -5,16 +5,16 @@ import TestSupport
 
 @Suite struct ViewSwitchTests {
     private func row(
-        _ command: String = "claude", conversation: Provider? = nil, canConverse: Bool? = nil, mode: String? = nil,
-        programs: [Provider]? = [.claude, .codex], windows: [Int] = [1]
+        _ command: String = "claude", conversation: Provider? = nil, canConverse: Bool? = nil, reason: String? = nil,
+        mode: String? = nil, programs: [Provider]? = [.claude, .codex]
     ) -> SessionRow {
         let pane = Pane(id: "%1", command: command, cwd: "/", width: 80, height: 24, conversation: conversation)
         let session = Session(
             name: "api", target: "default", cwd: "/", command: command,
-            windows: windows.map { Window(panes: Array(repeating: pane, count: $0)) },
-            state: .unknown, sizedBy: 0, canConverse: canConverse, mode: mode)
+            windows: [Window(panes: [pane])],
+            state: .unknown, sizedBy: 0, canConverse: canConverse, whyNot: reason, mode: mode)
         let server = ServerSummary(id: "s1", name: "host", conversations: programs)
-        return SessionRow(server: server, session: session, pane: pane, paneCount: windows[0])
+        return SessionRow(server: server, session: session, pane: pane, paneCount: 1)
     }
 
     private func conversation(_ status: ConversationState.Status, tasks: Int = 0, id: String = "a") -> ConversationState {
@@ -46,15 +46,11 @@ import TestSupport
         #expect(whyNot(.restart, row(conversation: .claude), .idle, isSwitching: false) == nil)
     }
 
-    /// The host refuses it however many messages are sent.
-    @Test(arguments: [true, false, nil]) func whatAMessageCannotHelpIsSaidFirst(canConverse: Bool?) {
-        func reason(_ row: SessionRow) -> String? { whyNot(.conversation, row, .idle, isSwitching: false) }
-        for windows in [[2], [1, 1]] {
-            #expect(reason(row(canConverse: canConverse, windows: windows)) == "Not with more than one pane")
+    @Test func theHostSaysWhyATerminalCannotBeAConversation() {
+        let refused = row(reason: "Not with more than one pane")
+        for state in SessionState.allCases {
+            #expect(whyNot(.conversation, refused, state, isSwitching: false) == "Not with more than one pane")
         }
-        #expect(reason(row(canConverse: canConverse, programs: [.codex])) == "Claude was not found on this server")
-        #expect(reason(row("codex", canConverse: canConverse, programs: [])) == "Codex was not found on this server")
-        #expect(whyNot(.terminal, row(conversation: .claude, programs: [], windows: [2]), .idle, isSwitching: false) == nil)
     }
 
     @Test(arguments: [ViewChoice.terminal, .conversation, .restart]) func notWhileASessionIsSwitching(choice: ViewChoice) {

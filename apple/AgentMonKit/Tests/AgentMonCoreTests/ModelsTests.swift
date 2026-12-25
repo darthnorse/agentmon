@@ -53,8 +53,15 @@ private func decode<T: Decodable>(_ json: String, as type: T.Type = T.self) thro
           {"id":"%3","command":"claude","cwd":"/"}]}]}
         """)
         #expect(session.canConverse == true)
+        #expect(session.whyNot == nil)
         #expect(session.mode == "acceptEdits")
         #expect(session.windows[0].panes.map(\.conversation) == [.claude, nil, nil])
+    }
+
+    @Test func decodesWhyATerminalCannotBeAConversation() throws {
+        let session: Session = try decode(#"{"name":"a","server":"s","target":"t","cwd":"","command":"","whyNot":"Send a message first"}"#)
+        #expect(session.canConverse == nil)
+        #expect(session.whyNot == "Send a message first")
     }
 
     @Test(arguments: [

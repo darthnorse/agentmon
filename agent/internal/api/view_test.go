@@ -266,7 +266,7 @@ const (
 	toConversation       = `{"name":"s","view":"conversation"}`
 	stopFirst            = `{"name":"s","view":"terminal","stop":true}`
 	stopForAConversation = `{"name":"s","view":"conversation","stop":true}`
-	unknownConversation  = "AgentMon does not know which conversation runs in this terminal."
+	unknownConversation  = "Send a message first"
 )
 
 func TestAConversationBecomesATerminal(t *testing.T) {
@@ -747,9 +747,9 @@ func TestTerminalsThatStayTerminals(t *testing.T) {
 		"no known id":      {reason: unknownConversation},
 		"working":          {event: "UserPromptSubmit", reason: busy},
 		"waiting":          {event: "PermissionRequest", reason: busy},
-		"only a shell":     {event: "Stop", plain: true, reason: "Neither Claude nor Codex runs in this terminal."},
-		"two panes":        {event: "Stop", split: true, reason: "This session has more than one pane."},
-		"no longer a host": {event: "Stop", missing: true, reason: "claude was not found on this host"},
+		"only a shell":     {event: "Stop", plain: true, reason: "Neither Claude nor Codex runs here"},
+		"two panes":        {event: "Stop", split: true, reason: "Not with more than one pane"},
+		"no longer a host": {event: "Stop", missing: true, reason: "Claude was not found on this server"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -919,25 +919,28 @@ func TestWhichTerminalsCanConverse(t *testing.T) {
 		kept   bool
 		want   bool
 		mode   string
+		why    string
 	}{
 		"claude":               {events: []state.Event{{Mode: "acceptEdits"}}, want: true, mode: "Edits freely"},
 		"claude, mode unknown": {events: []state.Event{{}}, want: true},
 		"claude, working":      {events: []state.Event{{Name: "UserPromptSubmit", Mode: "default"}}, want: true, mode: "Asks first"},
 		"codex":                {change: func(s *shared.Session) { s.Windows[0].Panes[0].Command = "codex" }, events: []state.Event{{Mode: "default"}}, want: true},
-		"not known":            {},
-		"claude, no hook yet":  {kept: true},
+		"not known":            {why: "Send a message first"},
+		"claude, no hook yet":  {kept: true, why: "Send a message first"},
 		"claude, started":      {kept: true, events: []state.Event{{Name: "SessionStart"}}, want: true, mode: "Plans only"},
-		"claude, state unsaid": {kept: true, events: []state.Event{{Name: "SubagentStop"}}},
+		"claude, state unsaid": {kept: true, events: []state.Event{{Name: "SubagentStop"}}, why: "Send a message first"},
 		"codex, no hook yet":   {kept: true, change: func(s *shared.Session) { s.Windows[0].Panes[0].Command = "codex" }, want: true},
-		"known without an id":  {events: []state.Event{{ClaudeSessionID: "-"}}},
-		"has ended":            {events: []state.Event{{}, {Name: "SessionEnd"}}},
-		"not on this host":     {events: []state.Event{{}}, found: []string{"codex"}},
-		"a shell":              {change: func(s *shared.Session) { s.Windows[0].Panes[0].Command = "bash" }, events: []state.Event{{}}},
-		"another program":      {change: func(s *shared.Session) { s.Windows[0].Panes[0].Command = "claude-x" }, events: []state.Event{{}}},
-		"two panes":            {change: func(s *shared.Session) { s.Windows[0].Panes = append(s.Windows[0].Panes, shared.Pane{ID: "%2"}) }, events: []state.Event{{}}},
+		"known without an id":  {events: []state.Event{{ClaudeSessionID: "-"}}, why: "Send a message first"},
+		"has ended":            {events: []state.Event{{}, {Name: "SessionEnd"}}, why: "Send a message first"},
+		"not on this host":     {events: []state.Event{{}}, found: []string{"codex"}, why: "Claude was not found on this server"},
+		"not here, not known":  {found: []string{"claude"}, change: func(s *shared.Session) { s.Windows[0].Panes[0].Command = "codex" }, why: "Codex was not found on this server"},
+		"two panes, not known": {change: func(s *shared.Session) { s.Windows[0].Panes = append(s.Windows[0].Panes, shared.Pane{ID: "%2"}) }, why: "Not with more than one pane"},
+		"a shell":              {change: func(s *shared.Session) { s.Windows[0].Panes[0].Command = "bash" }, events: []state.Event{{}}, why: "Neither Claude nor Codex runs here"},
+		"another program":      {change: func(s *shared.Session) { s.Windows[0].Panes[0].Command = "claude-x" }, events: []state.Event{{}}, why: "Neither Claude nor Codex runs here"},
+		"two panes":            {change: func(s *shared.Session) { s.Windows[0].Panes = append(s.Windows[0].Panes, shared.Pane{ID: "%2"}) }, events: []state.Event{{}}, why: "Not with more than one pane"},
 		"two windows": {change: func(s *shared.Session) {
 			s.Windows = append(s.Windows, shared.Window{Panes: []shared.Pane{{ID: "%2"}}})
-		}, events: []state.Event{{}}},
+		}, events: []state.Event{{}}, why: "Not with more than one pane"},
 		"already a conversation": {change: func(s *shared.Session) { s.Windows[0].Panes[0].Conversation = "claude" }, events: []state.Event{{}}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -967,6 +970,9 @@ func TestWhichTerminalsCanConverse(t *testing.T) {
 			stampState(m, "default", sessions, Conversations{Found: func() []string { return found }})
 			if got := sessions[0]; got.CanConverse != c.want || got.Mode != c.mode {
 				t.Errorf("can converse: %v in %q, want %v in %q", got.CanConverse, got.Mode, c.want, c.mode)
+			}
+			if got := sessions[0].WhyNot; got != c.why {
+				t.Errorf("why not: %q, want %q", got, c.why)
 			}
 		})
 	}

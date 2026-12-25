@@ -27,7 +27,7 @@ var quitTimeout = 15 * time.Second
 // Shown to the user as they are.
 var (
 	errNoAnswer  = errors.New("The conversation does not answer.")
-	errUnknownID = conversation.Refusal("AgentMon does not know which conversation runs in this terminal.")
+	errUnknownID = conversation.Refusal("Send a message first")
 )
 
 // ViewHandler serves POST /sessions/view?target=<label>, which goes on with the
@@ -173,18 +173,18 @@ func (c Conversations) fromTerminal(m *state.Machine, target string, session sha
 		return shared.Pane{}, conversation.Start{}, conversation.Refusal(reason)
 	}
 	if len(sessionPaneIDs(session)) != 1 {
-		return refuse("This session has more than one pane.")
+		return refuse("Not with more than one pane")
 	}
 	pane := session.Windows[0].Panes[0]
 	if pane.Conversation != "" || !isAgent(pane.Command) {
-		return refuse("Neither Claude nor Codex runs in this terminal.")
+		return refuse("Neither Claude nor Codex runs here")
+	}
+	if !slices.Contains(c.Found(), pane.Command) {
+		return refuse(agents[pane.Command].name + " was not found on this server")
 	}
 	known := knownOf(m, target, pane)
 	if known.ID == "" {
 		return shared.Pane{}, conversation.Start{}, errUnknownID
-	}
-	if !slices.Contains(c.Found(), pane.Command) {
-		return refuse(pane.Command + " was not found on this host")
 	}
 	if agents[pane.Command].asksFirst == "" {
 		known.Mode = ""
