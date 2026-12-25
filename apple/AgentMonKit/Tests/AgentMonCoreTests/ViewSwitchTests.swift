@@ -5,13 +5,15 @@ import TestSupport
 
 @Suite struct ViewSwitchTests {
     private func row(
-        _ command: String = "claude", conversation: Provider? = nil, canConverse: Bool? = nil, mode: String? = nil
+        _ command: String = "claude", conversation: Provider? = nil, canConverse: Bool? = nil, mode: String? = nil,
+        programs: [Provider]? = [.claude, .codex]
     ) -> SessionRow {
         let pane = Pane(id: "%1", command: command, cwd: "/", width: 80, height: 24, conversation: conversation)
         let session = Session(
             name: "api", target: "default", cwd: "/", command: command, windows: [Window(panes: [pane])],
             state: .unknown, sizedBy: 0, canConverse: canConverse, mode: mode)
-        return SessionRow(server: ServerSummary(id: "s1", name: "host"), session: session, pane: pane, paneCount: 1)
+        let server = ServerSummary(id: "s1", name: "host", conversations: programs)
+        return SessionRow(server: server, session: session, pane: pane, paneCount: 1)
     }
 
     private func conversation(_ status: ConversationState.Status, tasks: Int = 0, id: String = "a") -> ConversationState {
@@ -26,14 +28,28 @@ import TestSupport
         #expect(viewChoices(row(conversation: .codex, canConverse: true)) == [.terminal, .restart])
     }
 
-    @Test func aTerminalOpensAsAConversationIfTheHostSaysSo() {
-        #expect(viewChoices(row(canConverse: true)) == [.conversation])
-        #expect(viewChoices(row(canConverse: false)) == [])
-        #expect(viewChoices(row()) == [], "an older hub")
+    @Test(arguments: [true, false, nil]) func aTerminalOfClaudeOrCodexOffersAConversation(canConverse: Bool?) {
+        #expect(viewChoices(row(canConverse: canConverse)) == [.conversation])
+        #expect(viewChoices(row("codex", canConverse: canConverse)) == [.conversation])
+        #expect(viewChoices(row("bash", canConverse: canConverse)) == [])
+        #expect(viewChoices(row(canConverse: canConverse, programs: nil)) == [], "a server without conversations")
     }
 
-    @Test func notWhileTheAgentWorksOrWaits() {
-        #expect(SessionState.allCases.filter(canSwitch) == [.done, .idle, .unknown])
+    @Test func aTerminalNeedsAMessageBeforeItIsAConversation() {
+        for canConverse in [false, nil] {
+            for state in SessionState.allCases {
+                #expect(whyNot(.conversation, row(canConverse: canConverse), state) == "Send a message first")
+            }
+        }
+        #expect(whyNot(.terminal, row(conversation: .claude), .idle) == nil)
+        #expect(whyNot(.restart, row(conversation: .claude), .idle) == nil)
+    }
+
+    @Test(arguments: [ViewChoice.terminal, .conversation, .restart]) func notWhileTheAgentWorksOrWaits(choice: ViewChoice) {
+        let row = choice == .conversation ? row(canConverse: true) : row(conversation: .claude)
+        #expect(whyNot(choice, row, .working) == "Not while it works")
+        #expect(whyNot(choice, row, .blocked) == "Not while it waits for you")
+        for state in [SessionState.done, .idle, .unknown] { #expect(whyNot(choice, row, state) == nil) }
     }
 
     // MARK: What is asked first

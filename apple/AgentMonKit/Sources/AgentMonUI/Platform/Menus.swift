@@ -97,6 +97,23 @@ private struct MenuCommands: Commands {
     #endif
 }
 
+/// A menu item with a note under its name.
+struct MenuLabel: View {
+    let name: String
+    let note: String?
+    let symbol: String
+
+    var body: some View {
+        #if os(macOS)
+            Label(name, systemImage: symbol)
+            if let note { Text(note) }
+        #else
+            // An iPad and an unfolded Duo leave out a menu's subtitles.
+            Label(note.map { "\(name)\n\($0)" } ?? name, systemImage: symbol)
+        #endif
+    }
+}
+
 /// Opens the settings: the Mac's own window for them, a sheet elsewhere.
 struct SettingsButton: View {
     @Binding var isShown: Bool

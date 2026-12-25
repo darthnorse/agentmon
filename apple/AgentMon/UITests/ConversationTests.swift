@@ -109,6 +109,17 @@ import XCTest
         XCTAssertTrue(waitUntil { !keyboard.exists || !keyboard.isHittable })
     }
 
+    func testATerminalSaysWhyItCantBeAConversation() {
+        app.launchSignedIn()
+        app.openSession(Hub.claude)
+        app.header(of: Hub.claude).press(forDuration: 1)
+        let item = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Open as conversation'")).firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 5))
+        XCTAssertFalse(item.isEnabled)
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Send a message first'"))
+            .firstMatch.exists)
+    }
+
     func testAConversationGoesOnInTheTerminalAndBack() {
         continueAfterFailure = false
         app.launchSignedIn()

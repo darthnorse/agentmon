@@ -5,10 +5,19 @@ public enum ViewChoice: Sendable {
 
 public func viewChoices(_ row: SessionRow) -> [ViewChoice] {
     if row.pane.conversation != nil { return [.terminal, .restart] }
-    return row.session.canConverse == true ? [.conversation] : []
+    return row.provider != nil && row.server.conversations != nil ? [.conversation] : []
 }
 
-public func canSwitch(_ state: SessionState) -> Bool { state != .working && state != .blocked }
+/// Why it can't be chosen now. Nil if it can.
+public func whyNot(_ choice: ViewChoice, _ row: SessionRow, _ state: SessionState) -> String? {
+    // The host learns which conversation it is from the program's next event.
+    if choice == .conversation, row.session.canConverse != true { return "Send a message first" }
+    return switch state {
+    case .working: "Not while it works"
+    case .blocked: "Not while it waits for you"
+    default: nil
+    }
+}
 
 /// What to ask before switching.
 public struct ViewQuestion: Sendable {
