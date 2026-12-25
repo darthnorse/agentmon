@@ -29,8 +29,8 @@ import Observation
     /// The one that a key may allow: the oldest, unless it has to be read or was
     /// answered just now.
     public var allowable: Item? {
-        guard let item = waiting.first, let request = item.request, request.isApproval, !request.isTooLong, request.warning == nil,
-            request.choices.contains(where: \.isAllow), !answering.contains(item.id)
+        guard let item = waiting.first, let request = item.request, request.isApproval, request.warning == nil,
+            request.offered.contains(where: \.isAllow), !answering.contains(item.id)
         else { return nil }
         return item
     }

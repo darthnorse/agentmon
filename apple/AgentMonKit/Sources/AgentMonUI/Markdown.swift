@@ -153,12 +153,10 @@ private struct Writer {
             line = outside
         case let code as Markdown.CodeBlock:
             endText()
-            isAfterMarker = false
             blocks.append(
                 .code(language: code.language?.split(separator: " ").first.map(String.init), code.code.withoutLastNewline))
         case let table as Table:
             endText()
-            isAfterMarker = false
             let rows = [Array(table.head.cells)] + table.body.rows.map { Array($0.cells) }
             blocks.append(.table(rows.map { $0.map(inline) }))
         case let html as HTMLBlock:
@@ -173,6 +171,7 @@ private struct Writer {
     }
 
     mutating func endText() {
+        isAfterMarker = false
         let text = takeText()
         if !text.runs.isEmpty { blocks.append(.text(text)) }
     }

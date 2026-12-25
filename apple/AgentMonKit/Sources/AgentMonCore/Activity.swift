@@ -72,6 +72,10 @@ extension Item.Request {
             || texts.reduce(boxes) { $0 + $1.utf8.count { $0 == UInt8(ascii: "\n") } } > 5000
     }
 
+    /// The choices, of which only refusals are left if it is too long: nothing is allowed
+    /// that could not be read in full.
+    public var offered: [Item.Choice] { isTooLong ? choices.filter(\.isRefusal) : choices }
+
     /// Only the beginning if it is too long.
     public var shown: Item.Request {
         guard isTooLong else { return self }

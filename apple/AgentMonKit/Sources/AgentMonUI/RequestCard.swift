@@ -41,7 +41,10 @@ struct RequestCard: View {
                     .accessibilityElement(children: .contain)
                     .accessibilitySortPriority(1)
             }
-            OrderNote(request: request, look: look).equatable()
+            if hasRightToLeft {
+                QuietText(
+                    text: "Contains right-to-left text. The order on screen can differ from the order it runs in.", look: look)
+            }
             Group {
                 ForEach(Array(request.questions.enumerated()), id: \.offset) { question($1, at: $0) }
                 if !request.choices.isEmpty { choices }
@@ -76,8 +79,7 @@ struct RequestCard: View {
     private var program: String { session.state.flatMap { Provider(rawValue: $0.agent) }?.name ?? "The agent" }
 
     private var choices: some View {
-        let choices = request.isTooLong ? request.choices.filter(\.isRefusal) : request.choices
-        let buttons = ForEach(Array(choices.enumerated()), id: \.offset) { _, choice in
+        let buttons = ForEach(Array(request.offered.enumerated()), id: \.offset) { _, choice in
             Button { session.answer(id, choice: choice.id, answers: nil) } label: {
                 CardLabel(title: choice.label.unhidden(inProse: true), detail: choice.detail.unhidden(), alignment: .center)
             }
@@ -89,6 +91,12 @@ struct RequestCard: View {
             VStack(spacing: 8) { buttons }
         }
         .onScrollVisibilityChange(threshold: 0.9) { showsChoices = $0 }
+    }
+
+    private var hasRightToLeft: Bool {
+        let request = request.shown
+        let approved = [request.command ?? ""] + request.changes.flatMap { [$0.path, $0.diff] } + request.choices.map(\.detail)
+        return approved.contains(where: \.hasRightToLeftLetters)
     }
 
     /// The one that is allowed by keyboard: here, so that it waits as the button does, and
@@ -189,24 +197,6 @@ private struct Subject: View, Equatable {
         .frame(maxHeight: Self.mostHeight)
         .fixedSize(horizontal: false, vertical: true)
         if isCut { QuietText(text: "Scroll to see all of it", look: look) }
-    }
-}
-
-private struct OrderNote: View, Equatable {
-    let request: Item.Request
-    let look: TextLook
-
-    private var hasRightToLeft: Bool {
-        let request = request.shown
-        let approved = [request.command ?? ""] + request.changes.flatMap { [$0.path, $0.diff] } + request.choices.map(\.detail)
-        return approved.contains(where: \.hasRightToLeftLetters)
-    }
-
-    var body: some View {
-        if hasRightToLeft {
-            QuietText(
-                text: "Contains right-to-left text. The order on screen can differ from the order it runs in.", look: look)
-        }
     }
 }
 
