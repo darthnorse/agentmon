@@ -34,8 +34,9 @@ struct ConversationView: View {
 /// have joined it. This keeps the id it was first shown with, as the place in the
 /// list goes by it.
 final class Rows {
-    /// SwiftUI lays out all that are shown, and is slow with hundreds.
-    static let page = 40
+    /// SwiftUI lays out all that are shown, so a conversation opens with few. Of earlier
+    /// ones many come at once, as a list that glides stops when they do.
+    static let newest = 20, page = 90
 
     struct Shown: Equatable {
         var first: Entry.ID?
@@ -45,6 +46,7 @@ final class Rows {
 
     private var known: Set<Entry.ID> = []
     private(set) var shown = Shown()
+    private(set) var count = 0
     /// A page before the first one shown, and nil if there are none.
     private(set) var earlier: Entry.ID?
 
@@ -61,6 +63,7 @@ final class Rows {
         known = ids
         let start = first.flatMap { first in entries.firstIndex { $0.id == first } } ?? max(0, entries.count - newest)
         shown.first = entries.dropFirst(start).first?.id
+        count = entries.count - start
         earlier = start > 0 ? entries[max(0, start - Self.page)].id : nil
         return entries[start...]
     }

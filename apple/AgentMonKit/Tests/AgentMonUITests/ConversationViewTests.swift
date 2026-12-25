@@ -76,14 +76,23 @@ import TestSupport
     /// All that are there are laid out, which takes time.
     @Test func onlyTheNewestAreThereUntilTheReaderNearsThem() async throws {
         try await open(messages(0..<200))
-        #expect(place("Message 160.") != nil && place("Message 159.") == nil)
+        #expect(place("Message 180.") != nil && place("Message 179.") == nil)
         for number in 200..<210 {
             receive(.item(message(number)))
             try await screen.rests()
         }
-        #expect(place("Message 170.") != nil && place("Message 169.") == nil)
+        #expect(place("Message 190.") != nil && place("Message 189.") == nil)
         try await screen.scrollToTop()
         #expect(place("Message 0.") != nil)
+    }
+
+    @Test func aWindowIsFilledThoughTheNewestAreShort() async throws {
+        try await open((0..<200).map { Item(id: "m\($0)", kind: .text, text: "Short \($0).") })
+        #expect(screen.contentHeight > screen.height)
+        expectTheEnd()
+        #expect(place("Short 90.") != nil && place("Short 89.") == nil)
+        try await screen.scrollToTop()
+        #expect(place("Short 0.") != nil)
     }
 
     @Test func itStaysAtTheBottomWhileTextComes() async throws {

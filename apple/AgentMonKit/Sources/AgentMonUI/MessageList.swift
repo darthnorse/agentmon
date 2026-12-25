@@ -17,7 +17,7 @@ struct MessageList: View {
     @State private var isAtEnd = true
     /// The first row shown while the end is not in view.
     @State private var first: Entry.ID?
-    @State private var newest = Rows.page
+    @State private var newest = Rows.newest
     @State private var geometry: ListGeometry?
     @State private var isScrolling = false
     @State private var showsTasks = false
@@ -138,7 +138,8 @@ struct MessageList: View {
         // Rows that just came are not laid out yet, and then the list is short.
         guard geometry.rows == rows.shown, offset < geometry.height else { return }
         guard let earlier = rows.earlier else { return session.loadEarlier() }
-        if isAtEnd { newest += Rows.page } else { first = earlier }
+        // Can run twice before the rows are there.
+        if isAtEnd { newest = rows.count + Rows.page } else { first = earlier }
     }
 
     /// What the agent does now, and nil unless it works.
