@@ -14,6 +14,8 @@ struct EntryView: View {
         case .activity(_, let items): ActivityLine(session: session, items: items, look: look)
         case .message(let item):
             switch item.kind {
+            case .user where !item.unread && item.text.trimmingCharacters(in: .whitespacesAndNewlines) == "/clear":
+                ClearedLine(look: look)
             case .user: OwnMessage(text: item.text, isUnread: item.unread, look: look)
             case .text: AgentText(text: item.text, isBeingWritten: isBeingWritten, look: look)
             case .request:
@@ -58,6 +60,26 @@ private struct OwnMessage: View {
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
     }
+}
+
+/// In place of a /clear that the agent has carried out.
+private struct ClearedLine: View {
+    let look: TextLook
+
+    var body: some View {
+        HStack(spacing: 12) {
+            line
+            Text("Cleared. Nothing above is remembered.")
+                .font(.system(size: look.size - 2))
+                .foregroundStyle(Palette.secondaryText)
+                .multilineTextAlignment(.center)
+                .layoutPriority(1)
+            line
+        }
+        .padding(.vertical, 8)
+    }
+
+    private var line: some View { Palette.divider.frame(minWidth: 16).frame(height: 1) }
 }
 
 /// Offers its content less than the width there is, which can be unlimited.

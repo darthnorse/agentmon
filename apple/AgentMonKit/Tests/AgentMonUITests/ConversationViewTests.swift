@@ -656,6 +656,19 @@ import TestSupport
             #expect(!screen.says("Read after the current step"))
         }
 
+        @Test func aClearSaysThatItWorked() async throws {
+            let text = "Cleared. Nothing above is remembered."
+            var message = Item(id: "m", kind: .user, text: "/clear ")
+            message.unread = true
+            try await show([lines, message])
+            #expect(!screen.says(text))
+            message.unread = false
+            connection.onEvent?(.message(.item(message)))
+            try await eventually { self.screen.says(text) }
+            connection.onEvent?(.message(.item(Item(id: "m", kind: .user, text: "what does /clear do"))))
+            try await eventually { !self.screen.says(text) }
+        }
+
         @Test(arguments: [(ConversationEvent.dropped, "Reconnecting…"), (.tooMany, "Too many open terminals")])
         func aConversationWithoutConnectionSaysSoOverItsMessages(event: ConversationEvent, text: String) async throws {
             try await show([lines])
