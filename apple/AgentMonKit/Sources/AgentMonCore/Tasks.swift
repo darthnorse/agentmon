@@ -26,14 +26,19 @@ public func lasted(_ task: ConversationState.Task, now: Date) -> String {
     }
 }
 
-/// As much of the end of an output as can be laid out quickly. A line that was written
+/// How much of a text can be shown. A line of a megabyte that does not wrap takes an iPhone
+/// seconds to lay out, and so do a hundred thousand short ones.
+public let mostInLine = 5000
+public let mostLines = 5000
+
+/// As much of the end of an output as can be shown. A line that was written
 /// again and again, such as a progress bar, has only what it says last.
 public func outputEnd(_ output: String) -> String {
-    let lines = output.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false).suffix(5000)
+    let lines = output.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false).suffix(mostLines)
     return lines.map { line in
         var line = line
         while line.last == "\r" { line.removeLast() }
         if let start = line.lastIndex(of: "\r") { line = line[line.index(after: start)...] }
-        return String(String.UnicodeScalarView(line.suffix(5000)))
+        return String(String.UnicodeScalarView(line.suffix(mostInLine)))
     }.joined(separator: "\n")
 }

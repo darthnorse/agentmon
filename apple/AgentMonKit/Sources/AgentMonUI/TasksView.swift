@@ -35,28 +35,23 @@ struct TaskList: View {
     var armedAfter = Duration.seconds(0.5)
     @State private var showsRunning = true
     @State private var showsFinished = false
-    /// The running tasks when the stop buttons began to work. Once one of them ends, the
-    /// next one can move under the finger that pressed.
+    /// The running tasks when the stop buttons began to work.
     @State private var armed: [ConversationState.Task.ID]?
 
-    private var running: [ConversationState.Task] { session.state?.runningTasks ?? [] }
     private var finished: [ConversationState.Task] { session.state?.finishedTasks ?? [] }
 
     var body: some View {
+        let running = session.state?.runningTasks ?? [], finished = finished
         let ids = running.map(\.id)
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if running.isEmpty, finished.isEmpty { QuietText(text: "No background tasks", look: look) }
-                section("Running \(running.count)", running, isOpen: $showsRunning)
+                section("Running \(running.count)", running, isOpen: $showsRunning, isArmed: armed == ids)
                 section(finishedTitle, finished, isOpen: $showsFinished)
             }
             .padding(16)
         }
-        .task(id: ids) {
-            armed = nil
-            try? await Task.sleep(for: armedAfter)
-            if !Task.isCancelled { armed = ids }
-        }
+        .arms($armed, with: ids, after: armedAfter)
     }
 
     var finishedTitle: String {
@@ -65,7 +60,7 @@ struct TaskList: View {
     }
 
     @ViewBuilder private func section(
-        _ title: String, _ tasks: [ConversationState.Task], isOpen: Binding<Bool>
+        _ title: String, _ tasks: [ConversationState.Task], isOpen: Binding<Bool>, isArmed: Bool = false
     ) -> some View {
         if !tasks.isEmpty {
             Button { isOpen.wrappedValue.toggle() } label: {
@@ -85,7 +80,7 @@ struct TaskList: View {
             .accessibilityValue(isOpen.wrappedValue ? "Expanded" : "Collapsed")
             if isOpen.wrappedValue {
                 ForEach(tasks) { task in
-                    TaskRow(session: session, task: task, look: look, isArmed: armed == running.map(\.id), opens: true)
+                    TaskRow(session: session, task: task, look: look, isArmed: isArmed, opens: true)
                 }
             }
         }
@@ -143,6 +138,10 @@ private struct TaskRow: View {
     }
 }
 
+extension ConversationState.Task.Kind {
+    fileprivate var name: String { self == .shell ? "Shell" : "Helper" }
+}
+
 /// Counts by itself while the task runs.
 private struct TaskTime: View {
     let task: ConversationState.Task
@@ -156,9 +155,8 @@ private struct TaskTime: View {
     }
 
     private func text(_ now: Date) -> some View {
-        let kind = task.kind == .shell ? "Shell" : "Helper"
         let end: String? = task.state == .failed ? "Failed" : task.state == .stopped ? "Stopped" : nil
-        return Text([kind, lasted(task, now: now), end].compactMap(\.self).joined(separator: " · ")).monospacedDigit()
+        return Text([task.kind.name, lasted(task, now: now), end].compactMap(\.self).joined(separator: " · ")).monospacedDigit()
     }
 }
 
@@ -215,7 +213,7 @@ struct TaskDetails: View {
                 .defaultScrollAnchor(task.kind == .shell ? .bottom : .top)
             }
         }
-        .navigationTitle(task.kind == .shell ? "Shell" : "Helper")
+        .navigationTitle(task.kind.name)
         .toolbarTitleDisplayMode(.inline)
         .task(id: [asksForOutput, isRunning]) {
             guard asksForOutput else { return }

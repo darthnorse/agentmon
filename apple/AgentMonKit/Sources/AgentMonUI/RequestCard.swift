@@ -17,8 +17,7 @@ struct RequestCard: View {
     var isOnHome = false
     @Environment(InputRouter.self) private var router
     @Environment(\.isListCovered) private var isListCovered
-    /// The requests that waited when the buttons began to work. Once one of them is
-    /// answered, the card of another can move under the finger that pressed.
+    /// The requests that waited when the buttons began to work.
     @State private var armed: [Item.ID]?
     @State private var showsChoices = false
 
@@ -74,12 +73,7 @@ struct RequestCard: View {
         .background(Palette.raised, in: .rect(cornerRadius: 16))
         .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Palette.blocked, lineWidth: 1.5) }
         .accessibilityElement(children: .contain)
-        .task(id: waiting) {
-            let waiting = waiting
-            armed = nil
-            try? await Task.sleep(for: armedAfter)
-            if !Task.isCancelled { armed = waiting }
-        }
+        .arms($armed, with: waiting, after: armedAfter)
     }
 
     private var program: String { session.state.flatMap { Provider(rawValue: $0.agent) }?.name ?? "The agent" }

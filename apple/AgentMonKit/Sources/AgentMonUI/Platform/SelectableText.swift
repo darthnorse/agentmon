@@ -209,11 +209,6 @@ extension NSAttributedString {
 
 // MARK: Looks
 
-/// A line of a megabyte that does not wrap takes an iPhone seconds to lay out, and so
-/// do a hundred thousand short ones.
-private let mostInLine = 5000
-private let mostLines = 5000
-
 private func shortened(_ text: String) -> String {
     let lines = text.utf8.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
     if lines.count <= mostLines, lines.allSatisfy({ $0.count <= mostInLine }) { return text }
