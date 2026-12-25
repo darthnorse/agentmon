@@ -656,6 +656,19 @@ import TestSupport
             #expect(!screen.says("Read after the current step"))
         }
 
+        @Test func withoutConnectionNothingIsSaidOfWhenItIsRead() async throws {
+            let text = "Read after the current step"
+            var message = Item(id: "m", kind: .user, text: "And then this")
+            message.unread = true
+            try await show([lines, message])
+            try await eventually { self.screen.says(text) }
+            connection.onEvent?(.dropped)
+            try await eventually { !self.screen.says(text) }
+            #expect(screen.says("You: And then this"))
+            state(.working, [lines, message])
+            try await eventually { self.screen.says(text) }
+        }
+
         @Test func aClearSaysThatItWorked() async throws {
             let text = "Cleared. Nothing above is remembered."
             var message = Item(id: "m", kind: .user, text: "/clear ")
@@ -670,7 +683,7 @@ import TestSupport
             try await eventually { !self.screen.says(text) }
         }
 
-        @Test(arguments: [(ConversationEvent.dropped, "Reconnecting…"), (.tooMany, "Too many open terminals")])
+        @Test(arguments: [(ConversationEvent.dropped, "Reconnecting… This may be out of date."), (.tooMany, "Too many open terminals")])
         func aConversationWithoutConnectionSaysSoOverItsMessages(event: ConversationEvent, text: String) async throws {
             try await show([lines])
             #expect(!screen.says(text))

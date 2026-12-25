@@ -15,7 +15,8 @@ struct EntryView: View {
         case .message(let item):
             switch item.kind {
             case .user where item.hasCleared: ClearedLine(look: look)
-            case .user: OwnMessage(text: item.text, isUnread: item.unread, look: look)
+            case .user:
+                OwnMessage(text: item.text, isUnread: item.unread, isLive: session.phase == .live, look: look)
             case .text: AgentText(text: item.text, isBeingWritten: isBeingWritten, look: look)
             case .request:
                 if let request = item.request {
@@ -37,6 +38,8 @@ struct EntryView: View {
 private struct OwnMessage: View {
     let text: String
     let isUnread: Bool
+    /// Else it may have been read since.
+    let isLive: Bool
     let look: TextLook
 
     var body: some View {
@@ -62,6 +65,7 @@ private struct OwnMessage: View {
                 Text("Read after the current step")
                     .font(.system(size: look.size - 2))
                     .foregroundStyle(Palette.secondaryText)
+                    .opacity(isLive ? 1 : 0)
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)

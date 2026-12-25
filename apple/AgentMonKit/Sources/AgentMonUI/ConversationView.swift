@@ -17,7 +17,9 @@ struct ConversationView: View {
                 session: session, fontSize: app.settings.conversationFontSize,
                 openInTerminal: OpenInTerminal(app: app, ref: session.ref)
             )
-            .overlay { PaneCondition(phase: session.phase, progress: progress, onClose: onClose) }
+            .overlay {
+                if !isOutOfDate { PaneCondition(phase: session.phase, progress: progress, onClose: onClose) }
+            }
             .id(ObjectIdentifier(session))
             .overlay(alignment: .bottom) { CommandList(choices: CommandChoices(workspace: workspace, ref: session.ref)) }
             .onWindowClick { click in
@@ -25,11 +27,22 @@ struct ConversationView: View {
                 select(click)
                 if wasActive, !click.pressesControl { router.closeOnScreenKeyboard() }
             }
+            if isOutOfDate {
+                Later {
+                    Text("Reconnecting… This may be out of date.")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(Palette.working)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 6)
+                }
+            }
             Composer(app: app, workspace: workspace, session: session, isSwitching: progress != nil)
                 .onWindowClick(select)
         }
         .onFileDrop { workspace.attach($0, to: session.ref) }
     }
+
+    private var isOutOfDate: Bool { progress == nil && session.phase == .reconnecting }
 
     private func select(_ click: WindowClick) { workspace.activate(session.ref, takesKeyboard: click.isPlain) }
 

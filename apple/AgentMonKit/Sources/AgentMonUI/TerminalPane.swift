@@ -58,18 +58,18 @@ struct PaneCondition: View {
     let onClose: (() -> Void)?
 
     var body: some View {
-        if let progress { Condition(progress, delay: .milliseconds(400)) } else { condition }
+        if let progress { Later { Condition(text: progress) } } else { condition }
     }
 
     @ViewBuilder private var condition: some View {
         switch phase {
         case .live: EmptyView()
-        case .connecting: Condition("Connecting…", delay: .milliseconds(400))
-        case .reconnecting: Condition("Reconnecting…", delay: .milliseconds(400))
-        case .tooMany: Condition("Too many open terminals")
+        case .connecting: Later { Condition(text: "Connecting…") }
+        case .reconnecting: Later { Condition(text: "Reconnecting…") }
+        case .tooMany: Condition(text: "Too many open terminals")
         case .ended:
             VStack(spacing: 12) {
-                Condition("Session ended")
+                Condition(text: "Session ended")
                 if let onClose {
                     Button("Close", action: onClose).buttonStyle(PillButtonStyle())
                 }
@@ -79,15 +79,21 @@ struct PaneCondition: View {
 }
 
 /// Waits before appearing, so the quick reconnect that hands a size over doesn't flash.
-private struct Condition: View {
-    let text: String
-    let delay: Duration
+struct Later<Content: View>: View {
+    @ViewBuilder let content: Content
     @State private var isShown = false
 
-    init(_ text: String, delay: Duration = .zero) {
-        self.text = text
-        self.delay = delay
+    var body: some View {
+        ZStack { if isShown { content } }
+            .task {
+                try? await Task.sleep(for: .milliseconds(400))
+                isShown = !Task.isCancelled
+            }
     }
+}
+
+private struct Condition: View {
+    let text: String
 
     var body: some View {
         Text(text)
@@ -96,11 +102,6 @@ private struct Condition: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .background(Palette.raised, in: .capsule)
-            .opacity(isShown ? 1 : 0)
-            .task {
-                try? await Task.sleep(for: delay)
-                isShown = !Task.isCancelled
-            }
     }
 }
 
