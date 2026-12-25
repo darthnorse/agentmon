@@ -41,34 +41,51 @@ import SwiftUI
     }
 
     func choose(_ choice: ViewChoice, for ref: PaneRef, in app: AppModel) {
+        go(choice, ref, agreedTo: nil, in: app)
+    }
+
+    func confirm(_ question: ViewQuestion, in app: AppModel) {
+        go(question.choice, question.row.ref, agreedTo: question.text, in: app)
+    }
+
+    /// Asks first, unless all there is to say now has been agreed to.
+    private func go(_ choice: ViewChoice, _ ref: PaneRef, agreedTo text: String?, in app: AppModel) {
         switching = .running(choice, ref)
         Task {
-            // The question names the mode, which can have changed since the last listing.
-            if choice == .conversation { await app.fleet?.refresh(serverID: ref.serverID) }
-            guard let row = app.fleet?.row(for: ref) else { return switching = nil }
+            if choice == .conversation {
+                // Only a listing tells a terminal's mode, and that another device was faster.
+                do {
+                    try await app.fleet?.list(serverID: ref.serverID)
+                } catch {
+                    switching = nil
+                    return fail(choice, app.name(of: ref), error)
+                }
+            }
+            guard let row = app.fleet?.row(for: ref), viewChoices(row).contains(choice) else { return switching = nil }
             let session = app.workspace?.openConversation(ref)
             let live = session?.phase == .live ? session : nil
             let question = viewQuestion(
                 choice, row, state: app.state(of: ref), conversation: live?.state,
                 unread: live?.items.count(where: \.unread) ?? 0)
-            if let question { switching = .asking(question) } else { run(choice, row, stop: false, in: app) }
-        }
-    }
-
-    func confirm(_ question: ViewQuestion, in app: AppModel) {
-        run(question.choice, question.row, stop: question.stop, in: app)
-    }
-
-    private func run(_ choice: ViewChoice, _ row: SessionRow, stop: Bool, in app: AppModel) {
-        switching = .running(choice, row.ref)
-        Task {
-            defer { switching = nil }
-            do {
-                try await app.show(row, as: choice, stop: stop)
-            } catch {
-                failure = Failure(title: choice.failure(row.session.name), text: error.localizedDescription)
+            if let question, question.text != text {
+                switching = .asking(question)
+            } else {
+                await run(choice, row, stop: question?.stop ?? false, in: app)
             }
         }
+    }
+
+    private func run(_ choice: ViewChoice, _ row: SessionRow, stop: Bool, in app: AppModel) async {
+        defer { switching = nil }
+        do {
+            try await app.show(row, as: choice, stop: stop)
+        } catch {
+            fail(choice, row.session.name, error)
+        }
+    }
+
+    private func fail(_ choice: ViewChoice, _ name: String, _ error: any Error) {
+        failure = Failure(title: choice.failure(name), text: error.localizedDescription)
     }
 }
 

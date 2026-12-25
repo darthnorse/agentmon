@@ -18,7 +18,7 @@ struct ConversationView: View {
             .overlay { PaneCondition(phase: session.phase, progress: progress, onClose: onClose) }
             .id(ObjectIdentifier(session))
             .overlay(alignment: .bottom) { CommandList(choices: CommandChoices(workspace: workspace, ref: session.ref)) }
-            Composer(app: app, workspace: workspace, session: session)
+            Composer(app: app, workspace: workspace, session: session, isSwitching: progress != nil)
         }
         .onFileDrop { workspace.attach($0, to: session.ref) }
     }

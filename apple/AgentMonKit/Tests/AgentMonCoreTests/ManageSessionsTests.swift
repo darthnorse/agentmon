@@ -205,7 +205,31 @@ extension AppModelTests {
             let error = await #expect(throws: HubError.self) { try await it.app.show(row, as: .terminal, stop: true) }
             #expect(error?.localizedDescription == "Because.")
             #expect(it.app.workspace?.conversation(for: testRef) === session)
-            #expect(box(it) == "half")
+            // After anything but a refusal the host can still be switching.
+            #expect(box(it) == (status == 409 ? "half" : putBack))
+        }
+
+        @Test func whatIsReadAndSentDuringTheSwitchCounts() async throws {
+            let (it, row) = try await unread()
+            let gate = StubURLProtocol.Gate()
+            it.hub.set(view, .init(body: "{}", gate: gate))
+            it.hub.set("servers/s1/sessions", listing([("api", "%1")]))
+            let connection = try #require(it.conversations.first)
+            async let switched: Void = it.app.show(row, as: .terminal, stop: true)
+            try await eventually { it.hub.received.contains { $0.url.contains("/view") } }
+            connection.onEvent?(.message(.item(Item(id: "b", kind: .user, text: "first"))))
+            connection.onEvent?(.message(.item(Item(id: "d", kind: .user, text: "third", unread: true))))
+            gate.open()
+            try await switched
+            #expect(box(it) == "second\n/up/a.txt\nthird\nhalf")
+        }
+
+        @Test func aRefusalPutsBackIfTheWindowIsATerminalNow() async throws {
+            let (it, row) = try await unread()
+            it.hub.set(view, .json(#"{"error":"This session is already being switched."}"#, status: 409))
+            it.hub.set("servers/s1/sessions", listing([("api", "%1")]))
+            try await it.app.show(row, as: .terminal, stop: true)
+            #expect(box(it) == putBack)
         }
 
         @Test func unreadMessagesGoBackToTheMessageBox() async throws {
@@ -235,11 +259,11 @@ extension AppModelTests {
             #expect(box(it) == putBack)
         }
 
-        @Test func unreadMessagesAreKeptIfTheListingFails() async throws {
+        @Test(arguments: [200, 409]) func unreadMessagesAreKeptIfTheListingFails(status: Int) async throws {
             let (it, row) = try await unread()
-            it.hub.set(view, .json("{}"))
+            it.hub.set(view, .json("{}", status: status))
             it.hub.set("servers/s1/sessions", .init(failure: .timedOut))
-            try await it.app.show(row, as: .terminal, stop: true)
+            try? await it.app.show(row, as: .terminal, stop: true)
             #expect(box(it) == putBack)
         }
 
@@ -258,7 +282,8 @@ extension AppModelTests {
             try await it.app.show(row, as: .restart, stop: stop)
             #expect(it.conversations.first?.sent == [OutgoingMessage(.restart, stop: stop)])
             it.conversations.first?.onEvent?(.dropped)
-            await #expect(throws: HubError.unreachable) { try await it.app.show(row, as: .restart, stop: stop) }
+            let error = await #expect(throws: (any Error).self) { try await it.app.show(row, as: .restart, stop: stop) }
+            #expect(error?.localizedDescription == "This conversation is not connected right now.")
             #expect(!it.hub.received.contains { $0.url.contains("/view") })
             #expect(box(it) == "half")
         }

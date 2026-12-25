@@ -112,12 +112,12 @@ import TestSupport
     @Test func aSlowOlderListNeverReplacesANewerOne() async throws {
         let (hub, fleet) = try await start()
         hub.set("servers/s1/sessions", listing([("a", "%1")], delay: 0.3))
-        async let slow = fleet.refresh(serverID: "s1")
+        async let slow: Void = fleet.refresh(serverID: "s1")
         try await Task.sleep(for: .milliseconds(100))
         hub.set("servers/s1/sessions", listing([("a", "%1"), ("new", "%9")]))
         await fleet.refresh(serverID: "s1")
         let (session, _) = track(fleet, PaneRef(serverID: "s1", target: "default", paneID: "%9"))
-        _ = await slow
+        await slow
         #expect(session.phase != .ended)
         #expect(fleet.rows.map(\.session.name) == ["a", "new", "c"])
     }

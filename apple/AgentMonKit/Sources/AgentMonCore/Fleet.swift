@@ -111,26 +111,25 @@ import Observation
         return true
     }
 
-    /// Returns false if the sessions could not be listed.
-    @discardableResult
-    public func refresh(serverID: String) async -> Bool {
+    public func refresh(serverID: String) async { try? await list(serverID: serverID) }
+
+    public func list(serverID: String) async throws {
         let requestedAt = Date()
         do {
             let list = try await client.sessions(serverID: serverID)
             // Lists can overtake each other. An old one would end a session opened
             // since it was asked for.
-            guard requestedAt >= listedAt[serverID] ?? .distantPast else { return true }
+            guard requestedAt >= listedAt[serverID] ?? .distantPast else { return }
             // A restored terminal can ask before the servers are known, and would
             // find itself in no list.
-            guard servers.contains(where: { $0.id == serverID }) else { return false }
+            guard servers.contains(where: { $0.id == serverID }) else { return }
             listedAt[serverID] = requestedAt
             if sessions[serverID] != list { sessions[serverID] = list }
             for session in tracked.values where session.ref.serverID == serverID { report(to: session) }
             onListed?(serverID)
-            return true
         } catch {
             fail(error)
-            return false
+            throw error
         }
     }
 

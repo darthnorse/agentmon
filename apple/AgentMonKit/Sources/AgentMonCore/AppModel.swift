@@ -254,10 +254,9 @@ import Observation
     ///   unread. Else the host refuses.
     public func show(_ row: SessionRow, as choice: ViewChoice, stop: Bool) async throws {
         let conversation = workspace?.openConversation(row.ref)
-        let unread = conversation?.items.filter(\.unread).map(\.text) ?? []
-        if choice == .restart, let conversation, !unread.isEmpty {
+        if choice == .restart, let conversation, conversation.items.contains(where: \.unread) {
             // Only this way does the host send them after the restart.
-            guard conversation.phase == .live else { throw HubError.unreachable }
+            guard conversation.phase == .live else { throw NotConnected() }
             return conversation.restart(stopping: stop)
         }
 
@@ -265,15 +264,18 @@ import Observation
         do {
             try await manage { try await $0.setView(row.key, conversation: choice != .terminal, stop: stop) }
         } catch { failure = error }
-        let isListed = await fleet?.refresh(serverID: row.server.id) == true
+        // Until now the agent could read them, and others could be sent.
+        let unread = conversation?.items.filter(\.unread).map(\.text) ?? []
+        let isListed = (try? await fleet?.list(serverID: row.server.id)) != nil
         guard let now = fleet?.row(for: row.ref) else {
             if let failure { throw failure }
             return
         }
 
         let isTerminal = now.pane.conversation == nil
-        // Without an answer the host can still be switching.
-        if choice == .terminal, stop, !unread.isEmpty, isTerminal || !isListed || failure as? HubError == .unreachable {
+        let isRefused = if case .rejected(status: 409, _) = failure as? HubError { true } else { false }
+        // After anything but a refusal the host can still be switching.
+        if choice == .terminal, stop, !unread.isEmpty, isTerminal || !isListed || !isRefused {
             workspace?.drafts[row.ref, default: Draft()].putBack(Draft(text: unread.joined(separator: "\n")))
         }
         if let failure, choice == .restart || isTerminal != (choice == .terminal) { throw failure }
@@ -336,4 +338,8 @@ import Observation
         states.markSeen(key)
         if let client { Task { try? await client.markSeen(key) } }
     }
+}
+
+private struct NotConnected: LocalizedError {
+    let errorDescription: String? = "This conversation is not connected right now."
 }

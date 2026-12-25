@@ -6,6 +6,8 @@ struct Composer: View {
     let app: AppModel
     let workspace: Workspace
     let session: ConversationSession
+    /// The conversation is about to end, and with it what is sent now.
+    var isSwitching = false
     /// With one line of text.
     static func minHeight(fontSize: CGFloat) -> CGFloat {
         MessageTextView.height(lines: 1, .systemFont(ofSize: fontSize)) + padding.top + padding.bottom + margins.bottom
@@ -49,8 +51,12 @@ struct Composer: View {
             },
             label: placeholder, identifier: "message-\(name)", fontSize: size,
             onFocus: { [router, ref] in router.entered(ref) },
-            onSend: { [workspace, ref, commands] in
-                if let command = commands.completion { commands.choose(command) } else { workspace.sendDraft(ref) }
+            onSend: { [workspace, ref, commands, isSwitching] in
+                if let command = commands.completion {
+                    commands.choose(command)
+                } else if !isSwitching {
+                    workspace.sendDraft(ref)
+                }
             },
             onEscape: { [commands, weak session] in if !commands.close(), session?.canStop == true { session?.stop() } },
             onListKey: commands.take,
@@ -70,12 +76,12 @@ struct Composer: View {
     /// What the button does: stop, or send.
     var stops: Bool { session.canStop && draft.isEmpty }
 
-    var canPress: Bool { stops || workspace.canSend(ref) }
+    var canPress: Bool { stops || !isSwitching && workspace.canSend(ref) }
 
     func press() {
         if stops { return session.stop() }
         ComposerHost.host(for: session).textView.finishComposing()
-        workspace.sendDraft(ref)
+        if !isSwitching { workspace.sendDraft(ref) }
     }
 
     var note: String? {
