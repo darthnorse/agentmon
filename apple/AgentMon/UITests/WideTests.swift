@@ -60,8 +60,7 @@ import XCTest
         app.launchSignedIn()
         app.openConversation(talks[0])
         app.messageBox(of: talks[0]).tap()
-        let keyboard = app.keyboards.firstMatch
-        XCTAssertTrue(waitUntil { keyboard.isHittable })
+        XCTAssertTrue(waitUntil { app.showsKeyboard })
         let last = app.row(talks[3])
         app.scrollToRow(talks[3])
         XCTAssertTrue(last.isAboveKeyboard(of: app), "\(last.frame)")
@@ -83,7 +82,7 @@ import XCTest
 @MainActor extension XCUIElement {
     fileprivate func isAboveKeyboard(of app: XCUIApplication) -> Bool {
         let keyboard = app.keyboards.firstMatch
-        return keyboard.isHittable && frame.maxY <= keyboard.frame.minY && isHittable
+        return app.showsKeyboard && frame.maxY <= keyboard.frame.minY && isHittable
     }
 }
 
