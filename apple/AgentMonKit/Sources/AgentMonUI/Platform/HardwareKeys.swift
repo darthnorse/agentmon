@@ -35,7 +35,7 @@ func digit(macKeyCode: Int) -> Int? {
             else { return false }
             switch responder {
             case is SessionTerminalView: router.perform(command)
-            case let box as MessageTextView where command == .esc && !box.isComposing: box.onEscape?()
+            case let box as MessageTextView where command == .esc && !box.isComposing: box.actions.onEscape()
             // The menus would take it first.
             case let field as NSTextView where command == .newline: field.keyDown(with: event)
             default: return false

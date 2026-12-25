@@ -51,17 +51,18 @@ struct Composer: View {
                 workspace.drafts[ref, default: Draft()].text = $0
             },
             label: placeholder, identifier: "message-\(name)", fontSize: size,
-            onFocus: { [router, ref] in router.entered(ref) },
-            onSend: { [workspace, ref, commands, isSwitching] in
-                if let command = commands.completion {
-                    commands.choose(command)
-                } else if !isSwitching {
-                    workspace.sendDraft(ref)
-                }
-            },
-            onEscape: { [commands, weak session] in if !commands.close(), session?.canStop == true { session?.stop() } },
-            onListKey: commands.take,
-            onFiles: { [workspace, ref] in workspace.attach($0, to: ref) }
+            actions: ComposerActions(
+                onFocus: { [router, ref] in router.entered(ref) },
+                onSend: { [workspace, ref, commands, isSwitching] in
+                    if let command = commands.completion {
+                        commands.choose(command)
+                    } else if !isSwitching {
+                        workspace.sendDraft(ref)
+                    }
+                },
+                onEscape: { [commands, weak session] in if !commands.close(), session?.canStop == true { session?.stop() } },
+                onListKey: commands.take,
+                onFiles: { [workspace, ref] in workspace.attach($0, to: ref) })
         )
         .placeholder(draft.text.isEmpty ? placeholder : nil, font: .system(size: size))
     }

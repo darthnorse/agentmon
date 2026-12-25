@@ -25,12 +25,12 @@ import Foundation
 
     /// Whether there is nothing in the box.
     public var isEmpty: Bool { text.isEmpty && attachments.isEmpty }
-    var isBlank: Bool { text.allSatisfy(\.isWhitespace) && attachments.isEmpty }
+    private var isBlank: Bool { text.allSatisfy(\.isWhitespace) && attachments.isEmpty }
 
-    /// What to send. Nil when there is nothing, or a file is not on the server yet.
+    /// What to send. Nil when there is nothing but space, or a file is not on the server yet.
     public var message: String? {
         let paths = attachments.compactMap(\.path)
-        return isEmpty || paths.count < attachments.count ? nil : messageText(text, paths: paths)
+        return isBlank || paths.count < attachments.count ? nil : messageText(text, paths: paths)
     }
 
     /// Returns the id to send the message with. The host may have it already when the

@@ -366,7 +366,7 @@ import TestSupport
             box(one).press("\t")
             #expect(draft(one) == "\t/none")
         #else
-            for key in [ListKey.up, .down, .tab] { #expect(box(one).onListKey?(key) == false) }
+            for key in [ListKey.up, .down, .tab] { #expect(!box(one).actions.onListKey(key)) }
         #endif
     }
 
@@ -953,7 +953,7 @@ private struct Moving: View {
             _ key: String, _ modifiers: UIKeyModifierFlags, _ code: UIKeyboardHIDUsage = .keyboardReturnOrEnter
         ) -> Bool {
             var isTaken = false
-            (onSend, onEscape) = ({ isTaken = true }, { isTaken = true })
+            (actions.onSend, actions.onEscape) = ({ isTaken = true }, { isTaken = true })
             pressesBegan([Press(Key(key, modifiers, code))], with: nil)
             return !isTaken
         }

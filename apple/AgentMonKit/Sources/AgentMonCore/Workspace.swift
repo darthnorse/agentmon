@@ -281,8 +281,7 @@ extension ConversationSession: PaneSession {
 
     /// Whether `sendDraft` would send anything.
     public func canSend(_ ref: PaneRef) -> Bool {
-        guard let draft = drafts[ref], draft.message != nil, !draft.isBlank else { return false }
-        return conversation(for: ref)?.takesText == true
+        drafts[ref]?.message != nil && conversation(for: ref)?.takesText == true
     }
 
     /// Sends the message being written, which stays until the host has it.
