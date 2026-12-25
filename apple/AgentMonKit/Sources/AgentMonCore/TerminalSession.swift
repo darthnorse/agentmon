@@ -188,7 +188,12 @@ import Observation
         guard shouldBeOpen != isOpen else { return }
         isOpen = shouldBeOpen
         held = nil
-        if shouldBeOpen { connection.open() } else { connection.close() }
+        if shouldBeOpen {
+            connection.open()
+        } else {
+            connection.close()
+            sizes.connected(now: Date())
+        }
     }
 
     private func roleChanged() {
@@ -292,7 +297,7 @@ import Observation
     /// by side would fight over it.
     public func use() {
         guard role == .active, isOpen else { return }
-        if sizes.claim(now: Date()) { refresh() }
+        sizes.claim()
         updateSize(reported: false)
     }
 

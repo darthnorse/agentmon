@@ -223,7 +223,7 @@ public struct SizeNegotiator: Equatable {
     public mutating func connected()        // also after a drop: forgets sent and report
     public mutating func reported(pane: GridSize?, sizedBy: Int, requestedAt: Date)
     public mutating func takeResize(now: Date) -> GridSize?   // a size to send now, if any
-    public mutating func claim(now: Date) -> Bool   // the owner turned to this device; true if a new listing is needed
+    public mutating func claim()            // the owner turned to this device
     public mutating func borrows() -> Bool  // a claim is to be met: reconnect; the next takeResize sends wanted
     public mutating func unclaim()
 }

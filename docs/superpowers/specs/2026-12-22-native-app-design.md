@@ -166,11 +166,11 @@ Pastes over 200 characters or with line breaks into the terminal ask first. Mess
 1. **Nobody else is sizing the session**: a view that resizes (table below) fits the session to itself. This is how grid tiles resize real sessions. **[Owner]** It replaces brief §2, §6.2 and definition-of-done item 4.
 2. **Another device is sizing it**: it is drawn at its real size, scaled to the view's width, with pinch to zoom on iPhone and iPad. Nothing on it says so.
 3. **The device in use takes the size by itself**: it reconnects that terminal, then sends its size. **[Owner]** It replaces a button that did this. It happens at three moments, all acts of the owner, and only for the active session:
-   - the session is opened or becomes the active one;
+   - the session is opened, switched from a conversation to the terminal here, or becomes the active one;
    - its terminal is tapped, clicked or typed into;
    - the app comes to the front with that session on screen.
 
-   No timer, listing or reconnect takes a size from another device, or two devices side by side would fight over it. An act that comes before it is known who holds the size counts once, for the next listing. The device that lost the size shows it scaled, and takes it back with the next act there.
+   No timer, listing or reconnect takes a size from another device, or two devices side by side would fight over it. An act that comes before it is known who holds the size, as just after opening, counts once, for the next listing. While this device has the size as far as it knows, an act does nothing: kept for later, it could take the size back after the owner has gone on to the other device. If another device has just taken the size, the next listing says so (within 5 seconds), and the act after that takes it. The device that lost the size shows it scaled, and takes it back with the next act there.
 4. **Leaving gives it back**: closing the session, switching to another tab, or putting the iPhone or iPad app in the background ends the connection that holds the size. tmux then returns to the other device's latest size.
 
 | View | Resizes the real session? |

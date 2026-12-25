@@ -28,16 +28,11 @@ private let phone = GridSize(cols: 50, rows: 40)
             sizes.reported(pane: pane, sizedBy: sizedBy, requestedAt: now)
         }
 
-        /// - Returns: whether a new listing is needed.
-        mutating func claim(after seconds: TimeInterval = 5) -> Bool {
-            now += seconds
-            return sizes.claim(now: now)
-        }
-
+        mutating func claim() { sizes.claim() }
         mutating func borrows() -> Bool { sizes.borrows() }
 
         mutating func borrow() {
-            _ = claim()
+            claim()
             _ = borrows()
             connect()
         }
@@ -68,7 +63,7 @@ private let phone = GridSize(cols: 50, rows: 40)
         #expect(line.sizes.shown == mac)
         line.report(mac, sizedBy: 1)
         #expect(!line.sizes.isBorrowable)
-        #expect(line.claim() == false)
+        line.claim()
         #expect(line.borrows() == false)
         line.connect()
         #expect(line.send() == nil)
@@ -179,7 +174,7 @@ private let phone = GridSize(cols: 50, rows: 40)
 
     @Test func aClaimWaitsForTheNextListingAndCountsOnce() {
         var line = Timeline(wanted: phone)
-        #expect(line.claim() == false)
+        line.claim()
         #expect(line.borrows() == false)
         line.report(mac, sizedBy: 1)
         #expect(line.borrows() == true)
@@ -193,7 +188,7 @@ private let phone = GridSize(cols: 50, rows: 40)
 
     @Test func aClaimEndsWithAListingThatNamesNobodyElse() {
         var line = Timeline(wanted: phone)
-        #expect(line.claim() == false)
+        line.claim()
         line.report(mac, sizedBy: 0)
         #expect(line.send() == phone)
         line.report(mac, sizedBy: 2)
@@ -203,48 +198,41 @@ private let phone = GridSize(cols: 50, rows: 40)
     @Test func aClaimWaitsForTheViewToHaveASize() {
         var line = Timeline(wanted: nil)
         line.report(mac, sizedBy: 1)
-        #expect(line.claim() == false)
+        line.claim()
         #expect(line.borrows() == false)
         line.sizes.wanted = phone
         #expect(line.borrows() == true)
     }
 
-    /// Another device can have taken the size since the last listing. What was asked for
-    /// before the claim does not tell.
-    @Test func aClaimOnItsOwnSizeAsksAgain() {
+    /// Or it would take the size back after the owner has gone on to the other device.
+    @Test func aClaimOnItsOwnSizeIsNotKept() {
         var line = Timeline(wanted: phone)
         line.report(mac, sizedBy: 0)
         #expect(line.send() == phone)
-        line.report(mac, sizedBy: 1)
-        let old = line.now
-        #expect(line.sizes.shown == phone)
-        #expect(line.claim() == true)
-        #expect(line.sizes.shown == phone)
-        #expect(line.claim() == false)
-        line.sizes.reported(pane: phone, sizedBy: 1, requestedAt: old)
+        line.claim()
         line.report(mac, sizedBy: 2)
+        #expect(line.borrows() == false)
+        line.claim()
         #expect(line.borrows() == true)
     }
 
-    @Test func typingDoesNotAskWithEveryKey() {
-        var line = Timeline(wanted: phone)
+    @Test func aClaimEndsOnceTheSizeIsSent() {
+        var line = Timeline(wanted: nil)
         line.report(mac, sizedBy: 0)
+        line.claim()
+        line.sizes.wanted = phone
         #expect(line.send() == phone)
-        let asked = (1...25).count { _ in
-            guard line.claim(after: 0.1) else { return false }
-            line.sizes.reported(pane: phone, sizedBy: 1, requestedAt: line.now)
-            return true
-        }
-        #expect(asked == 2)
+        line.report(mac, sizedBy: 2)
+        #expect(line.borrows() == false)
     }
 
     @Test func aClaimIsGivenUp() {
         var line = Timeline(wanted: phone)
-        #expect(line.claim() == false)
+        line.claim()
         line.sizes.unclaim()
         line.report(mac, sizedBy: 1)
         #expect(line.borrows() == false)
-        #expect(line.claim() == false)
+        line.claim()
         #expect(line.borrows() == true)
         line.sizes.unclaim()
         line.connect()

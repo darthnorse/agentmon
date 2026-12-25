@@ -34,7 +34,8 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
             workspace = Workspace(client: client, fleet: fleet, states: states, settings: settings) { [weak self] ref in
                 let connection = RecordingConnection()
                 self?.connections[ref] = connection
-                return TerminalSession(ref: ref, connection: connection, snapshot: { Data() }, refresh: {}, onState: { _ in })
+                return TerminalSession(
+                    ref: ref, connection: connection, settle: .zero, snapshot: { Data() }, refresh: {}, onState: { _ in })
             } makeConversation: { [weak self] ref in
                 let connection = RecordingConversation()
                 self?.conversations[ref] = connection
@@ -391,13 +392,18 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
 
     private func layOut(_ it: Fixture) async {
         for open in it.workspace.open { it.workspace.terminal(for: open)?.setWanted(GridSize(cols: 50, rows: 40)) }
-        try? await Task.sleep(for: .milliseconds(200))
         await it.fleet.refresh(serverID: "s1")
     }
 
+    /// Those that took their size since the last call.
     private func taken(_ it: Fixture) -> [PaneRef] {
         defer { for connection in it.connections.values { connection.log = [] } }
         return it.workspace.open.filter { it.connections[$0]!.log.contains("reconnect") }
+    }
+
+    private func onlyTaken(_ number: Int, _ it: Fixture) async throws -> Bool {
+        try await eventually { it.connections[ref(number)]!.log.contains("reconnect") }
+        return taken(it) == [ref(number)]
     }
 
     @Test func openingASessionTakesItsSizeOnceItIsListed() async throws {
@@ -406,7 +412,7 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
         it.open(2)
         it.connections[ref(2)]?.onEvent?(.open)
         await layOut(it)
-        #expect(taken(it) == [ref(2)])
+        #expect(try await onlyTaken(2, it))
         await it.fleet.refresh(serverID: "s1")
         #expect(taken(it) == [])
     }
@@ -416,9 +422,9 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
         it.workspace.activate(ref(2), takesSize: false)
         #expect(taken(it) == [])
         it.workspace.activate(ref(2))
-        #expect(taken(it) == [ref(2)])
+        #expect(try await onlyTaken(2, it))
         it.workspace.show(ref(3), as: .focus)
-        #expect(taken(it) == [ref(3)])
+        #expect(try await onlyTaken(3, it))
     }
 
     @Test func comingToTheFrontTakesTheActiveSessionsSize() async throws {
@@ -428,13 +434,17 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
         it.workspace.activate(ref(1))
         #expect(taken(it) == [])
         it.workspace.isInFront = true
-        #expect(taken(it) == [ref(1)])
+        #expect(try await onlyTaken(1, it))
+    }
 
-        let phone = try await shared(.narrowSession, open: 1, 2)
-        phone.workspace.suspend()
-        #expect(taken(phone) == [])
-        phone.workspace.resume()
-        #expect(taken(phone) == [ref(1)])
+    @Test func comingBackFromTheBackgroundTakesTheSizeOnceItIsListed() async throws {
+        let it = try await shared(.narrowSession, open: 1, 2)
+        it.workspace.suspend()
+        it.workspace.resume()
+        for number in 1...2 { it.connections[ref(number)]?.onEvent?(.open) }
+        #expect(taken(it) == [])
+        await layOut(it)
+        #expect(try await onlyTaken(1, it))
     }
 
     @Test func aTabOutOfSightKeepsItsSizeUntilItIsShown() async throws {
@@ -442,11 +452,11 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
         it.workspace.presentation = .narrowHome
         it.workspace.suspend()
         it.workspace.resume()
+        for number in 1...2 { it.connections[ref(number)]?.onEvent?(.open) }
+        await layOut(it)
         #expect(taken(it) == [])
         it.workspace.openSession(ref(1))
-        #expect(taken(it) == [])
-        it.workspace.terminal(for: ref(1))?.setWanted(GridSize(cols: 50, rows: 40))
-        try await eventually { it.connections[ref(1)]?.log.contains("reconnect") == true }
-        #expect(taken(it) == [ref(1)])
+        await layOut(it)
+        #expect(try await onlyTaken(1, it))
     }
 }

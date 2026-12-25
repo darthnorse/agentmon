@@ -212,7 +212,7 @@ extension ConversationSession: PaneSession {
         onSelect?(old, takesKeyboard)
     }
 
-    private func useActive() {
+    func useActive() {
         if isInFront { activeSession?.terminal?.use() }
     }
 

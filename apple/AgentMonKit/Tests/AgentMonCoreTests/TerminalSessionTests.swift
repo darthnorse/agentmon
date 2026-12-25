@@ -276,6 +276,29 @@ private let small = GridSize(cols: 50, rows: 40)
         #expect(it.connection.log == ["open"])
     }
 
+    @Test func anOldActDoesNotTakeTheSizeBackFromTheDeviceInUse() async throws {
+        let it = Fixture()
+        try await it.openAlone()
+        it.session.type("a")
+        it.session.use()
+        #expect(it.refreshes == 0)
+        for _ in 1...2 { it.session.reported(row(pane: big, sizedBy: 2), requestedAt: Date()) }
+        #expect(it.connection.log == ["send [97]"])
+        it.session.type("b")
+        #expect(it.connection.log == ["send [97]", "reconnect"])
+    }
+
+    @Test func comingBackTakesASizeThatWasGivenUp() async throws {
+        let it = Fixture()
+        try await it.openAlone()
+        it.session.suspend()
+        it.session.resume()
+        it.session.use()
+        it.emit(.open)
+        it.session.reported(row(pane: big, sizedBy: 1), requestedAt: Date())
+        #expect(it.connection.log == ["close", "open", "reconnect"])
+    }
+
     @Test func nothingButTheOwnerTakesTheSize() async throws {
         let it = Fixture()
         try await it.openShared()

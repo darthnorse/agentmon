@@ -19,10 +19,9 @@ public struct SizeNegotiator: Equatable, Sendable {
 
     private var pane: GridSize?
     private var standing = Standing.unknown
-    /// The owner has turned to this device, and no listing since has told whose size it is.
+    /// The owner has turned to this device before it is known whose size it is.
     private var isClaimed = false
     private var isBorrowing = false
-    /// A listing requested before this is out of date.
     private var changedAt = Date.distantPast
 
     public init(pane: GridSize?) {
@@ -41,17 +40,18 @@ public struct SizeNegotiator: Equatable, Sendable {
         return pane != wanted
     }
 
-    /// Also called after a drop. The new connection has no claim on the size.
+    /// Also called after a drop, and once the connection is closed. The new connection has no
+    /// claim on the size.
     public mutating func connected(now: Date) {
         sent = nil
         standing = .unknown
         changedAt = now
     }
 
-    /// Takes in a listing.
+    /// Takes in a listing. One requested before the last connect or send
+    /// describes a size that no longer applies.
     public mutating func reported(pane: GridSize?, sizedBy: Int, requestedAt: Date) {
         guard requestedAt >= changedAt else { return }
-        changedAt = requestedAt
         let others = sizedBy - (sent == nil ? 0 : 1)
         let isHeldHere = sent != nil && pane == sent
         self.pane = pane
@@ -73,27 +73,17 @@ public struct SizeNegotiator: Equatable, Sendable {
         case .theirs: break
         case .ours: pane = wanted
         }
+        isClaimed = false
         sent = wanted
         changedAt = now
         return wanted
     }
 
-    /// The owner has turned to this device, which is to have the size.
-    /// - Returns: whether that needs a new listing, as another device can have taken the
-    ///   size since the last one.
-    public mutating func claim(now: Date) -> Bool {
-        guard mayResize, !isBorrowing else { return false }
-        guard standing == .ours else {
-            isClaimed = true
-            return false
-        }
-        // Or typing would ask with every key.
-        guard now > changedAt + 1 else { return false }
-        isClaimed = true
-        pane = shown
-        standing = .unknown
-        changedAt = now
-        return true
+    /// The owner has turned to this device, which is to have the size. Nothing to do if it
+    /// has it, as far as it knows: an act kept from then could take the size back after the
+    /// owner has gone on to another device.
+    public mutating func claim() {
+        isClaimed = mayResize && !isBorrowing && (standing != .ours || sent == nil)
     }
 
     /// The owner has turned to another session.
