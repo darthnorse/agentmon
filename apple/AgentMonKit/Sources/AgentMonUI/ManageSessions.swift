@@ -41,32 +41,40 @@ import SwiftUI
     }
 
     func choose(_ choice: ViewChoice, for ref: PaneRef, in app: AppModel) {
-        go(choice, ref, agreedTo: nil, in: app)
+        go(choice, ref, app.fleet?.row(for: ref)?.key, agreedTo: nil, in: app)
     }
 
     func confirm(_ question: ViewQuestion, in app: AppModel) {
-        go(question.choice, question.row.ref, agreedTo: question.text, in: app)
+        go(question.choice, question.row.ref, question.row.key, agreedTo: question.text, in: app)
     }
 
     /// Asks first, unless all there is to say now has been agreed to.
-    private func go(_ choice: ViewChoice, _ ref: PaneRef, agreedTo text: String?, in app: AppModel) {
+    /// - Parameter key: The session it was chosen for. Another one can get its pane's id.
+    private func go(
+        _ choice: ViewChoice, _ ref: PaneRef, _ key: SessionKey?, agreedTo text: String?, in app: AppModel
+    ) {
+        func row() -> SessionRow? {
+            guard let row = app.fleet?.row(for: ref), row.key == key, viewChoices(row).contains(choice) else { return nil }
+            return row
+        }
         switching = .running(choice, ref)
         Task {
-            if choice == .conversation {
-                // Only a listing tells a terminal's mode, and that another device was faster.
-                do {
+            var conversation: ConversationSession?
+            do {
+                if choice == .conversation {
+                    // Only a listing tells a terminal's mode, and that another device was faster.
                     try await app.fleet?.list(serverID: ref.serverID)
-                } catch {
-                    switching = nil
-                    return fail(choice, app.name(of: ref), error)
+                } else if row() != nil {
+                    conversation = try await app.connectedConversation(ref)
                 }
+            } catch {
+                switching = nil
+                return fail(choice, app.name(of: ref), error)
             }
-            guard let row = app.fleet?.row(for: ref), viewChoices(row).contains(choice) else { return switching = nil }
-            let session = app.workspace?.openConversation(ref)
-            let live = session?.phase == .live ? session : nil
+            guard let row = row(), choice == .conversation || conversation != nil else { return switching = nil }
             let question = viewQuestion(
-                choice, row, state: app.state(of: ref), conversation: live?.state,
-                unread: live?.items.count(where: \.unread) ?? 0)
+                choice, row, state: app.state(of: ref), conversation: conversation?.state,
+                unread: conversation?.items.count(where: \.unread) ?? 0)
             if let question, question.text != text {
                 switching = .asking(question)
             } else {

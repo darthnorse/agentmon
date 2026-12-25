@@ -84,6 +84,37 @@ import TestSupport
         #expect(switches == [#"{"name":"api","stop":true,"view":"terminal"}"#])
     }
 
+    @Test func whatRunsIsAskedAboutOnceItIsConnected() async throws {
+        try await open()
+        connection.onEvent?(.dropped)
+        manager.choose(.terminal, for: testRef, in: app)
+        try await eventually { connection.log.last == "retry" }
+        #expect(manager.isSwitching)
+        #expect(manager.question == nil)
+        try report("idle", tasks: 1)
+        try await eventually { manager.question?.text == "1 background task runs. It stops." }
+        #expect(manager.question?.button == "Stop and open")
+        #expect(switches == [])
+    }
+
+    /// tmux starts its numbering over when its server does.
+    @Test(arguments: [false, true]) func anotherSessionInThePaneIsLeftAlone(isConversation: Bool) async throws {
+        try await open(conversation: isConversation, status: "working")
+        manager.choose(isConversation ? .terminal : .conversation, for: testRef, in: app)
+        try await eventually { manager.question != nil }
+        hub.set(
+            "servers/s1/sessions",
+            listing([("other", "%1")], command: "claude", conversation: isConversation ? "claude" : nil, mode: "Plans only"))
+        await app.fleet?.refresh()
+        if isConversation { connection.onEvent?(.dropped) }
+        try agree()
+        try await eventually { !manager.isSwitching }
+        #expect(!connection.log.contains("retry"))
+        #expect(manager.question == nil)
+        #expect(manager.failure == nil)
+        #expect(switches == [])
+    }
+
     @Test func whatHasEndedMeanwhileIsNotStopped() async throws {
         try await open(status: "working")
         manager.choose(.terminal, for: testRef, in: app)
@@ -140,15 +171,35 @@ import TestSupport
     }
 
     #if os(macOS)
+        /// Its alert follows right after the one that was agreed to.
+        @Test func aQuestionAskedAgainIsShown() async throws {
+            try await open(status: "working")
+            screen.show(Color.clear.managesSessions(manager, in: app).environment(InputRouter()))
+            screen.orderBack()
+            defer { screen.close() }
+            manager.choose(.terminal, for: testRef, in: app)
+            try await eventually { screen.alert != nil }
+            let first = screen.alert
+            try report("idle", tasks: 1)
+            #expect(screen.pressInAlert("Stop and open"))
+            try await eventually { screen.alert != nil && screen.alert !== first }
+            #expect(manager.question?.text == "1 background task runs. It stops.")
+            list(conversation: false)
+            #expect(screen.pressInAlert("Stop and open"))
+            try await eventually { isTerminal && screen.alert == nil }
+            #expect(switches == [#"{"name":"api","stop":true,"view":"terminal"}"#])
+        }
+
         @Test func theWindowSaysThatItIsBeingSwitched() async throws {
             try await open()
             let gate = StubURLProtocol.Gate()
             answerSwitch(.init(body: "{}", gate: gate))
+            manager.choose(.terminal, for: testRef, in: app)
+            try await eventually { !switches.isEmpty }
             // As it does during a switch.
             connection.onEvent?(.dropped)
-            try await eventually { screen.says("Reconnecting…") }
-            manager.choose(.terminal, for: testRef, in: app)
-            try await eventually { screen.says("Opening in terminal…") && !screen.says("Reconnecting…") }
+            try await eventually { screen.says("Opening in terminal…") }
+            #expect(!screen.says("Reconnecting…"))
             #expect(manager.isSwitching)
             list(conversation: false)
             gate.open()

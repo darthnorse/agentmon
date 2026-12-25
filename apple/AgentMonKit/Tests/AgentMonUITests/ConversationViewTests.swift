@@ -582,11 +582,22 @@ private struct AboveABox: View {
         }
 
         /// SwiftUI's own elements have the methods of `NSAccessibilityProtocol`, but not the protocol.
-        private var elements: [AnyObject] {
+        private var elements: [AnyObject] { elements(in: window) }
+        private func elements(in window: NSWindow) -> [AnyObject] {
             func all(_ element: AnyObject) -> [AnyObject] {
                 [element] + ((element.accessibilityChildren?() ?? []) ?? []).flatMap { all($0 as AnyObject) }
             }
             return all(window.contentView!)
+        }
+
+        var alert: NSWindow? { window.attachedSheet }
+        func pressInAlert(_ label: String) -> Bool {
+            let button = alert.map(elements)?.first {
+                $0.accessibilityRole?() == .button && $0.accessibilityLabel?() == label
+            }
+            // Its answer is false though it worked.
+            _ = button?.accessibilityPerformPress?()
+            return button != nil
         }
 
         func button(_ label: String) -> AnyObject? {

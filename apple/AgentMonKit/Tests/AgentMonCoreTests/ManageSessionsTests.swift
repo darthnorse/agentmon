@@ -295,6 +295,70 @@ extension AppModelTests {
             #expect(box(it) == "half")
         }
 
+        @Test func whatAFailedSwitchPutBackIsNotPutBackAgain() async throws {
+            let (it, row) = try await unread()
+            it.hub.set(view, .json(#"{"error":"Because."}"#, status: 502))
+            for _ in 1...2 { try? await it.app.show(row, as: .terminal, stop: true) }
+            #expect(it.app.workspace?.conversation(for: testRef) != nil)
+            #expect(box(it) == putBack)
+        }
+
+        @Test(arguments: [["b", "c"], ["c", "b"]])
+        func whatIsReadAfterAFailedSwitchLeavesTheBox(order: [String]) async throws {
+            let (it, row) = try await unread()
+            it.hub.set(view, .json(#"{"error":"Because."}"#, status: 502))
+            try? await it.app.show(row, as: .terminal, stop: true)
+            let texts = ["b": "first", "c": "second\n/up/a.txt"]
+            for id in order {
+                it.conversations.first?.onEvent?(.message(.item(Item(id: id, kind: .user, text: texts[id]!))))
+                #expect(box(it)?.contains(texts[id]!) == false)
+            }
+            #expect(box(it) == "half")
+        }
+
+        /// The agent has not read them, but the host still has them.
+        @Test func whatIsStillListedAfterAFailedSwitchLeavesTheBox() async throws {
+            let (it, row) = try await unread()
+            it.hub.set(view, .json(#"{"error":"Because."}"#, status: 502))
+            try? await it.app.show(row, as: .terminal, stop: true)
+            let session = try #require(it.app.workspace?.conversation(for: testRef))
+            let state = try #require(session.state)
+            it.conversations.first?.onEvent?(.message(.state(state, items: session.items, earlier: false)))
+            #expect(box(it) == "half")
+        }
+
+        /// Only the last few of many tabs stay connected on a small screen.
+        private func disconnected(patience: Duration = .seconds(10)) async throws -> AppModelTests.Fixture {
+            let it = AppModelTests.Fixture(patience: patience)
+            it.hub.set("servers/s1/sessions", listing((1...6).map { ("api\($0)", "%\($0)") }, conversation: "claude"))
+            try await it.openFirst()
+            let first = try #require(it.conversations.first)
+            first.onEvent?(.message(try #require(IncomingMessage(Sample.firstState))))
+            first.onEvent?(.message(.item(Item(id: "b", kind: .user, text: "first", unread: true))))
+            for number in 2...6 {
+                it.app.workspace?.openSession(PaneRef(serverID: "s1", target: "default", paneID: "%\(number)"))
+            }
+            #expect(first.log == ["open", "close"])
+            return it
+        }
+
+        @Test func aTabIsConnectedBeforeItsConversationIsSwitched() async throws {
+            let it = try await disconnected()
+            async let connected = it.app.connectedConversation(testRef)
+            try await eventually { it.conversations.first?.log.starts(with: ["open", "close", "open"]) == true }
+            #expect(it.app.workspace?.active == testRef)
+            it.conversations.first?.onEvent?(.message(try #require(IncomingMessage(Sample.firstState))))
+            let session = try #require(try await connected)
+            #expect(session.phase == .live)
+            #expect(session.items.count(where: \.unread) == 0, "read meanwhile")
+        }
+
+        @Test func aConversationThatDoesNotConnectIsNotSwitched() async throws {
+            let it = try await disconnected(patience: .milliseconds(20))
+            let error = await #expect(throws: (any Error).self) { try await it.app.connectedConversation(testRef) }
+            #expect(error?.localizedDescription == "This conversation is not connected right now.")
+        }
+
         /// Switched by the host, they would be gone.
         @Test(arguments: [true, false]) func aRestartWithUnreadMessagesIsLeftToTheConversation(stop: Bool) async throws {
             let (it, row) = try await unread()

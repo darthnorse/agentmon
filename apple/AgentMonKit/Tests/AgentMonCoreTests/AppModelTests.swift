@@ -16,7 +16,7 @@ private let expired = StubURLProtocol.Reply.json(#"{"error":"unauthorized"}"#, s
         var conversations: [RecordingConversation] = []
         private(set) var app: AppModel!
 
-        init(token: String? = "T", savedAddress: Bool = true) {
+        init(token: String? = "T", savedAddress: Bool = true, patience: Duration = .seconds(10)) {
             let tokens = MemoryTokenStore(token)
             self.tokens = tokens
             if savedAddress { defaults.set("https://\(hub.host)", forKey: "hubAddress") }
@@ -28,7 +28,7 @@ private let expired = StubURLProtocol.Reply.json(#"{"error":"unauthorized"}"#, s
             hub.set("servers", oneServer)
             hub.set("servers/s1/sessions", listing([("api", "%1")]))
             app = AppModel(
-                settings: Settings(defaults), allowLocalHTTP: false, configuration: hub.configuration,
+                settings: Settings(defaults), allowLocalHTTP: false, configuration: hub.configuration, patience: patience,
                 makeTokens: { _ in tokens },
                 makeConnection: { [weak self] _, _ in
                     let connection = RecordingConnection()

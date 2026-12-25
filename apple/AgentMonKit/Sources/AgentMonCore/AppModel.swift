@@ -31,13 +31,15 @@ import Observation
     @ObservationIgnored private var drafts: [PaneRef: Draft] = [:]
     @ObservationIgnored private let allowLocalHTTP: Bool
     @ObservationIgnored private let configuration: URLSessionConfiguration
+    @ObservationIgnored private let patience: Duration
     @ObservationIgnored private let makeTokens: (HubAddress) -> any TokenStore
     @ObservationIgnored private let makeConnection: @MainActor (PaneRef, HubClient) -> any TerminalConnecting
     @ObservationIgnored private let makeConversation: @MainActor (PaneRef, HubClient) -> any ConversationConnecting
 
+    /// - Parameter patience: How long `connectedConversation` waits.
     public init(
         settings: Settings = Settings(), allowLocalHTTP: Bool = AppModel.isDebugBuild,
-        configuration: URLSessionConfiguration = .ephemeral,
+        configuration: URLSessionConfiguration = .ephemeral, patience: Duration = .seconds(10),
         makeTokens: @escaping (HubAddress) -> any TokenStore = { KeychainTokenStore(address: $0) },
         makeConnection: @escaping @MainActor (PaneRef, HubClient) -> any TerminalConnecting = {
             TerminalConnection(ref: $0, client: $1)
@@ -49,6 +51,7 @@ import Observation
         self.settings = settings
         self.allowLocalHTTP = allowLocalHTTP
         self.configuration = configuration
+        self.patience = patience
         self.makeTokens = makeTokens
         self.makeConnection = makeConnection
         self.makeConversation = makeConversation
@@ -247,6 +250,22 @@ import Observation
     public func rename(_ key: SessionKey, to name: String) async throws {
         _ = try await manage { try await $0.renameSession(key, to: name) }
         await fleet?.refresh(serverID: key.serverID)
+    }
+
+    /// Opens the tab of a conversation that is not connected, and waits for it: only then
+    /// is it known what the agent does. Nil if it is closed or switched meanwhile.
+    public func connectedConversation(_ ref: PaneRef) async throws -> ConversationSession? {
+        if workspace?.conversation(for: ref)?.phase != .live {
+            workspace?.openSession(ref)
+            workspace?.openConversation(ref)?.retryNow()
+        }
+        let deadline = ContinuousClock.now + patience
+        while let session = workspace?.openConversation(ref) {
+            if session.phase == .live { return session }
+            guard ContinuousClock.now < deadline else { throw NotConnected() }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        return nil
     }
 
     /// Goes on with the session in another view, or starts its conversation again.

@@ -46,7 +46,7 @@ import Foundation
     mutating func listed(_ item: Item) {
         guard let index = sent.firstIndex(where: { $0.id == item.id }) else { return }
         if !sent[index].isListed {
-            takeAway(sent[index])
+            takeAway(index)
             sent[index].isListed = true
         }
         if !item.unread { sent.remove(at: index) }
@@ -55,8 +55,7 @@ import Foundation
     /// The host does not have the message, or no longer.
     mutating func missing(_ id: String) {
         guard let index = sent.firstIndex(where: { $0.id == id && $0.isListed }) else { return }
-        putBack(sent[index])
-        sent[index].isListed = false
+        putBack(sent.remove(at: index))
     }
 
     /// The agent will not read these. Some can be from another device.
@@ -70,19 +69,30 @@ import Foundation
         }
     }
 
-    /// Text that was changed since, rather than added to, is all kept. Within a word
-    /// it was changed: "okay" may have replaced "ok".
-    private mutating func takeAway(_ sent: Sent) {
-        let after = text.dropFirst(sent.text.count)
-        if text.hasPrefix(sent.text), areApart(sent.text, after) { text = String(after) }
-        attachments.removeAll { file in sent.attachments.contains { $0 === file } }
+    /// Text that was changed since, rather than added to, is all kept.
+    private mutating func takeAway(_ index: Int) {
+        var rest = text[...]
+        for earlier in sent[..<index] where !earlier.isListed { rest = without(earlier.text, rest) ?? rest }
+        if let after = without(sent[index].text, rest) { text = String(text[..<rest.startIndex] + after) }
+        attachments.removeAll { file in sent[index].attachments.contains { $0 === file } }
     }
 
-    private mutating func putBack(_ sent: Sent) {
-        let joinsOn = text.isEmpty || sent.text.isEmpty || text.first?.isWhitespace == true
-        text = sent.text + (joinsOn ? "" : "\n") + text
-        attachments = sent.attachments + attachments
+    /// The box starts with what `sent` holds that is not listed, in its order.
+    private mutating func putBack(_ message: Sent) {
+        let joinsOn = text.isEmpty || message.text.isEmpty || text.first?.isWhitespace == true
+        text = message.text + (joinsOn ? "" : "\n") + text
+        attachments = message.attachments + attachments
+        sent.insert(message, at: 0)
+        sent[0].isListed = false
     }
+}
+
+/// What follows the message and its line break. Nil if the text does not start with it.
+/// Within a word it was changed: "okay" may have replaced "ok".
+private func without(_ message: String, _ text: Substring) -> Substring? {
+    let after = text.dropFirst(message.count)
+    guard !message.isEmpty, text.hasPrefix(message), areApart(message, after) else { return nil }
+    return after.first == "\n" ? after.dropFirst() : after
 }
 
 private func areApart(_ first: some StringProtocol, _ second: some StringProtocol) -> Bool {

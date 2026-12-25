@@ -21,7 +21,7 @@ public struct ViewQuestion: Sendable {
 
 /// Nil if nothing is lost.
 /// - Parameters:
-///   - conversation: Nil for a terminal, and while the conversation is not connected.
+///   - conversation: Nil for a terminal.
 ///   - unread: How many messages the agent has not read yet.
 public func viewQuestion(
     _ choice: ViewChoice, _ row: SessionRow, state: SessionState, conversation: ConversationState?, unread: Int
