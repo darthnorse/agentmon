@@ -34,19 +34,35 @@ struct ConversationView: View {
 /// have joined it. This keeps the id it was first shown with, as the place in the
 /// list goes by it.
 final class Rows {
-    private var shown: Set<Entry.ID> = []
-    private(set) var first: Entry.ID?
+    /// SwiftUI lays out all that are shown, and is slow with hundreds.
+    static let page = 40
 
-    func entries(_ items: [Item]) -> [Entry] {
+    struct Shown: Equatable {
+        var first: Entry.ID?
+        /// Another one when nothing is left of the rows before.
+        var run = 0
+    }
+
+    private var known: Set<Entry.ID> = []
+    private(set) var shown = Shown()
+    /// A page before the first one shown, and nil if there are none.
+    private(set) var earlier: Entry.ID?
+
+    /// From this one on, or else the newest.
+    func entries(_ items: [Item], from first: Entry.ID? = nil, newest: Int = .max) -> ArraySlice<Entry> {
         let entries = AgentMonCore.entries(items).map { entry in
-            guard case .activity(_, let steps) = entry, let known = steps.first(where: { shown.contains($0.id) }) else {
+            guard case .activity(_, let steps) = entry, let old = steps.first(where: { known.contains($0.id) }) else {
                 return entry
             }
-            return .activity(id: known.id, steps)
+            return .activity(id: old.id, steps)
         }
-        shown = Set(entries.map(\.id))
-        first = entries.first?.id
-        return entries
+        let ids = Set(entries.map(\.id))
+        if known.isDisjoint(with: ids) { shown.run += 1 }
+        known = ids
+        let start = first.flatMap { first in entries.firstIndex { $0.id == first } } ?? max(0, entries.count - newest)
+        shown.first = entries.dropFirst(start).first?.id
+        earlier = start > 0 ? entries[max(0, start - Self.page)].id : nil
+        return entries[start...]
     }
 }
 

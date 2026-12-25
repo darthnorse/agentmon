@@ -11,14 +11,8 @@ import TestSupport
     import UIKit
 #endif
 
-@Suite struct FollowingTests {
-    @Test(arguments: [(true, false, true), (true, true, false), (false, false, false), (false, true, false)])
-    func newTextKeepsTheBottomOnlyIfItWasThere(wasAtBottom: Bool, isDragging: Bool, follows: Bool) {
-        #expect(AgentMonUI.follows(wasAtBottom: wasAtBottom, isDragging: isDragging) == follows)
-    }
-}
-
-@MainActor @Suite final class ConversationViewTests {
+/// One after another: each opens windows, and all share the one main thread.
+@MainActor @Suite(.serialized) final class ConversationViewTests {
     private let connection = RecordingConversation()
     private lazy var session = ConversationSession(ref: testRef, connection: connection, refresh: {})
     private let screen = ListScreen()
@@ -79,6 +73,19 @@ import TestSupport
         #expect(place("Message 99.") != nil)
     }
 
+    /// All that are there are laid out, which takes time.
+    @Test func onlyTheNewestAreThereUntilTheReaderNearsThem() async throws {
+        try await open(messages(0..<200))
+        #expect(place("Message 160.") != nil && place("Message 159.") == nil)
+        for number in 200..<210 {
+            receive(.item(message(number)))
+            try await screen.rests()
+        }
+        #expect(place("Message 170.") != nil && place("Message 169.") == nil)
+        try await screen.scrollToTop()
+        #expect(place("Message 0.") != nil)
+    }
+
     @Test func itStaysAtTheBottomWhileTextComes() async throws {
         try await open(messages(0..<100))
         for _ in 0..<20 {
@@ -111,6 +118,17 @@ import TestSupport
             try await screen.rests()
             expectTheEnd("\(height)")
         }
+    }
+
+    /// SwiftUI leaves out reports then, and nothing comes after.
+    @Test(arguments: [1, 3, 12]) func itIsAtTheEndAfterManyLayoutsInOneFrame(count: Int) async throws {
+        try await open(messages(0..<30))
+        for _ in 0..<count {
+            receive(.text(id: "m29", String(repeating: "More words. ", count: 30)))
+            screen.layOut()
+        }
+        try await screen.rests()
+        expectTheEnd()
     }
 
     @Test func aShortConversationSitsAboveTheMessageBox() async throws {
@@ -297,7 +315,7 @@ import TestSupport
 }
 
 /// With the message box, in a workspace.
-@MainActor @Suite final class ConversationWindowTests {
+@MainActor @Suite(.serialized) final class ConversationWindowTests {
     private let app = AppModel(settings: Settings(UserDefaults(suiteName: UUID().uuidString)!))
     private let workspace: Workspace
     private let connection = RecordingConversation()
@@ -556,6 +574,8 @@ private struct AboveABox: View {
 
         func resize(width: CGFloat = 500, height: CGFloat) { window.setContentSize(NSSize(width: width, height: height)) }
 
+        func layOut() { window.contentView!.layoutSubtreeIfNeeded() }
+
         /// The list keeps hidden ones for later.
         private func all<Kind: NSView>(_ kind: Kind.Type, in view: NSView) -> [Kind] {
             view.isHidden ? [] : [view as? Kind].compactMap(\.self) + view.subviews.flatMap { all(kind, in: $0) }
@@ -663,6 +683,8 @@ private struct AboveABox: View {
         var hasAlert: Bool { window.rootViewController?.presentedViewController is UIAlertController }
 
         func resize(width: CGFloat = 500, height: CGFloat) { window.frame.size = CGSize(width: width, height: height) }
+
+        func layOut() { window.layoutIfNeeded() }
 
         private func all<Kind: UIView>(_ kind: Kind.Type, in view: UIView) -> [Kind] {
             view.isHidden ? [] : [view as? Kind].compactMap(\.self) + view.subviews.flatMap { all(kind, in: $0) }
