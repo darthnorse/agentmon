@@ -48,6 +48,9 @@ final class Rows {
 
     let tops = RowTops()
     var reading: Reading?
+    /// The offset at the end when the reader took hold of the list there, or came back to it.
+    /// They leave it by going up from here, and not when text moves it away.
+    var end: CGFloat = 0
     private var known: Set<Entry.ID> = []
     /// The first one, and how many there are.
     private(set) var shown: Entry.ID?
@@ -130,7 +133,7 @@ struct Row<Content: View>: View {
     }
 }
 
-/// What the agent does now, and how many tasks run in the background.
+/// That the agent works, and how many tasks run in the background.
 struct WorkingLine: View {
     let text: String
     /// Else only tasks run.
