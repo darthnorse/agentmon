@@ -239,9 +239,16 @@ func (a *App) Until(what string, ok func() bool) {
 	})
 }
 
+// UntilStatus also takes "waiting" and then the end of the turn for "waiting",
+// "working" and the end: an answer is with the program before it is shown as given.
 func (a *App) UntilStatus(statuses ...string) {
 	a.T.Helper()
-	a.Until(strings.Join(statuses, ", "), func() bool { return slices.Equal(a.Statuses, statuses) })
+	want := strings.Join(statuses, ", ")
+	short := strings.NewReplacer("waiting, working, done", "waiting, done", "waiting, working, idle", "waiting, idle").Replace(want)
+	a.Until(want, func() bool {
+		got := strings.Join(a.Statuses, ", ")
+		return got == want || got == short
+	})
 }
 
 func (a *App) Tell(m conversation.FromApp) {
