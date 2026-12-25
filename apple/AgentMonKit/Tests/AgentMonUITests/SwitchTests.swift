@@ -15,7 +15,7 @@ import TestSupport
     init() {
         hub.set("me", .json(me))
         hub.set("events", .init(delay: 60))
-        hub.set("servers", .json(#"[{"id":"s1","name":"host"}]"#))
+        hub.set("servers", .json(#"[{"id":"s1","name":"host","conversations":["claude"]}]"#))
         let settings = newSettings()
         settings.hubAddress = "https://\(hub.host)"
         app = AppModel(

@@ -4,6 +4,8 @@ import SwiftUI
 /// One open session in the wide layout: a header and what it shows.
 struct SessionTile: View {
     static let headerHeight: CGFloat = 42
+    /// While its menu is open, the system shows the header's title enlarged and on its own.
+    private static let liftedRoom: CGFloat = 16
 
     let app: AppModel
     let workspace: Workspace
@@ -39,7 +41,9 @@ struct SessionTile: View {
                     title(withServer: false, withProvider: false)
                 }
                 .padding(.leading, 13)
+                .padding(.trailing, Self.liftedRoom)
                 .frame(maxHeight: .infinity)
+                .background(Palette.card)
                 .contentShape(.rect)
             }
             .accessibilityLabel(sessionLabel(name, state, host: app.host(of: ref)))
@@ -47,6 +51,8 @@ struct SessionTile: View {
             .openSessionMenu(app, workspace, ref) {
                 if let row { SessionActions(row: row) }
             }
+            .lifted(as: .rect(cornerRadius: 12))
+            .padding(.trailing, -Self.liftedRoom)
 
             if workspace.arrangement == .maximized {
                 icon("arrow.down.right.and.arrow.up.left", "Back to the grid") { workspace.showGrid() }

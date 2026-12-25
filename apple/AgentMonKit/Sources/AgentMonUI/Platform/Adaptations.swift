@@ -48,6 +48,15 @@ extension View {
         #endif
     }
 
+    /// The part that is lifted while its context menu is open. A Mac lifts nothing.
+    func lifted(as shape: some Shape) -> some View {
+        #if os(macOS)
+            self
+        #else
+            contentShape(.contextMenuPreview, shape)
+        #endif
+    }
+
     /// For addresses and user names, which autocorrect would spoil.
     func plainText() -> some View {
         #if os(macOS)

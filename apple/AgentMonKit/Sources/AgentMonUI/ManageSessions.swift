@@ -229,9 +229,14 @@ struct ViewChoices: View {
     @Environment(SessionManager.self) private var manager
 
     var body: some View {
-        ForEach(app.fleet?.row(for: ref).map(viewChoices) ?? [], id: \.self) { choice in
-            Button(choice.name, systemImage: choice.symbol) { manager.choose(choice, for: ref, in: app) }
-                .disabled(manager.isSwitching || !canSwitch(app.state(of: ref)))
+        if let row = app.fleet?.row(for: ref) {
+            ForEach(viewChoices(row), id: \.self) { choice in
+                let reason = whyNot(choice, row, app.state(of: ref))
+                Button { manager.choose(choice, for: ref, in: app) } label: {
+                    MenuLabel(name: choice.name, note: reason, symbol: choice.symbol)
+                }
+                .disabled(manager.isSwitching || reason != nil)
+            }
         }
     }
 }

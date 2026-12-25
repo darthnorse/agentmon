@@ -53,11 +53,11 @@ struct Composer: View {
             label: placeholder, identifier: "message-\(name)", fontSize: size,
             actions: ComposerActions(
                 onFocus: { [router, ref] in router.entered(ref) },
-                onSend: { [workspace, ref, commands, isSwitching] in
+                onSend: { [router, ref, commands, isSwitching] in
                     if let command = commands.completion {
                         commands.choose(command)
                     } else if !isSwitching {
-                        workspace.sendDraft(ref)
+                        router.send(ref)
                     }
                 },
                 onEscape: { [commands, weak session] in if !commands.close(), session?.canStop == true { session?.stop() } },
@@ -69,9 +69,8 @@ struct Composer: View {
 
     private var button: some View {
         MessageButton(
-            symbol: stops ? "stop.fill" : "arrow.up", label: stops ? "Stop \(name)" : "Send to \(name)", isLight: !stops,
-            action: press
-        )
+            symbol: stops ? "stop.fill" : "arrow.up", label: stops ? "Stop \(name)" : "Send to \(name)", isLight: !stops
+        ) { press(router) }
         .disabled(!canPress || stops && armed != [true])
         // The second click of a double click on Send would stop the agent.
         .arms($armed, with: [stops], after: .seconds(0.5))
@@ -82,10 +81,10 @@ struct Composer: View {
 
     var canPress: Bool { stops || !isSwitching && workspace.canSend(ref) }
 
-    func press() {
+    func press(_ router: InputRouter) {
         if stops { return session.stop() }
         ComposerHost.host(for: session).textView.finishComposing()
-        if !isSwitching { workspace.sendDraft(ref) }
+        if !isSwitching { router.send(ref) }
     }
 
     var note: String? {
