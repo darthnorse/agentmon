@@ -55,18 +55,13 @@ public func viewQuestion(
     if !running.isEmpty {
         sentences.append(running.joined(separator: ", and ") + (running.count == 1 && tasks < 2 ? ". It stops." : ". They stop."))
     }
-    if choice == .terminal, unread > 0 {
+    // The host only refuses a restart while there is a program to stop.
+    if unread > 0, choice == .terminal || conversation?.status != .ended {
+        let isOne = unread == 1
+        let next = choice == .terminal
+            ? "\(isOne ? "goes" : "go") back to the message box" : "\(isOne ? "is" : "are") sent after the restart"
         sentences.append(
-            unread == 1
-                ? "A message was not read yet. It goes back to the message box."
-                : "\(unread) messages were not read yet. They go back to the message box.")
-    }
-    // The host only refuses while there is a program to stop.
-    if choice == .restart, unread > 0, conversation?.status != .ended {
-        sentences.append(
-            unread == 1
-                ? "A message was not read yet. It is sent after the restart."
-                : "\(unread) messages were not read yet. They are sent after the restart.")
+            "\(isOne ? "A message was" : "\(unread) messages were") not read yet. \(isOne ? "It" : "They") \(next).")
     }
     guard !sentences.isEmpty else { return nil }
     if choice == .terminal, conversation?.id == "" {

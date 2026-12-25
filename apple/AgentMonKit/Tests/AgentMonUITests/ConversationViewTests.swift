@@ -529,7 +529,7 @@ import TestSupport
             #expect(screen.button("Latest") == nil)
             try await screen.scroll(up: 1200)
             try await eventually { self.screen.button("Latest") != nil }
-            #expect(screen.button("Latest")?.accessibilityPerformPress?() == true)
+            screen.press("Latest")
             try await eventually { self.screen.button("Latest") == nil }
             try await screen.rests()
             #expect((13..<20).contains(screen.endsAbove))
@@ -559,8 +559,8 @@ import TestSupport
             try await show([lines])
             #expect(screen.button("Start again") == nil)
             state(.ended, [lines])
-            try await eventually { self.screen.button("Start again")?.isAccessibilityEnabled?() == true }
-            #expect(screen.button("Start again")?.accessibilityPerformPress?() == true)
+            try await eventually { self.screen.works("Start again") }
+            screen.press("Start again")
             #expect(connection.sent == [OutgoingMessage(.restart, stop: false)])
             connection.onEvent?(.dropped)
             try await eventually { self.screen.button("Start again")?.isAccessibilityEnabled?() == false }

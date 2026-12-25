@@ -275,26 +275,13 @@
 
         // MARK: Clicking
 
-        private func event(_ type: NSEvent.EventType, _ point: NSPoint) -> NSEvent {
-            NSEvent.mouseEvent(
-                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
-        }
-
-        private func press(_ path: NSPoint..., meanwhile: () -> Void = {}) {
-            NSApplication.shared.sendEvent(event(.leftMouseDown, path[0]))
-            for point in path.dropFirst() { NSApplication.shared.sendEvent(event(.leftMouseDragged, point)) }
-            meanwhile()
-            NSApplication.shared.sendEvent(event(.leftMouseUp, path.last!))
-        }
-
         private func place(_ view: NSView, x: CGFloat = 0.5, y: CGFloat = 0.5) -> NSPoint {
             view.convert(NSPoint(x: view.bounds.width * x, y: view.bounds.height * y), to: nil)
         }
 
         @Test func aClickInTheTextOfAWindowSelectsIt() async throws {
             try await show()
-            press(place(try #require(text(in: talk2)), x: 0.1))
+            window.press(place(try #require(text(in: talk2)), x: 0.1))
             try await eventually { hasKeyboard(talk2) }
             #expect(workspace.active == talk2)
         }
@@ -302,7 +289,7 @@
         @Test func aClickInTheEmptyPartOfAWindowSelectsIt() async throws {
             try await show()
             let words = place(try #require(text(in: talk2)))
-            press(NSPoint(x: words.x, y: words.y + 60))
+            window.press(NSPoint(x: words.x, y: words.y + 60))
             try await eventually { hasKeyboard(talk2) }
             #expect(workspace.active == talk2)
         }
@@ -310,7 +297,7 @@
         @Test func aClickInABoxOrATerminalSelectsItsWindow() async throws {
             try await show()
             for ref in [talk2, shell, talk, shell2] {
-                press(place(view(ref)))
+                window.press(place(view(ref)))
                 try await eventually { hasKeyboard(ref) }
                 #expect(workspace.active == ref)
             }
@@ -320,7 +307,7 @@
             try await show()
             workspace.activate(talk)
             window.makeFirstResponder(search)
-            press(place(try #require(text(in: talk)), x: 0.1))
+            window.press(place(try #require(text(in: talk)), x: 0.1))
             try await eventually { hasKeyboard(talk) }
         }
 
@@ -328,25 +315,25 @@
         @Test func textThatWasJustSelectedKeepsTheKeyboard() async throws {
             try await show()
             let words = try #require(text(in: talk2))
-            press(place(words, x: 0.05), place(words, x: 0.2)) {
+            window.press(place(words, x: 0.05), place(words, x: 0.2)) {
                 window.makeFirstResponder(words)
                 words.setSelectedRange(NSRange(location: 0, length: 4))
             }
             try await eventually { workspace.active == talk2 }
             #expect(window.firstResponder === words)
 
-            press(NSPoint(x: place(words).x, y: place(words).y + 60))
+            window.press(NSPoint(x: place(words).x, y: place(words).y + 60))
             try await eventually { hasKeyboard(talk2) }
 
             window.makeFirstResponder(words)
-            press(place(words, x: 0.02)) { words.setSelectedRange(NSRange()) }
+            window.press(place(words, x: 0.02)) { words.setSelectedRange(NSRange()) }
             try await eventually { hasKeyboard(talk2) }
         }
 
         @Test func draggingInATerminalSelectsItsWindow() async throws {
             try await show()
             workspace.activate(talk)
-            press(place(view(shell), x: 0.1), place(view(shell), x: 0.2), place(view(shell), x: 0.3))
+            window.press(place(view(shell), x: 0.1), place(view(shell), x: 0.2), place(view(shell), x: 0.3))
             try await eventually { hasKeyboard(shell) }
             #expect(workspace.active == shell)
         }
@@ -355,9 +342,25 @@
             try await show(size: CGSize(width: 700, height: 700))
             for ref in later { workspace.openSession(ref) }
             try await eventually { hasKeyboard(later.last!) }
-            press(NSPoint(x: 460, y: 690))
+            window.press(NSPoint(x: 460, y: 690))
             try await settled()
             #expect(workspace.active == later.last)
+        }
+    }
+
+    extension NSWindow {
+        private func send(_ type: NSEvent.EventType, _ point: NSPoint) {
+            NSApplication.shared.sendEvent(
+                NSEvent.mouseEvent(
+                    with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
+        }
+
+        func press(_ path: NSPoint..., meanwhile: () -> Void = {}) {
+            send(.leftMouseDown, path[0])
+            for point in path.dropFirst() { send(.leftMouseDragged, point) }
+            meanwhile()
+            send(.leftMouseUp, path.last!)
         }
     }
 

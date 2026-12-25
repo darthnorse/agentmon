@@ -236,10 +236,7 @@ import Observation
             let isFirst = phase != .live
             phase = .live
             if let items {
-                // Of what was there, all that the new list would still have.
-                let known = Set(self.items.drop { $0.id != items.first?.id }.map(\.id))
-                replaceItems(items, earlier: earlier)
-                settleSent(isFirst: isFirst, known: known)
+                settleSent(isFirst: isFirst, known: replaceItems(items, earlier: earlier))
             }
         case .item(let item):
             whole[item.id] = nil
@@ -270,19 +267,22 @@ import Observation
 
     private func index(of id: String) -> Int? { items.lastIndex { $0.id == id } }
 
-    private func replaceItems(_ latest: [Item], earlier: Bool) {
+    /// Returns the ids of what was there that the new list would still have.
+    private func replaceItems(_ latest: [Item], earlier: Bool) -> Set<Item.ID> {
         let latest = latest.map { item in
             guard item.isFinished, let known = whole[item.id], known.step?.state == item.step?.state else { return item }
             return known
         }
         // The host no longer tells of changes to the items before its latest.
         let older = items.prefix { $0.id != latest.first?.id }
+        let known = Set(items.dropFirst(older.count).map(\.id))
         if !older.isEmpty, older.count < items.count, older.allSatisfy(\.isFinished) {
             items = older + latest
         } else {
             items = latest
             hasEarlier = earlier
         }
+        return known
     }
 
     /// - Parameter isFirst: Later, a message is not looked for: if the host refuses it just

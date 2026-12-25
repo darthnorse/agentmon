@@ -214,15 +214,15 @@ import TestSupport
 
         @Test func aNoticeOpensTheTerminalAfterAQuestion() async throws {
             try await open(status: .working, items: [notice])
-            try await eventually { screen.button("Open in terminal") != nil }
-            #expect(screen.button("Open in terminal")?.accessibilityPerformPress?() == true)
+            try await eventually { screen.works("Open in terminal") }
+            screen.press("Open in terminal")
             try await eventually { manager.question != nil }
             #expect(switches == [])
             #expect(manager.question?.text == "Claude is still working. It stops.")
             manager.question = nil
             #expect(manager.switching == nil, "cancelled")
-            try await eventually { screen.button("Open in terminal")?.isAccessibilityEnabled?() == true }
-            #expect(screen.button("Open in terminal")?.accessibilityPerformPress?() == true)
+            try await eventually { screen.works("Open in terminal") }
+            screen.press("Open in terminal")
             try await eventually { manager.question != nil }
             list(conversation: false)
             try agree()

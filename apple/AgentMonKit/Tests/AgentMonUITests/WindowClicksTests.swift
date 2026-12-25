@@ -27,12 +27,7 @@ import Testing
             window.isReleasedWhenClosed = false
             window.contentView = NSHostingView(rootView: Color.red.onWindowClick { isPlain = $0 })
             window.contentView!.layoutSubtreeIfNeeded()
-            for (type, place) in [(NSEvent.EventType.leftMouseDown, start), (.leftMouseUp, end)] {
-                NSApplication.shared.sendEvent(
-                    NSEvent.mouseEvent(
-                        with: type, location: place, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
-                        context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
-            }
+            window.press(start, end)
             try await Task.sleep(for: .milliseconds(50))
             return isPlain
         }
