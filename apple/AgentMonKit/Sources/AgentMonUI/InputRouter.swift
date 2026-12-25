@@ -83,6 +83,8 @@ func webLink(_ link: String) -> URL? {
 
     func serve(_ workspace: Workspace) {
         self.workspace = workspace
+        // It can be from before signing out.
+        drawer = nil
         workspace.onSelect = { [weak self] old, takesKeyboard in
             let isTyping = old?.host.isFocused == true
             guard let self, takesKeyboard || isTyping else { return }
@@ -135,6 +137,11 @@ func webLink(_ link: String) -> URL? {
     func show(_ drawer: Drawer) {
         session?.host.clearKeyboard()
         self.drawer = drawer
+    }
+
+    /// For the lines that open it: a second tap closes it.
+    func toggle(_ drawer: Drawer, isShown: Bool) {
+        if isShown { closeDrawer() } else { show(drawer) }
     }
 
     func closeDrawer(takesKeyboard: Bool = true) {

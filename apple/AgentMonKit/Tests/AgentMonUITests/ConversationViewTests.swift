@@ -610,45 +610,27 @@ private struct AboveABox: View {
 
 #if os(macOS)
     @MainActor final class ListScreen {
-        private let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 500, height: 600), styleMask: [], backing: .buffered, defer: false)
+        private let window = NSWindow.hosting(CGSize(width: 500, height: 600))
         /// The first tile's list is looked at then, not the grid around it.
         var isInGrid = false
 
-        init() {
-            window.isReleasedWhenClosed = false
-            // SwiftUI makes accessibility elements only once something like VoiceOver asks.
-            NSApplication.shared.perform(
-                Selector(("accessibilitySetValue:forAttribute:")), with: true, with: "AXEnhancedUserInterface")
-        }
+        func show(_ view: some View) { window.show(view) }
 
-        func show(_ view: some View) {
-            window.contentView = NSHostingView(rootView: view)
-            window.contentView!.layoutSubtreeIfNeeded()
+        /// A popover needs a window that is on screen.
+        func orderBack() {
+            // With room for one above and below.
+            if let screen = NSScreen.main?.visibleFrame { window.setFrameOrigin(NSPoint(x: screen.minX, y: screen.midY)) }
+            window.orderBack(nil)
         }
-
-        func orderBack() { window.orderBack(nil) }
         func close() { window.close() }
+        /// On the screen, as an element's `accessibilityFrame` is.
+        var popover: NSRect? { window.childWindows?.first?.frame }
 
         func resize(width: CGFloat = 500, height: CGFloat) { window.setContentSize(NSSize(width: width, height: height)) }
 
         func layOut() { window.contentView!.layoutSubtreeIfNeeded() }
 
-        /// The list keeps hidden ones for later.
-        private func all<Kind: NSView>(_ kind: Kind.Type, in view: NSView) -> [Kind] {
-            view.isHidden ? [] : [view as? Kind].compactMap(\.self) + view.subviews.flatMap { all(kind, in: $0) }
-        }
-
-        func view(of count: Int) -> NSView? { all(NSView.self, in: window.contentView!).first { $0.subviews.count == count } }
-
-        /// SwiftUI's own elements have the methods of `NSAccessibilityProtocol`, but not the protocol.
-        private var elements: [AnyObject] { elements(in: window) }
-        private func elements(in window: NSWindow) -> [AnyObject] {
-            func all(_ element: AnyObject) -> [AnyObject] {
-                [element] + ((element.accessibilityChildren?() ?? []) ?? []).flatMap { all($0 as AnyObject) }
-            }
-            return all(window.contentView!)
-        }
+        func view(of count: Int) -> NSView? { window.all(NSView.self).first { $0.subviews.count == count } }
 
         var alert: NSWindow? { window.attachedSheet }
         func pressInAlert(_ label: String) -> Bool {
@@ -659,14 +641,14 @@ private struct AboveABox: View {
         }
 
         func button(_ label: String, in other: NSWindow? = nil) -> AnyObject? {
-            elements(in: other ?? window).first { $0.accessibilityRole?() == .button && $0.accessibilityLabel?() == label }
+            (other ?? window).buttons(label).first
         }
 
         func works(_ button: String) -> Bool { self.button(button)?.isAccessibilityEnabled?() == true }
         func press(_ button: String) { _ = self.button(button)?.accessibilityPerformPress?() }
 
         func hasField(_ identifier: String) -> Bool {
-            elements.contains { $0.accessibilityRole?() == .textField && $0.accessibilityIdentifier?() == identifier }
+            window.elements.contains { $0.accessibilityRole?() == .textField && $0.accessibilityIdentifier?() == identifier }
         }
 
         /// Whether something took it.
@@ -677,7 +659,7 @@ private struct AboveABox: View {
                     context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!)
         }
 
-        var toggles: [AnyObject] { elements.filter { $0.accessibilityRole?() == .checkBox } }
+        var toggles: [AnyObject] { window.elements.filter { $0.accessibilityRole?() == .checkBox } }
 
         /// All that is read out, in its order.
         var spoken: [String] {
@@ -695,41 +677,41 @@ private struct AboveABox: View {
         }
 
         func element(saying text: String) -> AnyObject? {
-            elements.first {
+            window.elements.first {
                 let value: (() -> Any?)? = $0.accessibilityValue
                 return $0.accessibilityLabel?() == text || value?() as? String == text
             }
         }
 
         var menuWidth: CGFloat? {
-            elements.first { $0.accessibilityRole?() == .menuButton }?.accessibilityFrame?().width
+            window.elements.first { $0.accessibilityRole?() == .menuButton }?.accessibilityFrame?().width
         }
 
         func says(_ text: String) -> Bool { element(saying: text) != nil }
 
         /// Those within the list, such as the one around a long command.
         func scrollBoxes(to offset: CGFloat) {
-            for box in all(NSScrollView.self, in: scrollView.documentView!) {
+            for box in window.all(NSScrollView.self, in: scrollView.documentView!) {
                 box.contentView.scroll(to: NSPoint(x: 0, y: offset))
                 box.reflectScrolledClipView(box.contentView)
             }
         }
 
-        private var scrollView: NSScrollView { all(NSScrollView.self, in: window.contentView!)[isInGrid ? 1 : 0] }
+        private var scrollView: NSScrollView { window.all(NSScrollView.self)[isInGrid ? 1 : 0] }
         fileprivate var offset: CGFloat { scrollView.documentVisibleRect.minY }
         fileprivate var sideways: CGFloat { scrollView.documentVisibleRect.minX }
         var height: CGFloat { scrollView.frame.height }
         var contentHeight: CGFloat { scrollView.documentView!.frame.height }
 
         var allTexts: [Shown] {
-            all(SelectableTextView.self, in: scrollView).map {
+            window.all(SelectableTextView.self, in: scrollView).map {
                 let frame = $0.convert($0.bounds, to: scrollView)
                 return Shown(text: $0.string, top: frame.minY, bottom: frame.maxY, right: frame.maxX)
             }
         }
 
         func textView(_ start: String) -> SelectableTextView? {
-            all(SelectableTextView.self, in: scrollView).first { $0.string.hasPrefix(start) }
+            window.all(SelectableTextView.self, in: scrollView).first { $0.string.hasPrefix(start) }
         }
 
         /// - Parameter moves: What happens before the fingers are lifted.

@@ -7,6 +7,15 @@ import SwiftUI
     import UIKit
 #endif
 
+/// The `arrowEdge` of a popover that opens above its view, where the on-screen keyboard
+/// leaves room. A Mac takes it for that edge of the view, and an iPad for the edge of the
+/// popover that has the arrow.
+#if os(macOS)
+    let popoverAboveEdge = Edge.top
+#else
+    let popoverAboveEdge = Edge.bottom
+#endif
+
 /// Pointers need less room than fingers.
 #if os(macOS)
     let controlLength: CGFloat = 34

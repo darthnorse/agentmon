@@ -15,8 +15,7 @@
         private var fleet: Fleet { panes.fleet }
         private var workspace: Workspace { panes.workspace }
         private let router = InputRouter()
-        private let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1200, height: 800), styleMask: [.titled], backing: .buffered, defer: false)
+        private let window = NSWindow.hosting(CGSize(width: 1200, height: 800), styleMask: [.titled])
         private let talk = PaneRef(serverID: "s1", target: "default", paneID: "%1")
         private let talk2 = PaneRef(serverID: "s1", target: "default", paneID: "%2")
         private let shell = PaneRef(serverID: "s1", target: "default", paneID: "%3")
@@ -24,16 +23,13 @@
         private let later = (5...14).map { PaneRef(serverID: "s1", target: "default", paneID: "%\($0)") }
 
         init() throws {
-            window.isReleasedWhenClosed = false
             app.settings.sidebarVisible = true
             panes = try OpenPanes(conversations: [talk, talk2], terminals: [shell, shell2], settings: app.settings)
         }
 
         private func show(size: CGSize = CGSize(width: 1200, height: 800)) async throws {
             window.setContentSize(size)
-            window.contentView = NSHostingView(
-                rootView: Stage(app: app, fleet: fleet, workspace: workspace, router: router, size: size))
-            window.contentView!.layoutSubtreeIfNeeded()
+            window.show(Stage(app: app, fleet: fleet, workspace: workspace, router: router, size: size))
             for ref in [talk, talk2] { say("Some words to select here", in: ref) }
             try await eventually { [self] in text(in: talk) != nil && (size.width < 1200 || text(in: talk2) != nil) }
         }
@@ -43,27 +39,19 @@
         }
 
         private func view(_ ref: PaneRef) -> NSView {
-            switch workspace.session(for: ref) {
-            case .terminal(let session): TerminalHost.host(for: session).view
-            case .conversation(let session): ComposerHost.host(for: session).textView
-            }
+            workspace.session(for: ref).host.field
         }
 
-        private func hasKeyboard(_ ref: PaneRef) -> Bool { window.firstResponder === view(ref) }
+        private func hasKeyboard(_ ref: PaneRef) -> Bool { workspace.session(for: ref).host.isFocused }
 
-        private func all<Kind: NSView>(_ kind: Kind.Type, in view: NSView? = nil) -> [Kind] {
-            let view = view ?? window.contentView!
-            return [view as? Kind].compactMap(\.self) + view.subviews.flatMap { all(kind, in: $0) }
-        }
-
-        private var search: NSTextField { all(NSTextField.self)[0] }
+        private var search: NSTextField { window.all(NSTextField.self)[0] }
 
         /// The agent's words in a window, above its message box.
         private func text(in ref: PaneRef) -> SelectableTextView? {
             let box = view(ref)
             guard box.window != nil else { return nil }
             let left = box.convert(box.bounds, to: nil).midX, top = box.convert(box.bounds, to: nil).maxY
-            return all(SelectableTextView.self).filter {
+            return window.all(SelectableTextView.self).filter {
                 let frame = $0.convert($0.bounds, to: nil)
                 return abs(frame.midX - left) < 250 && frame.minY > top
             }.min { $0.convert($0.bounds, to: nil).minY < $1.convert($1.bounds, to: nil).minY }
@@ -97,11 +85,11 @@
             try await show(size: CGSize(width: 700, height: 700))
             for ref in later { workspace.openSession(ref) }
             for round in 1...5 {
-                try await settled()
+                try await window.settled()
                 #expect(hasKeyboard(later.last!), "\(round)")
                 window.makeFirstResponder(search)
                 workspace.selectTile(1)
-                try await settled()
+                try await window.settled()
                 #expect(hasKeyboard(talk), "\(round)")
                 workspace.selectTile(workspace.open.count)
             }
@@ -115,11 +103,11 @@
                     workspace.openSession(ref)
                     try await eventually { hasKeyboard(ref) }
                     workspace.gridPosition = later.last
-                    try await settled()
+                    try await window.settled()
                     #expect(view(ref).visibleRect.isEmpty)
                     if isSearching { window.makeFirstResponder(search) }
                     workspace.gridPosition = ref
-                    try await settled()
+                    try await window.settled()
                     #expect(hasKeyboard(ref) != isSearching, "\(ref.paneID)")
                 }
             }
@@ -136,17 +124,17 @@
             try await show(size: CGSize(width: 700, height: 700))
             for ref in later { workspace.openSession(ref) }
             let last = later.last!
-            try await settled()
+            try await window.settled()
             type("a")
             #expect(panes.terminals[last]?.sent == Array("a".utf8))
             for ref in [shell, talk] {
                 workspace.openSession(ref)
                 type("b")
                 #expect(!hasKeyboard(last))
-                try await settled()
+                try await window.settled()
                 #expect(hasKeyboard(ref))
                 workspace.openSession(last)
-                try await settled()
+                try await window.settled()
                 #expect(hasKeyboard(last))
             }
             #expect(panes.terminals[last]?.sent == Array("a".utf8))
@@ -157,13 +145,13 @@
             try await show(size: CGSize(width: 700, height: 700))
             for ref in later { workspace.openSession(ref) }
             let last = later.last!
-            try await settled()
+            try await window.settled()
             workspace.show(last, as: .maximized)
             workspace.presentation = .narrowSession
-            try await settled()
+            try await window.settled()
             workspace.openSession(talk)
             #expect(view(talk).window == nil && hasKeyboard(last))
-            try await settled()
+            try await window.settled()
             #expect(hasKeyboard(talk))
         }
 
@@ -173,16 +161,16 @@
             let large = later.last!
             for ref in [later[7], shell, talk] {
                 workspace.activate(ref)
-                try await settled()
+                try await window.settled()
                 workspace.show(large, as: .maximized)
-                try await settled()
+                try await window.settled()
                 #expect(hasKeyboard(large))
                 workspace.showGrid()
                 type("b")
-                try await settled()
+                try await window.settled()
                 #expect(workspace.active == ref && hasKeyboard(ref) && !view(ref).visibleRect.isEmpty)
                 workspace.openSession(large)
-                try await settled()
+                try await window.settled()
             }
             #expect(panes.terminals[large]?.sent == [])
         }
@@ -194,13 +182,13 @@
                 let old = view(talk)
                 app.settings.conversationPanes = conversations
                 fleet.onListed?("s1")
-                try await settled()
+                try await window.settled()
                 #expect(view(talk) !== old && hasKeyboard(talk))
             }
             window.makeFirstResponder(search)
             app.settings.conversationPanes = [talk2]
             fleet.onListed?("s1")
-            try await settled()
+            try await window.settled()
             #expect(!hasKeyboard(talk), "the search field keeps it")
         }
 
@@ -209,7 +197,7 @@
             for ref in later { workspace.openSession(ref) }
             workspace.activate(talk)
             workspace.close(talk)
-            try await settled()
+            try await window.settled()
             #expect(workspace.active == talk2 && hasKeyboard(talk2))
         }
 
@@ -245,7 +233,7 @@
                 ] {
                     change()
                     let active = workspace.active!
-                    try await settled()
+                    try await window.settled()
                     #expect(hasKeyboard(active), "\(active.paneID) \(workspace.arrangement)")
                 }
             }
@@ -258,19 +246,8 @@
             try await eventually { hasKeyboard(shell) }
             window.makeFirstResponder(search)
             workspace.showGrid()
-            try await settled()
+            try await window.settled()
             #expect(!hasKeyboard(shell))
-        }
-
-        /// SwiftUI has drawn, and drawn again what came of that.
-        private func settled() async throws {
-            var frames: [NSRect] = [], quiet = 0
-            try await eventually {
-                let now = all(NSView.self).map { $0.convert($0.bounds, to: nil) }
-                quiet = now == frames ? quiet + 1 : 0
-                frames = now
-                return quiet == 10
-            }
         }
 
         // MARK: Clicking
@@ -298,7 +275,7 @@
             workspace.close(shell)
             workspace.close(shell2)
             try await show(size: CGSize(width: 2400, height: 800))
-            try await settled()
+            try await window.settled()
             for ref in [talk2, talk] {
                 let box = view(ref).convert(view(ref).bounds, to: nil)
                 window.press(NSPoint(x: box.minX - 80, y: box.midY))
@@ -356,24 +333,8 @@
             for ref in later { workspace.openSession(ref) }
             try await eventually { hasKeyboard(later.last!) }
             window.press(NSPoint(x: 460, y: 690))
-            try await settled()
+            try await window.settled()
             #expect(workspace.active == later.last)
-        }
-    }
-
-    extension NSWindow {
-        private func send(_ type: NSEvent.EventType, _ point: NSPoint) {
-            NSApplication.shared.sendEvent(
-                NSEvent.mouseEvent(
-                    with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                    windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
-        }
-
-        func press(_ path: NSPoint..., meanwhile: () -> Void = {}) {
-            send(.leftMouseDown, path[0])
-            for point in path.dropFirst() { send(.leftMouseDragged, point) }
-            meanwhile()
-            send(.leftMouseUp, path.last!)
         }
     }
 

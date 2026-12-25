@@ -126,8 +126,12 @@ struct DrawerView: View {
             .accessibilityIdentifier("drawer")
             .accessibilityAction(.escape) { router.closeDrawer() }
             .task(id: drawer) { isTitleFocused = true }
-            // The request is in the list, which this can cover.
-            .onChange(of: session.waiting.last?.id) { if $1 != nil { router.closeDrawer() } }
+            // A new request is in the list, which this can cover.
+            .onChange(of: session.waiting.map(\.id)) { old, new in
+                if !Set(new).isSubset(of: old) { router.closeDrawer() }
+            }
+            // Those of another conversation are not new.
+            .id(drawer.ref)
         }
     }
 
@@ -192,7 +196,9 @@ struct ActivitySteps: View {
         self.session = session
         self.items = items
         self.look = look
-        isAtEnd = session.isWorking && items.last?.id == session.items.last?.id
+        // A message can be queued after the one that runs.
+        isAtEnd = items.contains { $0.step?.state == .running }
+            || session.isWorking && items.last?.id == session.items.last?.id
     }
 
     var body: some View {

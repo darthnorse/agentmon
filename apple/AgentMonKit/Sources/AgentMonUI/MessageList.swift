@@ -157,7 +157,7 @@ struct MessageList: View {
 
     private var showTasks: (() -> Void)? {
         guard session.state?.tasks.isEmpty == false else { return nil }
-        return { if areTasksShown { router.closeDrawer() } else { router.show(.tasks(session.ref)) } }
+        return { router.toggle(.tasks(session.ref), isShown: areTasksShown) }
     }
 
     private var areTasksShown: Bool {

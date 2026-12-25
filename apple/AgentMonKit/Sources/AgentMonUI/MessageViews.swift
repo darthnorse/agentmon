@@ -336,7 +336,7 @@ private struct ActivityLine: View {
     }
 
     var body: some View {
-        Button(action: toggle) {
+        Button { router.toggle(.activity(session.ref, items[0].id), isShown: isShown) } label: {
             QuietLine(symbol: symbol, look: look) {
                 Text(summary(items)).lineLimit(1)
                 Image(systemName: "chevron.right").imageScale(.small).accessibilityHidden(true)
@@ -347,10 +347,6 @@ private struct ActivityLine: View {
         .accessibilityHint("Shows the steps")
         .modifier(DrawerLine(isShown: isShown))
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func toggle() {
-        if isShown { router.closeDrawer() } else { router.show(.activity(session.ref, items[0].id)) }
     }
 }
 
