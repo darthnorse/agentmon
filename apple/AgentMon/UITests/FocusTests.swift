@@ -112,12 +112,47 @@ import XCTest
         app.buttons["Send to \(talk)"].tap()
         let text = app.text("I'll read the brief")
         XCTAssertTrue(text.waitForExistence(timeout: 10))
-        for _ in 1...2 {
+        let word = text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 40, dy: 10))
+        for press in [{ word.tap() }, { word.tap() }, { word.click() }] {
             app.header(of: shell).tap()
             type("a", reaches: shell, "selected")
-            text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 40, dy: 10)).tap()
+            press()
             for letter in ["b", "c", "d"] { type(letter, reaches: talk, "tapped") }
         }
+    }
+
+    func testATapOnSelectedTextTypesIntoItsBox() throws {
+        try start(talk)
+        app.typeText("steps")
+        app.buttons["Send to \(talk)"].tap()
+        let text = app.text("I'll read the brief")
+        XCTAssertTrue(text.waitForExistence(timeout: 10))
+        let word = text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 40, dy: 10))
+        word.doubleTap()
+        XCTAssertTrue(app.descendants(matching: .any)["Copy"].firstMatch.waitForExistence(timeout: 5))
+        app.messageBox(of: talk).tap()
+        type("a", reaches: talk, "tapped the box")
+        word.tap()
+        for letter in ["b", "c", "d"] { type(letter, reaches: talk, "tapped the text") }
+        word.doubleTap()
+        XCTAssertTrue(app.descendants(matching: .any)["Copy"].firstMatch.waitForExistence(timeout: 5))
+        word.tap()
+        for letter in ["e", "f", "g"] { type(letter, reaches: talk, "tapped the selection") }
+    }
+
+    func testATapOnALinkAsksBeforeItOpens() throws {
+        try start(talk)
+        app.typeText("[a long name for the link](https://example.com/page)")
+        app.buttons["Send to \(talk)"].tap()
+        let text = app.text("You wrote: a long name")
+        XCTAssertTrue(text.waitForExistence(timeout: 10))
+        text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 130, dy: 10)).tap()
+        let question = app.alerts["Open this link?"]
+        XCTAssertTrue(question.waitForExistence(timeout: 5))
+        XCTAssertTrue(question.staticTexts["https://example.com/page"].exists)
+        question.buttons["Cancel"].tap()
+        XCTAssertTrue(waitUntil { !question.exists })
+        type("a", reaches: talk, "cancelled")
     }
 
     func testADoubleTapSelectsTextAndTheWindowButNotItsBox() throws {
@@ -176,6 +211,21 @@ import XCTest
         app.header(of: talk).tap()
         XCTAssertTrue(app.messageBox(of: talk).waitForExistence(timeout: 5))
         XCTAssertFalse(waitUntil(timeout: 1) { keyboard.exists && keyboard.isHittable }, "a closed one stays closed")
+    }
+
+    func testAnOpenOnScreenKeyboardMovesToANewWindow() throws {
+        continueAfterFailure = false
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
+        app.launchSignedIn()
+        app.openConversation(talk)
+        app.messageBox(of: talk).tap()
+        XCTAssertTrue(waitUntil { app.keyboards.firstMatch.isHittable })
+        type("a", reaches: talk, "tapped")
+        app.row(shell).tap()
+        type("b", reaches: shell, "a new terminal")
+        app.row(talk2).tap()
+        type("c", reaches: talk2, "a new box")
+        XCTAssertTrue(app.keyboards.firstMatch.isHittable)
     }
 
     func testAWindowSelectedUnderASheetIsTypedIntoOnceItHasClosed() throws {

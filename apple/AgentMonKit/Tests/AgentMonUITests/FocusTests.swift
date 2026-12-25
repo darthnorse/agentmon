@@ -179,6 +179,19 @@
             #expect(connections.shells[last]?.sent == Array("a".utf8))
         }
 
+        /// Or the on-screen keyboard would fall and rise again, which the app tests can't see.
+        @Test func whereOneWindowIsShownTheOldOneKeepsTheKeyboardUntilTheNextIsThere() async throws {
+            try await show(size: CGSize(width: 700, height: 700))
+            for ref in later { workspace.openSession(ref) }
+            let last = later.last!
+            try await settled()
+            workspace.presentation = .narrowSession
+            workspace.openSession(talk)
+            #expect(view(talk).window == nil && hasKeyboard(last))
+            try await settled()
+            #expect(hasKeyboard(talk))
+        }
+
         @Test func backInTheGridTheActiveWindowIsInSightAndHasTheKeyboard() async throws {
             try await show(size: CGSize(width: 700, height: 700))
             for ref in later { workspace.openSession(ref) }

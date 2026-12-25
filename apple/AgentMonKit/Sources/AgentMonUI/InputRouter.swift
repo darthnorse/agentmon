@@ -85,11 +85,21 @@ func webLink(_ link: String) -> URL? {
             let isTyping = old?.host.isFocused == true
             guard let self, takesKeyboard || isTyping else { return }
             // An open on-screen keyboard moves along.
-            focusActive(evenOnScreen: isTyping)
-            // Or what is typed until then would go to a window that is not the active one.
-            if isAwaited { old?.host.clearKeyboard() }
+            moveKeyboard(from: old?.host, evenOnScreen: isTyping)
         }
         focusActive()
+    }
+
+    /// Until the active window is there, what is typed would go to the old one. Not in the
+    /// narrow layout: there the old view leaves with the next drawing, and the on-screen
+    /// keyboard would fall and rise again.
+    private func moveKeyboard(from old: (any TypingHost)?, evenOnScreen: Bool) {
+        focusActive(evenOnScreen: evenOnScreen)
+        guard isAwaited, workspace?.presentation == .wide else { return }
+        old?.clearKeyboard()
+        // The system can draw the new view, which takes the keyboard, while the old one is
+        // still giving it up. Then nobody has it.
+        focusActive(evenOnScreen: evenOnScreen)
     }
 
     /// Whoever is not the active window never has the keyboard. Called when a window is
@@ -115,11 +125,7 @@ func webLink(_ link: String) -> URL? {
         guard let workspace, workspace.active != ref else { return }
         let host = workspace.session(for: ref).host
         // The system gave it back, but another window was selected under the sheet.
-        guard !host.hasCover else {
-            focusActive(evenOnScreen: true)
-            if isAwaited { host.clearKeyboard() }
-            return
-        }
+        guard !host.hasCover else { return moveKeyboard(from: host, evenOnScreen: true) }
         workspace.activate(ref)
     }
 

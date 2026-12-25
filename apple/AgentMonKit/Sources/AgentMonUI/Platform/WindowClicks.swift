@@ -73,14 +73,24 @@ extension View {
 
         func handleUIGestureRecognizerAction(_ tap: UITapGestureRecognizer, context: Context) {
             guard tap.state == .ended else { return }
-            let text = tap.view?.hitTest(tap.location(in: tap.view), with: nil) as? SelectableTextView
-            action(text?.hasSelection != true)
+            // This comes before the text's own double tap, so what is selected now is from an
+            // earlier one. Without the keyboard it no longer shows.
+            _ = tap.view?.window?.selectedText?.resignFirstResponder()
+            action(true)
         }
 
         final class Beside: NSObject, UIGestureRecognizerDelegate {
             func gestureRecognizer(
                 _: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer
             ) -> Bool { true }
+        }
+    }
+
+    extension UIView {
+        /// Message text has the keyboard only while some of it is selected.
+        fileprivate var selectedText: SelectableTextView? {
+            if let text = self as? SelectableTextView, text.isFirstResponder { return text }
+            return subviews.lazy.compactMap(\.selectedText).first
         }
     }
 #endif
