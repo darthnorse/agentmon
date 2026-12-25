@@ -16,7 +16,6 @@ import XCTest
 
         let ways: [(String, () -> Void)] = [
             ("its button", { self.app.closeDrawer() }),
-            ("Escape", { self.app.typeKey(.escape, modifierFlags: []) }),
             ("the same line", { line.tapStart() }),
             ("beside it", { words.tapStart() }),
         ]
@@ -24,11 +23,23 @@ import XCTest
             line.tapStart()
             XCTAssertTrue(app.drawer.waitForExistence(timeout: 5), way)
             XCTAssertTrue(app.drawer.output("ok  \texample/grid").waitForExistence(timeout: 5), way)
-            XCTAssertTrue(waitUntil { app.drawer.frame.maxX == app.frame.maxX && app.drawer.frame.width == 420 }, way)
+            // On a Duo it can go on behind the clock at the side.
+            XCTAssertTrue(
+                waitUntil { app.drawer.frame.maxX >= app.frame.maxX && (420..<520).contains(app.drawer.frame.width) },
+                "\(way) \(app.drawer.frame)")
             XCTAssertEqual(words.frame, place, "nothing is moved")
             close()
             XCTAssertTrue(app.drawer.waitForNonExistence(timeout: 5), way)
         }
+
+        // An iPhone simulator takes no letters from a hardware keyboard.
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        connectHardwareKeyboard()
+        line.tapStart()
+        XCTAssertTrue(app.drawer.waitForExistence(timeout: 5))
+        // XCTest never sends Esc as a key, and this does the same.
+        app.typeKey(".", modifierFlags: .command)
+        XCTAssertTrue(app.drawer.waitForNonExistence(timeout: 5))
     }
 
     func testItIsASheetWhereThereIsNoRoomBesideIt() throws {

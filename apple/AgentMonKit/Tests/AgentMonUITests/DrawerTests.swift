@@ -113,6 +113,20 @@
             #expect(shown("Text u") == before, "nothing is moved")
         }
 
+        /// As the app's bar does.
+        @Test func itsHeaderIsInTheTitleBar() async throws {
+            // What `hiddenTitleBar` does.
+            window.styleMask.insert(.fullSizeContentView)
+            window.titlebarAppearsTransparent = true
+            try await show()
+            #expect(window.contentLayoutRect.maxY < 790)
+            try await click("Ran make a")
+            let close = try #require(buttons("Close").first)
+            #expect(close.maxY > 780, "\(close)")
+            try await click("Close")
+            #expect(router.drawer == nil)
+        }
+
         @Test func anotherActivityChangesItAndTheSameOneClosesIt() async throws {
             try await show()
             try await click("Ran make a")
