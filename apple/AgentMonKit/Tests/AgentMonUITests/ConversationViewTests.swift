@@ -663,6 +663,9 @@ private struct AboveABox: View {
             elements(in: other ?? window).first { $0.accessibilityRole?() == .button && $0.accessibilityLabel?() == label }
         }
 
+        func works(_ button: String) -> Bool { self.button(button)?.isAccessibilityEnabled?() == true }
+        func press(_ button: String) { _ = self.button(button)?.accessibilityPerformPress?() }
+
         func hasField(_ identifier: String) -> Bool {
             elements.contains { $0.accessibilityRole?() == .textField && $0.accessibilityIdentifier?() == identifier }
         }

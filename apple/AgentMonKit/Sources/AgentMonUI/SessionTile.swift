@@ -17,10 +17,7 @@ struct SessionTile: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            SessionWindow(app: app, workspace: workspace, ref: ref) {
-                workspace.close(ref)
-            }
-            .onWindowClick { workspace.activate(ref, takesKeyboard: $0) }
+            SessionWindow(app: app, workspace: workspace, ref: ref)
         }
         .background(Palette.card)
         .clipShape(.rect(cornerRadius: 18))

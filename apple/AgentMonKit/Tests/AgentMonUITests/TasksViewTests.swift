@@ -189,8 +189,6 @@ import TestSupport
     // MARK: On screen
 
     #if os(macOS)
-        private func works(_ button: String) -> Bool { screen.button(button)?.isAccessibilityEnabled?() == true }
-        private func press(_ button: String) { _ = screen.button(button)?.accessibilityPerformPress?() }
         private let arming = Arming()
         private var stopped: [String?] { connection.sent.filter { $0.t == .stopTask }.map(\.id) }
 
@@ -207,7 +205,7 @@ import TestSupport
             defer { screen.close() }
             try await screen.rests()
             let line = try #require(screen.button("1 running task")?.accessibilityFrame?())
-            press("1 running task")
+            screen.press("1 running task")
             try await eventually { self.screen.popover != nil }
             #expect(try #require(screen.popover).midY > line.maxY)
             say(.idle, [shell("a", .stopped)])
@@ -220,37 +218,37 @@ import TestSupport
             try await showList([shell("a"), shell("b", .failed)])
             #expect(screen.button("Stop Serve a") != nil)
             #expect(!screen.spoken.contains { $0.contains("Serve b") })
-            press("Finished 1 · 1 failed")
+            screen.press("Finished 1 · 1 failed")
             try await eventually { self.screen.spoken.contains { $0.contains("Serve b") } }
             #expect(screen.spoken.contains { $0.contains("Shell · 30s · Failed") })
             #expect(screen.button("Stop Serve b") == nil)
-            press("Running 1")
+            screen.press("Running 1")
             try await eventually { self.screen.button("Stop Serve a") == nil }
         }
 
         @Test func aTaskIsStoppedOnceUntilTheHostRefuses() async throws {
             try await showList([shell("a")])
-            try await eventually { self.works("Stop Serve a") }
-            press("Stop Serve a")
-            try await eventually { !self.works("Stop Serve a") }
-            press("Stop Serve a")
+            try await eventually { self.screen.works("Stop Serve a") }
+            screen.press("Stop Serve a")
+            try await eventually { !self.screen.works("Stop Serve a") }
+            screen.press("Stop Serve a")
             #expect(stopped == ["a"])
             connection.onEvent?(.message(.refused(id: "a", reason: "Broken pipe")))
-            try await eventually { self.works("Stop Serve a") }
+            try await eventually { self.screen.works("Stop Serve a") }
             #expect(screen.place("Broken pipe") != nil)
         }
 
         @Test func aSecondPressDoesNotStopTheTaskThatMovesUp() async throws {
             try await showList([shell("a"), shell("b", started: 1)])
-            try await eventually { self.works("Stop Serve a") && self.works("Stop Serve b") }
+            try await eventually { self.screen.works("Stop Serve a") && self.screen.works("Stop Serve b") }
             arming.delay = .milliseconds(1500)
-            press("Stop Serve a")
+            screen.press("Stop Serve a")
             say(.idle, [shell("a", .stopped), shell("b", started: 1)])
             try await eventually { self.screen.button("Stop Serve a") == nil }
-            #expect(!works("Stop Serve b"))
-            press("Stop Serve b")
+            #expect(!screen.works("Stop Serve b"))
+            screen.press("Stop Serve b")
             #expect(stopped == ["a"])
-            try await eventually { self.works("Stop Serve b") }
+            try await eventually { self.screen.works("Stop Serve b") }
         }
 
         @Test func aTitleHidesNothing() async throws {

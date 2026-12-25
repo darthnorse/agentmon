@@ -111,36 +111,34 @@ import TestSupport
             try await screen.rests()
         }
 
-        private func works(_ button: String) -> Bool { screen.button(button)?.isAccessibilityEnabled?() == true }
-        private func press(_ button: String) { _ = screen.button(button)?.accessibilityPerformPress?() }
         private func answers(_ ref: PaneRef) -> [OutgoingMessage] { panes.conversations[ref]!.sent.filter { $0.t == .answer } }
 
         // MARK: Home
 
         @Test func allowingAtHomeAnswersThatSession() async throws {
             try await showHome([command("make")])
-            try await eventually { self.works("Allow make") }
-            press("Allow make")
+            try await eventually { self.screen.works("Allow make") }
+            screen.press("Allow make")
             #expect(answers(one) == [OutgoingMessage(.answer, id: "r", choice: "allow")])
             #expect(answers(two) == [])
         }
 
         @Test func aCardThatJustCameHomeTakesNoPress() async throws {
             try await showHome([command("make")], armedAfter: .seconds(60))
-            #expect(screen.button("Allow make") != nil && !works("Allow make"))
-            press("Allow make")
+            #expect(screen.button("Allow make") != nil && !screen.works("Allow make"))
+            screen.press("Allow make")
             #expect(answers(one) == [])
         }
 
         @Test func anotherSessionsCardWaitsAgainThoughItsRequestHasTheSameID() async throws {
             try await showHome([command("make")])
-            try await eventually { self.works("Allow make") }
+            try await eventually { self.screen.works("Allow make") }
             say([command("rm")], in: two)
             shown.armedAfter = .seconds(60)
             preview(two)
             try await eventually { self.screen.button("Allow rm") != nil }
-            #expect(!works("Allow rm"))
-            press("Allow rm")
+            #expect(!screen.works("Allow rm"))
+            screen.press("Allow rm")
             #expect(answers(one) + answers(two) == [])
         }
 
@@ -155,15 +153,15 @@ import TestSupport
             }
             screen.show(Home(app: app, workspace: workspace, shown: shown).environment(router).environment(SessionManager()))
             ask(first)
-            try await eventually { self.works("1") }
-            press("1")
+            try await eventually { self.screen.works("1") }
+            screen.press("1")
             #expect(panes.terminals[first]?.sent == Array("1".utf8))
             shown.armedAfter = .seconds(60)
             ask(second)
             try await eventually { self.workspace.terminal(for: second)?.isDrawn == true }
             try await screen.rests()
-            #expect(screen.button("1") != nil && !works("1"))
-            press("1")
+            #expect(screen.button("1") != nil && !screen.works("1"))
+            screen.press("1")
             #expect(panes.terminals[second]?.sent == [])
         }
 
@@ -192,7 +190,7 @@ import TestSupport
             try await eventually { self.screen.says("No a") }
             panes.conversations[one]?.onEvent?(.message(.item(command("make", id: "a", outcome: "allow"))))
             refuse("a")
-            try await eventually { self.works("Allow echo") }
+            try await eventually { self.screen.works("Allow echo") }
             #expect(!screen.says("Already answered") && !screen.says("No a"))
         }
 
@@ -201,14 +199,14 @@ import TestSupport
             #expect(!screen.says("Reconnecting…"))
             panes.conversations[one]?.onEvent?(.dropped)
             try await eventually { self.screen.says("Reconnecting…") }
-            #expect(!works("Allow make"))
+            #expect(!screen.works("Allow make"))
         }
 
         @Test func oneQuestionIsAnsweredAtHome() async throws {
             try await showHome([request(.init(ask: .question, title: "Claude asks", questions: [question("Red", "Blue")]))])
             #expect(!screen.spoken.contains { $0.contains("message box") })
-            try await eventually { self.works("Blue") }
-            press("Blue")
+            try await eventually { self.screen.works("Blue") }
+            screen.press("Blue")
             #expect(answers(one) == [OutgoingMessage(.answer, id: "r", answers: [["Blue"]])])
         }
 
@@ -241,10 +239,10 @@ import TestSupport
 
         @Test func aRefusedAnswerSaysWhy() async throws {
             try await showHome([command("make")])
-            try await eventually { self.works("Allow make") }
-            press("Allow make")
+            try await eventually { self.screen.works("Allow make") }
+            screen.press("Allow make")
             panes.conversations[one]?.onEvent?(.message(.refused(id: "r", reason: "Broken pipe")))
-            try await eventually { self.screen.says("Broken pipe") && self.works("Allow make") }
+            try await eventually { self.screen.says("Broken pipe") && self.screen.works("Allow make") }
         }
 
         @Test func commandReturnAllowsNothingAtHome() async throws {
@@ -252,7 +250,7 @@ import TestSupport
             workspace.activate(one)
             #expect(router.session?.conversation === workspace.conversation(for: one))
             try await showHome([command("make")])
-            try await eventually { self.works("Allow make") }
+            try await eventually { self.screen.works("Allow make") }
             _ = screen.pressCommandReturn()
             #expect(answers(one) == [])
         }

@@ -20,12 +20,9 @@ struct SessionScreen: View {
             .zIndex(1)
 
             KeyboardLifted { lift in
-                SessionWindow(app: app, workspace: workspace, ref: ref) {
-                    workspace.close(ref)
-                }
-                .onWindowClick { workspace.activate(ref, takesKeyboard: $0) }
-                .id(ref)
-                .modifier(LiftedForActive(lift: lift, workspace: workspace))
+                SessionWindow(app: app, workspace: workspace, ref: ref)
+                    .id(ref)
+                    .modifier(LiftedForActive(lift: lift, workspace: workspace))
             }
         }
         .foregroundStyle(Palette.text)
