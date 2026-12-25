@@ -12,8 +12,8 @@ struct SessionTile: View {
     let workspace: Workspace
     let ref: PaneRef
     var isAlone = false
-    /// The height of the bar that it lies behind.
-    var bar: CGFloat = 0
+    /// How much of its top is behind the bar.
+    var covered: CGFloat = 0
 
     private var row: SessionRow? { app.fleet?.row(for: ref) }
     private var name: String { app.name(of: ref) }
@@ -23,7 +23,7 @@ struct SessionTile: View {
     var body: some View {
         VStack(spacing: 0) {
             if !isAlone { header }
-            SessionWindow(app: app, workspace: workspace, ref: ref).behindBar(bar)
+            SessionWindow(app: app, workspace: workspace, ref: ref).covered(covered)
         }
         .background(isAlone ? Palette.background : Palette.card)
         .clipShape(.rect(cornerRadius: isAlone ? 0 : 18))

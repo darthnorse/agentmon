@@ -38,14 +38,16 @@ struct KeyboardLifted<Content: View>: View {
 /// edge.
 struct WindowSpace<Content: View>: View {
     let workspace: Workspace
-    /// Gets how far the keyboard covers it, and how much of its top is behind the bar.
-    @ViewBuilder let content: (_ lift: CGFloat, _ bar: CGFloat) -> Content
+    /// Gets how far to move up for the keyboard, and how much of its top is then behind the
+    /// bar and beyond. A list that got shorter instead would scroll, and the system then
+    /// hides the menu of a word that is being selected.
+    @ViewBuilder let content: (_ lift: CGFloat, _ covered: CGFloat) -> Content
 
     var body: some View {
         let isBehindBar = workspace.showsOneConversation
         KeyboardLifted(isClipped: !isBehindBar) { lift in
             GeometryReader { space in
-                content(lift, isBehindBar ? space.safeAreaInsets.top : 0)
+                content(lift, isBehindBar ? space.safeAreaInsets.top + lift : 0)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .ignoresSafeArea(.container, edges: isBehindBar ? .top : [])
             }
@@ -54,8 +56,7 @@ struct WindowSpace<Content: View>: View {
 }
 
 /// Moves the windows up only as far as the active one needs, and never so far that
-/// the cursor of a terminal leaves the screen. A single conversation gets shorter instead,
-/// so that its messages stay behind the bar.
+/// the cursor of a terminal leaves the screen.
 struct LiftedForActive: ViewModifier {
     let lift: CGFloat
     /// The room between the active window and the keyboard's side of the screen.
@@ -69,8 +70,7 @@ struct LiftedForActive: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-            .padding(.bottom, workspace.showsOneConversation ? lift : 0)
-            .offset(y: workspace.showsOneConversation ? 0 : -max(0, distance - spaceBelow))
+            .offset(y: -max(0, distance - spaceBelow))
     }
 
     private var distance: CGFloat {

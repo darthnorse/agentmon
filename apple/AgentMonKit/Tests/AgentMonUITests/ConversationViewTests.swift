@@ -47,7 +47,7 @@ import TestSupport
     private func open(_ items: [Item], earlier: Bool = false, bar: Double = 0) async throws {
         session.role = .visible
         screen.resize(height: 600 + bar)
-        screen.show(MessageList(session: session, fontSize: 15).behindBar(bar).environment(InputRouter()))
+        screen.show(MessageList(session: session, fontSize: 15).covered(bar).environment(InputRouter()))
         state(items: items, earlier: earlier)
         try await screen.rests()
     }
@@ -305,6 +305,40 @@ import TestSupport
         expectTheEnd()
     }
 
+    @Observable fileprivate final class Keyboard { var height: CGFloat = 0 }
+
+    private struct AboveKeyboard: View {
+        let keyboard: Keyboard, session: ConversationSession
+
+        var body: some View {
+            MessageList(session: session, fontSize: 15).covered(90 + keyboard.height).offset(y: -keyboard.height)
+        }
+    }
+
+    /// At its end the list is only moved up: where it scrolls, the system hides the menu of a
+    /// selected word. What is read further up stays where it is on the screen.
+    @Test(arguments: [0.0, 120, 1200]) func theListMakesRoomForTheKeyboard(up: Double) async throws {
+        let keyboard = Keyboard()
+        screen.resize(height: 690)
+        session.role = .visible
+        screen.show(AboveKeyboard(keyboard: keyboard, session: session).environment(InputRouter()))
+        state(items: messages(0..<100))
+        try await screen.rests()
+        try await screen.scroll(up: up)
+        let offset = screen.offset
+        for height in [336.0, 0, 336] {
+            withAnimation(.easeOut(duration: 0.25)) { keyboard.height = height }
+            try await screen.rests()
+            #expect(screen.offset == offset - (up == 0 ? 0 : height), "\(height)")
+        }
+        let before = screen.offset
+        receive(.item(message(100)))
+        try await screen.rests()
+        #expect((screen.offset > before) == (up == 0), "only at the end does it follow")
+        try await screen.scrollToTop()
+        #expect(place("Message 0.").map { (426..<460).contains($0) } == true, "it can be read above the keyboard")
+    }
+
     @Test(arguments: [100.0, 300], [0.0, 90]) func butNotOnceOneHasScrolledUp(up: Double, bar: Double) async throws {
         try await open(messages(0..<30), bar: bar)
         let before = try #require(place("Message 28."))
@@ -375,7 +409,7 @@ import TestSupport
         #expect(before != nil)
         receive(.older(messages(200..<300), earlier: true))
         try await screen.rests()
-        #expect(place("Message 301.") == before)
+#expect(place("Message 301.") == before)
         #expect(asked == ["m300"])
 
         try await screen.scrollToTop()
@@ -483,7 +517,7 @@ import TestSupport
     private func show(_ items: [Item], bar: Double = 0) async throws {
         screen.show(
             ConversationView(app: app, workspace: workspace, session: workspace.conversation(for: talk)!)
-                .behindBar(bar).environment(InputRouter()))
+                .covered(bar).environment(InputRouter()))
         state(.idle, items)
         try await screen.rests()
     }

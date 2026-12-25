@@ -8,8 +8,8 @@ struct GridView: View {
     let app: AppModel
     let workspace: Workspace
     let lift: CGFloat
-    /// The height of the bar that a window which is alone lies behind.
-    var bar: CGFloat = 0
+    /// How much of the top of a window that is alone is behind the bar.
+    var covered: CGFloat = 0
     @State private var scrolled: CGFloat = 0
     @ScaledMetric private var scale = 1.0
 
@@ -25,14 +25,13 @@ struct GridView: View {
             let index = workspace.active.flatMap(workspace.open.firstIndex)
             let spaceBelow =
                 alone == nil ? index.map { space.size.height + scrolled - layout.bottom(ofTile: $0) } ?? 0 : 0
-            let height = space.size.height - (workspace.showsOneConversation ? lift : 0)
             ScrollViewReader { grid in
                 ScrollView {
-                    TileGrid(layout: layout, alone: alone, height: height) {
+                    TileGrid(layout: layout, alone: alone, height: space.size.height) {
                         ForEach(workspace.open, id: \.self) { ref in
                             let isAlone = alone != nil && ref == workspace.active
                             SessionTile(
-                                app: app, workspace: workspace, ref: ref, isAlone: isAlone, bar: isAlone ? bar : 0
+                                app: app, workspace: workspace, ref: ref, isAlone: isAlone, covered: isAlone ? covered : 0
                             )
                             .accessibilityHidden(alone != nil && !isAlone)
                         }
@@ -55,12 +54,12 @@ struct GridView: View {
         }
     }
 
-    /// What the tiles would have. They keep their sizes behind a window that is alone, as a
+    /// What the tiles would have, with the keyboard too. They keep their sizes behind a window that is alone, as a
     /// terminal's size is that of its session.
     private func tileSpace(in size: CGSize) -> CGSize {
         CGSize(
             width: size.width - Self.margins.leading - Self.margins.trailing,
-            height: size.height - bar - Self.margins.top - Self.margins.bottom)
+            height: size.height - max(0, covered - lift) - Self.margins.top - Self.margins.bottom)
     }
 
     /// The header and what the kinds of session that are open need.
@@ -111,13 +110,13 @@ struct FocusView: View {
     let app: AppModel
     let workspace: Workspace
     let width: CGFloat
-    /// The height of the bar that a window which is alone lies behind.
-    var bar: CGFloat = 0
+    /// How much of the top of a window that is alone is behind the bar.
+    var covered: CGFloat = 0
 
     var body: some View {
         HStack(spacing: TileLayout.gap) {
             if let active = workspace.active {
-                SessionTile(app: app, workspace: workspace, ref: active, isAlone: workspace.showsOneWindow, bar: bar)
+                SessionTile(app: app, workspace: workspace, ref: active, isAlone: workspace.showsOneWindow, covered: covered)
                     .id(active)
             }
             let others = workspace.open.filter { $0 != workspace.active }

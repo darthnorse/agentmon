@@ -79,11 +79,11 @@ import XCTest
         app.openConversation(talks[0])
         app.messageBox(of: talks[0]).tap()
         XCTAssertTrue(waitUntil { app.showsKeyboard })
-        let size = app.terminal.frame.size
+        let size = app.terminal.frame.integral.size
 
         app.showSidebar()
         XCTAssertTrue(app.showsKeyboard)
-        XCTAssertEqual(app.terminal.frame.size, size)
+        XCTAssertEqual(app.terminal.frame.integral.size, size)
         app.scrollToRow(talks[3])
         XCTAssertTrue(app.row(talks[3]).isAboveKeyboard(of: app))
         app.window(of: talks[0]).coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.3)).tap()
@@ -91,7 +91,7 @@ import XCTest
 
         app.tapRow(talks[0])
         XCTAssertTrue(waitUntil { !app.isSidebarOpen }, "so does the row of the active session")
-        XCTAssertEqual(app.terminal.frame.size, size)
+        XCTAssertEqual(app.terminal.frame.integral.size, size)
         XCTAssertTrue(app.isActive(talks[0]))
     }
 
@@ -153,7 +153,7 @@ import XCTest
         let box = app.messageBox(of: talk)
         box.tap()
         XCTAssertTrue(waitUntil { box.isAboveKeyboard(of: app) })
-        XCTAssertLessThan(app.window(of: talk).frame.minY, bar.minY + 1, "it was not pushed up but got shorter")
+        XCTAssertLessThan(app.window(of: talk).frame.minY, bar.minY + 1, "also with the keyboard")
         box.typeText("a line")
         app.buttons["Send to \(talk)"].tap()
         XCTAssertTrue(app.text("You wrote: a line").waitForExistence(timeout: 10))

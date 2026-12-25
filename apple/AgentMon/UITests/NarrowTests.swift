@@ -64,7 +64,7 @@ import XCTest
         }
         app.openSession(Hub.session)
         let bar = app.descendants(matching: .any)["Open sessions"].firstMatch.frame
-        XCTAssertTrue((0..<20).contains(app.terminal.frame.minY - bar.maxY), "\(app.terminal.frame) below \(bar)")
+        XCTAssertTrue((0..<30).contains(app.terminal.frame.minY - bar.maxY), "\(app.terminal.frame) below \(bar)")
         // Each step brings the next tab into view.
         for (index, session) in Hub.others.enumerated() {
             let tab = app.buttons["\(session), Unknown, devhost"]

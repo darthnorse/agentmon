@@ -19,9 +19,9 @@ struct SessionScreen: View {
                 .zIndex(1)
             }
 
-            WindowSpace(workspace: workspace) { lift, bar in
+            WindowSpace(workspace: workspace) { lift, covered in
                 SessionWindow(app: app, workspace: workspace, ref: ref)
-                    .behindBar(bar)
+                    .covered(covered)
                     .id(ref)
                     .modifier(LiftedForActive(lift: lift, workspace: workspace))
             }

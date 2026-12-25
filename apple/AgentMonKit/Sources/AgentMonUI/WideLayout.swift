@@ -9,8 +9,8 @@ struct WideLayout: View {
 
     var body: some View {
         WideFrame(app: app, fleet: fleet, workspace: workspace, size: size) {
-            WindowSpace(workspace: workspace) { lift, bar in
-                windows(lift: lift, bar: bar).padding(workspace.showsOneWindow ? EdgeInsets() : GridView.margins)
+            WindowSpace(workspace: workspace) { lift, covered in
+                windows(lift: lift, covered: covered).padding(workspace.showsOneWindow ? EdgeInsets() : GridView.margins)
             }
         }
         .foregroundStyle(Palette.text)
@@ -18,15 +18,15 @@ struct WideLayout: View {
         .limitsTextSize()
     }
 
-    @ViewBuilder private func windows(lift: CGFloat, bar: CGFloat) -> some View {
+    @ViewBuilder private func windows(lift: CGFloat, covered: CGFloat) -> some View {
         if workspace.open.isEmpty {
             ContentUnavailableView(
                 "No open sessions", systemImage: "square.grid.2x2", description: Text("Pick one in the sidebar."))
         } else if workspace.arrangement == .focus {
-            FocusView(app: app, workspace: workspace, width: size.width, bar: bar)
+            FocusView(app: app, workspace: workspace, width: size.width, covered: covered)
                 .modifier(LiftedForActive(lift: lift, workspace: workspace))
         } else {
-            GridView(app: app, workspace: workspace, lift: lift, bar: bar)
+            GridView(app: app, workspace: workspace, lift: lift, covered: covered)
         }
     }
 }
