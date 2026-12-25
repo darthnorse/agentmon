@@ -172,16 +172,18 @@ import XCTest
         row(name).tap()
     }
 
-    /// A row far off the screen does not exist yet, and the keyboard can cover one.
+    /// A row far off the screen does not exist yet, and the keyboard can cover one. Looks down
+    /// the list and then back up.
     func scrollToRow(_ name: String) {
         let row = row(name)
         func isShown() -> Bool { waitUntil(timeout: 1) { row.exists && row.isHittable } }
         guard isWide else {
-            for _ in 1...3 where !isShown() { swipeUp() }
+            for goesDown in [true, true, true, false, false, false] where !isShown() {
+                if goesDown { swipeUp() } else { swipeDown() }
+            }
             return
         }
         let list = otherElements["Sessions"].firstMatch
-        // Down and then back up.
         for (start, end) in [(0.45, 0.1), (0.45, 0.1), (0.45, 0.1), (0.2, 0.55), (0.2, 0.55), (0.2, 0.55)] where !isShown() {
             list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: start))
                 .press(forDuration: 0, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: end)))

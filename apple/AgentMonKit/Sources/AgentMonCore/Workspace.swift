@@ -159,8 +159,7 @@ extension ConversationSession: PaneSession {
     /// Whether the active session is all there is to see of the open ones.
     public var showsOneWindow: Bool { presentation != .wide || open.count == 1 || arrangement == .maximized }
 
-    /// Messages can run on behind the bar, and leave room for the keyboard by themselves.
-    /// A terminal's rows can do neither.
+    /// Messages can run on behind the bar. A terminal's rows can't, as each of them counts.
     public var showsOneConversation: Bool { showsOneWindow && activeSession?.conversation != nil }
 
     /// The blocked session that has waited longest.

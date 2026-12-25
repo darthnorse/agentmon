@@ -329,7 +329,12 @@ import TestSupport
         for height in [336.0, 0, 336] {
             withAnimation(.easeOut(duration: 0.25)) { keyboard.height = height }
             try await screen.rests()
-            #expect(screen.offset == offset - (up == 0 ? 0 : height), "\(height)")
+            if up == 0 {
+                #expect(screen.offset == offset, "\(height)")
+            } else {
+                // Each frame of the movement is rounded to pixels.
+                #expect(abs(screen.offset - (offset - height)) < 5, "\(height)")
+            }
         }
         let before = screen.offset
         receive(.item(message(100)))

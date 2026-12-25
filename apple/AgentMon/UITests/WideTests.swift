@@ -79,11 +79,12 @@ import XCTest
         app.openConversation(talks[0])
         app.messageBox(of: talks[0]).tap()
         XCTAssertTrue(waitUntil { app.showsKeyboard })
-        let size = app.terminal.frame.integral.size
+        let size = app.terminal.frame.size
 
         app.showSidebar()
         XCTAssertTrue(app.showsKeyboard)
-        XCTAssertEqual(app.terminal.frame.integral.size, size)
+        XCTAssertEqual(app.terminal.frame.height, size.height, accuracy: 0.01)
+        XCTAssertEqual(app.terminal.frame.width, size.width, accuracy: 0.01)
         app.scrollToRow(talks[3])
         XCTAssertTrue(app.row(talks[3]).isAboveKeyboard(of: app))
         app.window(of: talks[0]).coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.3)).tap()
@@ -91,7 +92,8 @@ import XCTest
 
         app.tapRow(talks[0])
         XCTAssertTrue(waitUntil { !app.isSidebarOpen }, "so does the row of the active session")
-        XCTAssertEqual(app.terminal.frame.integral.size, size)
+        XCTAssertEqual(app.terminal.frame.height, size.height, accuracy: 0.01)
+        XCTAssertEqual(app.terminal.frame.width, size.width, accuracy: 0.01)
         XCTAssertTrue(app.isActive(talks[0]))
     }
 
@@ -159,7 +161,8 @@ import XCTest
         XCTAssertTrue(app.text("You wrote: a line").waitForExistence(timeout: 10))
         box.tap()
         XCTAssertTrue(waitUntil { app.showsKeyboard })
-        app.window(of: talk).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+        box.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0))
+            .withOffset(CGVector(dx: 0, dy: bar.maxY + 20 - box.frame.minY)).tap()
         XCTAssertTrue(waitUntil { !app.showsKeyboard }, "a tap on the messages closes it")
     }
 

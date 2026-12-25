@@ -54,8 +54,8 @@ struct GridView: View {
         }
     }
 
-    /// What the tiles would have, with the keyboard too. They keep their sizes behind a window that is alone, as a
-    /// terminal's size is that of its session.
+    /// What the tiles would have. They keep their sizes behind a window that is alone, as a
+    /// terminal's size is that of its session. With the keyboard, `covered` has its height too.
     private func tileSpace(in size: CGSize) -> CGSize {
         CGSize(
             width: size.width - Self.margins.leading - Self.margins.trailing,
