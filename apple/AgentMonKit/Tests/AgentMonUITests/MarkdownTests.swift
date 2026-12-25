@@ -277,6 +277,28 @@ import Testing
         #expect(lines(String(repeating: ">", count: 40) + " a").map(\.indent) == [40])
     }
 
+    private func table(_ columns: Int, _ rows: Int) -> String {
+        String(repeating: "|a", count: columns) + "|\n" + String(repeating: "|-", count: columns) + "|\n"
+            + String(repeating: "|x\n", count: rows - 1)
+    }
+
+    /// A row can leave out its cells, so a short text can have very many.
+    @Test func aTableOfTooManyCellsIsShownAsItsSource() {
+        guard case .table(let rows) = blocks(table(50, 100)).first else {
+            Issue.record("5,000 are a table")
+            return
+        }
+        #expect(rows.count == 100 && rows[0].count == 50)
+
+        let text = table(50, 101), source = Block.code(language: nil, String(text.dropLast()))
+        #expect(blocks(text) == [source])
+        #expect(blocks(text + "|x", isBeingWritten: true) == [.code(language: nil, text + "|x")])
+        for (before, after) in [("Before\n\n", "\nAfter"), ("Before\nit\n", "\n\nAfter")] {
+            let shown = blocks(before + text + after)
+            #expect(shown.count == 3 && shown[1] == source)
+        }
+    }
+
     @Test func aLongTextIsQuick() {
         let part = """
             ## Heading

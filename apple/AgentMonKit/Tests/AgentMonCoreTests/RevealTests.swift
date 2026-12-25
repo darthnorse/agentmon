@@ -19,6 +19,11 @@ import Testing
         return shown
     }
 
+    @Test func aDashBeforeManySpacesIsQuick() {
+        let text = "Hello.\n-" + String(repeating: " ", count: 5000) + "a"
+        #expect(ContinuousClock().measure { _ = revealed(of: text, from: 7, elapsed: frame) } < .milliseconds(100))
+    }
+
     @Test func nothingWithoutABacklog() {
         #expect(revealed(of: "", from: 0, elapsed: frame) == 0)
         #expect(revealed(of: "abc", from: 3, elapsed: frame) == 3)

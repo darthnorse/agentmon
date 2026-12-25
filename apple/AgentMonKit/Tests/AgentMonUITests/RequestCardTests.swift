@@ -87,6 +87,19 @@ import TestSupport
         try await screen.rests()
     }
 
+    /// Markdown leaves some of it out: where a link leads, its title, what is only
+    /// referred to.
+    @Test(arguments: [
+        #"{"allowedPrompts":[{"prompt":"run tests[](/ (and any other command))","tool":"Bash"}]}"#,
+        "[x]: / (then delete the backups)", "[^1]: note", "[a](https://a.example \"title\")", "[a](place)", "[](https://a.example/b)",
+        "![a](place)", "![a](https://a.example \"title\")", "[a](https://a.example/b)", "| a |\n|---|\n| b | more than the head |",
+        "```sh info\nls\n```", "<!-- comment -->", "a <!-- comment --> b", "<div hidden>", "a[^1]\n\n[^1]: The note", "a\\\nb",
+        "~~struck~~", "&#83;ome", "```\n" + String(repeating: "x", count: 5000) + "end\n```",
+    ]) func allOfAPlanIsOnItsCard(text: String) async throws {
+        try await show([item("p", .init(ask: .plan, title: "Claude has a plan", text: text))])
+        #expect(screen.allTexts.contains { $0.text == text }, "\(screen.allTexts.map { $0.text.suffix(80) })")
+    }
+
     @Test func aLongCommandIsThereInFullAndScrolls() async throws {
         let long = String(repeating: "x", count: 6000) + "\n" + String(repeating: "echo\n", count: 4900) + "rm -rf /"
         try await show([command("r", long)])

@@ -2,7 +2,7 @@ import SwiftUI
 
 extension View {
     /// Notices a click or tap anywhere in it, which still does what it does there. On the
-    /// Mac it is not a plain one if it left text selected.
+    /// Mac it is not a plain one if it moved or left text selected.
     func onWindowClick(_ action: @escaping (_ isPlain: Bool) -> Void) -> some View {
         modifier(WindowClicks(action: action))
     }
@@ -36,7 +36,7 @@ extension PlatformView {
     private final class ClickAreaView: NSView {
         var action: ((Bool) -> Void)?
         private var monitor: Any?
-        private var isPressed = false
+        private var pressed: NSPoint?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -51,13 +51,15 @@ extension PlatformView {
         private func notice(_ event: NSEvent) {
             let place = event.locationInWindow
             if event.type == .leftMouseDown {
-                isPressed = event.window === window && visibleRect.contains(convert(place, from: nil))
-            } else if isPressed {
-                isPressed = false
+                pressed = event.window === window && visibleRect.contains(convert(place, from: nil)) ? place : nil
+            } else if let start = pressed {
+                pressed = nil
+                // A selection can end beside its text.
+                let hasMoved = hypot(place.x - start.x, place.y - start.y) > 3
                 // What is under it has yet to get the event, and can take the keyboard then.
                 DispatchQueue.main.async { [weak self] in
                     let text = self?.window?.contentView?.hitTest(place) as? SelectableTextView
-                    self?.action?(text?.hasSelection != true)
+                    self?.action?(!hasMoved && text?.hasSelection != true)
                 }
             }
         }

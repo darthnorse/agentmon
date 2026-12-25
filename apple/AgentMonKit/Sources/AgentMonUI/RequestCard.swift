@@ -30,13 +30,8 @@ struct RequestCard: View {
                 .font(.system(size: look.size, weight: .semibold))
                 .foregroundStyle(Palette.text)
                 .accessibilityAddTraits(.isHeader)
-            if let text = request.shown.text {
-                if request.ask == .plan {
-                    BlocksView(text: text, look: look).equatable()
-                } else {
-                    QuietText(text: text.unhidden(inProse: true), look: look)
-                }
-            }
+            // A plan too as it is written: Markdown leaves things out, such as where a link leads.
+            if let text = request.shown.text { QuietText(text: text.unhidden(inProse: true), look: look) }
             if request.command != nil || !request.changes.isEmpty { Subject(request: request, look: look).equatable() }
             if request.isTooLong {
                 QuietText(text: "This is too long to show here in full, so it can’t be allowed here.", look: look)
