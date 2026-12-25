@@ -33,11 +33,15 @@ import XCTest
         app.messageBox(of: talk).typeText("written here")
         app.buttons["Send to \(talk)"].tap()
         XCTAssertTrue(app.staticTexts["You: written here"].firstMatch.waitForExistence(timeout: 10))
+        // On the iPad the keyboard pushes the window's header out of sight.
+        app.start()
+        app.openConversation(talk)
 
         chooseWhenIdle("Open in terminal")
         XCTAssertTrue(app.terminal.waitForExistence(timeout: 30))
         app.terminal.tap()
         app.typeText("typed there\n")
+        app.hideKeyboard()
 
         chooseWhenIdle("Open as conversation")
         XCTAssertTrue(app.alerts["Open \(talk) as a conversation?"].waitForExistence(timeout: 10))
@@ -54,7 +58,7 @@ import XCTest
         XCTAssertTrue(waitUntil(timeout: 30) {
             app.header(of: talk).press(forDuration: 1)
             if button.waitForExistence(timeout: 2), button.isEnabled { return true }
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).tap()
             return false
         }, action)
         button.tap()
