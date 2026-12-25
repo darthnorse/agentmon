@@ -23,18 +23,16 @@ struct ModeMenu: View {
         }
     }
 
-    /// The last of these fills its width, which tells `MessageRows` that it is cut.
+    /// The last of these fills its width, which tells `MessageRows` that it is cut. Only
+    /// there the ring is gone, so that it first gets a row below the text.
     private func row(_ state: ConversationState, usage: [ConversationState.Limit]) -> some View {
         let labels = state.labels
         return ViewThatFits(in: .horizontal) {
             ForEach(labels, id: \.self) { label in
-                if !usage.isEmpty {
-                    HStack(spacing: 0) {
-                        menu(label, state)
-                        UsageRing(usage: usage)
-                    }
+                HStack(spacing: 0) {
+                    menu(label, state)
+                    if !usage.isEmpty { UsageRing(usage: usage) }
                 }
-                menu(label, state, usage: usage)
             }
             menu(labels.last!, state, usage: usage, fills: true)
         }

@@ -126,31 +126,46 @@
 
         private let week = ConversationState.Limit(window: .week, used: 71, resets: Int(Date.now.timeIntervalSince1970) + 9000)
 
-        /// What the row shows in each width, from wide to narrow.
-        private func forms() throws -> [String] {
-            var forms: [String] = []
-            for width in stride(from: 320, through: 60, by: -4) as StrideThrough<CGFloat> {
-                screen.show(ModeMenu(session: session, name: "api").environment(InputRouter()).frame(width: width))
-                let shown = try #require(screen.menuWidth) - 10
-                let label = (session.state?.labels ?? []).first {
-                    abs(($0 as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width - shown) < 2
-                }
-                let form = (label ?? "cut") + (screen.button(usageText(week)) == nil ? "" : " + ring")
-                if forms.last != form { forms.append(form) }
-            }
-            return forms
+        /// Whether the row shows this much in a width, with the ring if there are numbers.
+        private func shows(_ label: String, in width: CGFloat) throws -> Bool {
+            screen.show(ModeMenu(session: session, name: "api").environment(InputRouter()).frame(width: width))
+            #expect((screen.button(usageText(week)) != nil) == (session.state?.limits != nil))
+            return abs(try #require(screen.menuWidth) - self.width(label)) < 1
         }
 
-        @Test func theRingGoesFirstAndThenTheMode() throws {
+        private func width(_ label: String) -> CGFloat {
+            (label as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width + 10
+        }
+
+        /// It takes all there is then, and the numbers are in the menu.
+        private func isCut(in width: CGFloat) throws -> Bool {
+            screen.show(ModeMenu(session: session, name: "api").environment(InputRouter()).frame(width: width))
+            return screen.menuWidth == width && screen.button(usageText(week)) == nil
+        }
+
+        private let full = "Asks first · Opus · High", short = "Opus · High", unsafe = "Skips all checks · Opus · High"
+
+        @Test func theModeGoesFirstAndThenTheRing() throws {
             try report(effort: "high", limits: [week])
-            #expect(try forms() == [
-                "Asks first · Opus · High + ring", "Asks first · Opus · High", "Opus · High + ring", "Opus · High", "cut",
-            ])
+            let ring: CGFloat = 30
+            #expect(try shows(full, in: width(full) + ring + 2))
+            #expect(try shows(short, in: width(full) + ring - 2))
+            #expect(try shows(short, in: 160), "beside the text on an iPhone")
+            #expect(try shows(short, in: width(short) + ring + 2))
+            #expect(try isCut(in: (width(short) + ring - 2).rounded(.down)))
         }
 
         @Test func anUnsafeModeStays() throws {
             try report(mode: "skip", effort: "high", limits: [week])
-            #expect(try forms() == ["Skips all checks · Opus · High + ring", "Skips all checks · Opus · High", "cut"])
+            #expect(try shows(unsafe, in: width(unsafe) + 32))
+            #expect(try isCut(in: (width(unsafe) + 28).rounded(.down)))
+        }
+
+        @Test func withoutNumbersThereIsNoRing() throws {
+            try report(effort: "high")
+            #expect(try shows(full, in: width(full) + 2))
+            #expect(try shows(short, in: width(full) - 2))
+            #expect(try isCut(in: (width(short) - 2).rounded(.down)))
         }
 
         @Test func theRingSaysItsNumbersWhenPressed() async throws {
@@ -161,11 +176,6 @@
             defer { screen.close() }
             screen.press("\(usageText(week)), \(usageText(hours))")
             try await eventually { self.screen.popover != nil }
-        }
-
-        @Test func withoutNumbersThereIsNoRing() throws {
-            try report(effort: "high")
-            #expect(try forms() == ["Asks first · Opus · High", "Opus · High", "cut"])
         }
     }
 #endif
