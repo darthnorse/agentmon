@@ -65,6 +65,15 @@
             #expect(rows == ["✓ Plans only", "Asks first", "Skips all checks", "Skips too", "✓ Sonnet", "Opus"])
         }
 
+        @Test(arguments: [
+            ("claude-opus-5-6", "Opus 5.6"), ("claude-opus-5", "Opus 5"), ("claude-haiku-4-5-20251001", "Haiku 4.5"),
+            ("claude-opus-4-20250514", "Opus 4"), ("claude-sonnet-5-6[1m]", "Sonnet 5.6[1m]"),
+            ("claude-standin", "claude-standin"), ("gpt-6-luna", "gpt-6-luna"),
+        ])
+        func aFullNameIsShownInShort(id: String, name: String) {
+            #expect(modelName(id) == name)
+        }
+
         @Test func theCurrentOneIsNotSentAgain() throws {
             try report()
             try press("Asks first")
@@ -96,8 +105,8 @@
         @Test func aModelThatCannotBeChosenIsNamedAbove() throws {
             try report()
             #expect(screen.says("Model"))
-            try report(model: "claude-opus-1")
-            #expect(screen.says("Model: claude-opus-1"))
+            try report(model: "claude-opus-5-6")
+            #expect(screen.says("Model: Opus 5.6"))
             #expect(rows.suffix(2) == ["Sonnet", "Opus"])
         }
 

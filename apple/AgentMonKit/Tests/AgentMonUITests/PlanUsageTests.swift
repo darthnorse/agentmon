@@ -111,7 +111,7 @@ import TestSupport
     @Test func whatIsUnknownIsNotThere() {
         #expect(labels(effort: nil) == ["Asks first · Opus", "Opus"])
         #expect(labels(model: "") == ["Asks first"])
-        #expect(labels(model: "claude-opus-1") == ["Asks first · claude-opus-1 · High", "claude-opus-1 · High"])
+        #expect(labels(model: "claude-opus-5-6") == ["Asks first · Opus 5.6 · High", "Opus 5.6 · High"])
         #expect(labels(mode: "other") == [])
     }
 

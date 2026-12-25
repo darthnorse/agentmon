@@ -99,7 +99,7 @@ extension ConversationState {
     var labels: [String] {
         guard let mode = currentMode else { return [] }
         let effort = model.isEmpty ? nil : effort.map(effortName)
-        let rest = [currentModel?.name ?? model, effort ?? ""].filter { !$0.isEmpty }
+        let rest = [currentModel?.name ?? modelName(model), effort ?? ""].filter { !$0.isEmpty }
         let all = [[mode.name] + rest, rest].map { $0.joined(separator: " · ") }
         return mode.unsafe || rest.isEmpty ? [all[0]] : all
     }
@@ -107,7 +107,7 @@ extension ConversationState {
     /// The host can report the full name of a model, which is not among those to choose. The
     /// effort is here where it can't be chosen.
     fileprivate var modelTitle: String {
-        let title = currentModel == nil && !model.isEmpty ? "Model: \(model)" : "Model"
+        let title = currentModel == nil && !model.isEmpty ? "Model: \(modelName(model))" : "Model"
         guard let effort, currentModel?.efforts?.isEmpty != false else { return title }
         return "\(title) · \(effortName(effort))"
     }
@@ -115,4 +115,11 @@ extension ConversationState {
 
 func effortName(_ effort: String) -> String {
     effort == "xhigh" ? "Extra high" : effort.prefix(1).uppercased() + effort.dropFirst()
+}
+
+/// "Opus 5.6" for claude-opus-5-6, also with a date behind it. Any other id is shown as it is.
+func modelName(_ id: String) -> String {
+    id.replacing(/^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(?=$|\[)/) { match in
+        "\(match.1.capitalized) \(match.2)" + (match.3.map { ".\($0)" } ?? "")
+    }
 }
