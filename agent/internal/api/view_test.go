@@ -476,15 +476,16 @@ func TestWhatWasChosenForCodexSurvivesAVisitWithoutAMessage(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			h := newViewHost(t)
-			id := talked(h.converse("codex", conversation.Start{Model: "codex-small"})).Now().ID
+			id := talked(h.converse("codex", conversation.Start{Model: "codex-small", Mode: "never/danger-full-access"})).Now().ID
 			a := h.connect()
 			a.Tell(conversation.FromApp{T: "effort", Value: "low"})
-			a.Until("the effort", func() bool { return a.State.Effort == "low" })
+			a.Tell(conversation.FromApp{T: "mode", Value: "plan"})
+			a.Until("both", func() bool { return a.State.Effort == "low" && a.State.Mode == "plan" })
 			h.switched(toTerminal)
 			h.untilShown("resume " + id)
 			meanwhile(h)
 			h.switched(stopForAConversation)
-			if now := h.connect().Now(); now.ID != id || now.Model != "codex-small" || now.Effort != "low" {
+			if now := h.connect().Now(); now.ID != id || now.Model != "codex-small" || now.Effort != "low" || now.Mode != "plan" {
 				t.Errorf("started %+v", now.Start)
 			}
 		})

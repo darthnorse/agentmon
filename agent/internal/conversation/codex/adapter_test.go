@@ -779,6 +779,18 @@ func TestPlanningDoesNotSkipTheChecks(t *testing.T) {
 	}
 }
 
+func TestPlanningGoesOnSafelyInAThreadThatSkippedTheChecks(t *testing.T) {
+	live := standinWithLog(t, conversation.Start{Mode: SkipsChecks})
+	live.Said("hello")
+	live.adapter.Close()
+
+	resumed := open(t, conversationtest.Codex, conversation.Start{ID: live.Now().ID, Folder: live.Folder, Mode: plansOnly})
+	resumed.Said("hello")
+	if got := resumed.overrides(2)[1]; !strings.Contains(got, `"approvalPolicy":"on-request"`) || !strings.Contains(got, `"type":"workspaceWrite"`) || resumed.Now().Mode != plansOnly {
+		t.Errorf("in %s the turn started with %s", resumed.Now().Mode, got)
+	}
+}
+
 func TestWhatIsChosenInATurnAppliesLater(t *testing.T) {
 	for kind, value := range map[string]string{"mode": SkipsChecks, "model": "codex-small", "effort": "high", "mode ": "plan"} {
 		t.Run(kind+" "+value, func(t *testing.T) {

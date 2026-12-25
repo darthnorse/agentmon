@@ -440,10 +440,14 @@ func stampState(m *state.Machine, target string, sessions []shared.Session, conv
 	}
 	for i := range sessions {
 		sessions[i].State = m.Rollup(target, sessionPaneIDs(sessions[i]))
-		if _, start, err := conversations.fromTerminal(m, target, sessions[i]); err != nil {
+		pane, start, err := conversations.fromTerminal(m, target, sessions[i])
+		if err != nil {
 			sessions[i].WhyNot = err.Error()
-		} else {
-			sessions[i].CanConverse, sessions[i].Mode = true, claude.ModeName(start.Mode)
+			continue
+		}
+		sessions[i].CanConverse = true
+		if pane.Command == "claude" {
+			sessions[i].Mode = claude.ModeName(start.Mode)
 		}
 	}
 }

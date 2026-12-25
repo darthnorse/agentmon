@@ -200,13 +200,10 @@ func (c Conversations) fromTerminal(m *state.Machine, target string, session sha
 	if known.ID == "" || agents[pane.Command].startIsHeard && !known.Heard {
 		return shared.Pane{}, conversation.Start{}, errUnknownID
 	}
-	if agents[pane.Command].asksFirst == "" {
-		known.Mode = ""
-		if known.Heard {
-			// Codex has kept both with the message, and only gives back an effort when
-			// it is not told a model. Its hooks don't tell the effort.
-			known.Model, known.Effort = "", ""
-		}
+	if agents[pane.Command].asksFirst == "" && known.Heard {
+		// Codex has kept all three with the message, and only gives back an effort when
+		// it is not told a model. Its hooks don't tell the effort, nor its own mode.
+		known.Mode, known.Model, known.Effort = "", "", ""
 	}
 	return pane, conversation.Start{ID: known.ID, Folder: pane.Cwd, Model: known.Model, Mode: known.Mode, Effort: known.Effort}, nil
 }
