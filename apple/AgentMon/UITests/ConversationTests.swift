@@ -112,7 +112,7 @@ import XCTest
     func testATerminalSaysWhyItCantBeAConversation() {
         app.launchSignedIn()
         app.openSession(Hub.claude)
-        app.header(of: Hub.claude).press(forDuration: 1)
+        app.openMenu(of: Hub.claude)
         let item = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Open as conversation'")).firstMatch
         XCTAssertTrue(item.waitForExistence(timeout: 5))
         XCTAssertFalse(item.isEnabled)
@@ -151,7 +151,7 @@ import XCTest
     private func chooseWhenIdle(_ action: String) {
         let button = app.buttons[action].firstMatch
         XCTAssertTrue(waitUntil(timeout: 30) {
-            app.header(of: talk).press(forDuration: 1)
+            app.openMenu(of: talk)
             if button.waitForExistence(timeout: 2), button.isEnabled { return true }
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).tap()
             return false

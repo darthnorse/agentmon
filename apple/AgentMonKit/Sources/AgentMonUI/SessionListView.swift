@@ -9,16 +9,18 @@ struct SessionListView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Text("Sessions")
-                        .textSize(32, weight: .bold, design: .rounded)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                    Spacer()
-                    NewSessionButton()
-                    AppMenu(app: app).limitsTextSize()
+                if !hasSystemBar {
+                    HStack {
+                        Text("Sessions")
+                            .textSize(32, weight: .bold, design: .rounded)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                        Spacer()
+                        NewSessionButton()
+                        AppMenu(app: app).limitsTextSize()
+                    }
+                    .padding(.bottom, 8)
                 }
-                .padding(.bottom, 8)
 
                 if fleet.isOffline {
                     Label("Offline. Showing the last known sessions.", systemImage: "wifi.slash")
@@ -62,6 +64,13 @@ struct SessionListView: View {
         .swipeActionsContainer()
         .foregroundStyle(Palette.text)
         .background(Palette.background)
+        .largeTitle("Sessions")
+        .systemBar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                NewSessionButton()
+                AppMenu(app: app)
+            }
+        }
         .onChange(of: workspace.longestBlocked.flatMap { $0.pane.size == nil ? nil : $0.ref }, initial: true) {
             workspace.preview = $1
         }

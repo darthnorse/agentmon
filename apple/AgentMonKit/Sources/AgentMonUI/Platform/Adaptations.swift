@@ -31,14 +31,6 @@ import SwiftUI
 #endif
 
 extension View {
-    func underTitleBar() -> some View {
-        #if os(macOS)
-            ignoresSafeArea(.container, edges: .top)
-        #else
-            self
-        #endif
-    }
-
     /// A Mac sheet is only as large as its content says.
     func sheetSize(isTall: Bool) -> some View {
         #if os(macOS)

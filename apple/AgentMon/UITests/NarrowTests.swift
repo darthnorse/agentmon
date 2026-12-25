@@ -76,6 +76,22 @@ import XCTest
         XCTAssertTrue(waitUntil { app.buttons["\(Hub.others[3]), Unknown, devhost"].isSelected })
     }
 
+    func testALongNameFitsItsTab() throws {
+        try start()
+        for session in Hub.others.prefix(3) {
+            app.openSession(session)
+            app.goHome()
+        }
+        app.openConversation(Hub.longName)
+        let bar = app.descendants(matching: .any)["Open sessions"].firstMatch.frame
+        let tab = app.header(of: Hub.longName)
+        XCTAssertTrue(waitUntil { tab.frame.minX >= bar.minX - 1 && tab.frame.maxX <= bar.maxX + 1 }, "\(tab.frame) in \(bar)")
+        XCTAssertTrue(tab.isSelected)
+        app.buttons["Session"].firstMatch.tap()
+        app.buttons["Close tab"].firstMatch.tap()
+        XCTAssertTrue(waitUntil { !app.isOpen(Hub.longName) })
+    }
+
     func testFoldingKeepsTheDraftAndTheSession() throws {
         try start()
         guard let hinge = XCUIDevice.shared.hinge else { throw XCTSkip("no hinge") }
@@ -87,7 +103,7 @@ import XCTest
         box.typeText("half")
         for round in 1...5 {
             hinge.angle = .pi
-            XCTAssertTrue(app.buttons["Focus"].waitForExistence(timeout: 5), "round \(round)")
+            XCTAssertTrue(app.buttons["Layout"].waitForExistence(timeout: 5), "round \(round)")
             XCTAssertEqual(box.value as? String, "half")
             hinge.angle = 0
             XCTAssertTrue(app.buttons["All sessions"].waitForExistence(timeout: 5), "round \(round)")

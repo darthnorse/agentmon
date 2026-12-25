@@ -43,9 +43,11 @@ import TestSupport
 
     // MARK: What is on screen
 
-    private func open(_ items: [Item], earlier: Bool = false) async throws {
+    /// - Parameter bar: The height of one that the list goes on behind.
+    private func open(_ items: [Item], earlier: Bool = false, bar: Double = 0) async throws {
         session.role = .visible
-        screen.show(MessageList(session: session, fontSize: 15).environment(InputRouter()))
+        screen.resize(height: 600 + bar)
+        screen.show(MessageList(session: session, fontSize: 15).behindBar(bar).environment(InputRouter()))
         state(items: items, earlier: earlier)
         try await screen.rests()
     }
@@ -63,8 +65,8 @@ import TestSupport
         return text.prefix { $0 != "." } + "."
     }
 
-    @Test func itOpensAtTheLatest() async throws {
-        try await open(messages(0..<100))
+    @Test(arguments: [0.0, 90]) func itOpensAtTheLatest(bar: Double) async throws {
+        try await open(messages(0..<100), bar: bar)
         expectTheEnd()
         #expect(place("Message 99.") != nil)
     }
@@ -185,8 +187,8 @@ import TestSupport
     }
 
     /// They were asked for before, and the reader has not scrolled.
-    @Test(arguments: [4, 9, 15]) func olderMessagesLeaveAnOpenedActivityInView(count: Int) async throws {
-        try await open(messages(1..<count) + [output(80)], earlier: true)
+    @Test(arguments: [4, 9, 15], [0.0, 90]) func olderMessagesLeaveAnOpenedActivityInView(count: Int, bar: Double) async throws {
+        try await open(messages(1..<count) + [output(80)], earlier: true, bar: bar)
         #expect(asked == ["m1"])
         session.opened = ["s"]
         try await screen.rests()
@@ -199,8 +201,8 @@ import TestSupport
         #expect(asked == ["m1"])
     }
 
-    @Test func whatIsReadStaysWhileTextComesBelow() async throws {
-        try await open(messages(0..<100))
+    @Test(arguments: [0.0, 90]) func whatIsReadStaysWhileTextComesBelow(bar: Double) async throws {
+        try await open(messages(0..<100), bar: bar)
         try await screen.scroll(up: 1200)
         let reading = try reading()
         let before = place(reading)
@@ -302,8 +304,8 @@ import TestSupport
         expectTheEnd()
     }
 
-    @Test(arguments: [100.0, 300]) func butNotOnceOneHasScrolledUp(up: Double) async throws {
-        try await open(messages(0..<30))
+    @Test(arguments: [100.0, 300], [0.0, 90]) func butNotOnceOneHasScrolledUp(up: Double, bar: Double) async throws {
+        try await open(messages(0..<30), bar: bar)
         let before = try #require(place("Message 28."))
         try await screen.drag(up: up) {
             receive(.item(message(30)))
@@ -325,8 +327,8 @@ import TestSupport
         expectTheEnd()
     }
 
-    @Test func reachingTheTopAsksForEachBatchOnce() async throws {
-        try await open(messages(300..<400), earlier: true)
+    @Test(arguments: [0.0, 90]) func reachingTheTopAsksForEachBatchOnce(bar: Double) async throws {
+        try await open(messages(300..<400), earlier: true, bar: bar)
         #expect(asked == [])
         try await screen.scrollToTop()
         #expect(asked == ["m300"])
@@ -443,8 +445,10 @@ import TestSupport
         panes = try OpenPanes(conversations: [talk], terminals: [shell], settings: app.settings)
     }
 
-    private func show(_ items: [Item]) async throws {
-        screen.show(ConversationView(app: app, workspace: workspace, session: workspace.conversation(for: talk)!).environment(InputRouter()))
+    private func show(_ items: [Item], bar: Double = 0) async throws {
+        screen.show(
+            ConversationView(app: app, workspace: workspace, session: workspace.conversation(for: talk)!)
+                .behindBar(bar).environment(InputRouter()))
         state(.idle, items)
         try await screen.rests()
     }
@@ -562,8 +566,8 @@ import TestSupport
     }
 
     #if os(macOS)
-        @Test func latestShowsAwayFromTheEndAndGoesThere() async throws {
-            try await show((0..<100).map { Item(id: "m\($0)", kind: .text, text: "Message \($0).") })
+        @Test(arguments: [0.0, 90]) func latestShowsAwayFromTheEndAndGoesThere(bar: Double) async throws {
+            try await show((0..<100).map { Item(id: "m\($0)", kind: .text, text: "Message \($0).") }, bar: bar)
             #expect(screen.button("Latest") == nil)
             try await screen.scroll(up: 1200)
             try await eventually { self.screen.button("Latest") != nil }
@@ -703,6 +707,8 @@ private struct AboveABox: View {
             elements(in: other ?? window).first { $0.accessibilityRole?() == .button && $0.accessibilityLabel?() == label }
         }
 
+        var menuCount: Int { elements.count { $0.accessibilityRole?() == .menuButton } }
+
         func works(_ button: String) -> Bool { self.button(button)?.isAccessibilityEnabled?() == true }
         func press(_ button: String) { _ = self.button(button)?.accessibilityPerformPress?() }
 
@@ -754,6 +760,7 @@ private struct AboveABox: View {
 
         private var scrollView: NSScrollView { all(NSScrollView.self, in: window.contentView!)[isInGrid ? 1 : 0] }
         fileprivate var offset: CGFloat { scrollView.documentVisibleRect.minY }
+        fileprivate var top: CGFloat { -scrollView.contentInsets.top }
         fileprivate var sideways: CGFloat { scrollView.documentVisibleRect.minX }
         var height: CGFloat { scrollView.frame.height }
         var contentHeight: CGFloat { scrollView.documentView!.frame.height }
@@ -789,8 +796,8 @@ private struct AboveABox: View {
             let center = NotificationCenter.default
             let scrollView = scrollView
             center.post(name: NSScrollView.willStartLiveScrollNotification, object: scrollView)
-            for _ in 0..<Int(distance / 60) where offset > 0 {
-                scrollView.contentView.scroll(to: NSPoint(x: 0, y: max(0, offset - 60)))
+            for _ in 0..<Int(distance / 60) where offset > top {
+                scrollView.contentView.scroll(to: NSPoint(x: 0, y: max(top, offset - 60)))
                 scrollView.reflectScrolledClipView(scrollView.contentView)
                 center.post(name: NSScrollView.didLiveScrollNotification, object: scrollView)
                 try await Task.sleep(for: .milliseconds(1))
@@ -826,6 +833,7 @@ private struct AboveABox: View {
 
         private var scrollView: UIScrollView { all(UIScrollView.self, in: window).filter { !($0 is UITextView) }[isInGrid ? 1 : 0] }
         fileprivate var offset: CGFloat { scrollView.contentOffset.y }
+        fileprivate var top: CGFloat { -scrollView.adjustedContentInset.top }
         fileprivate var sideways: CGFloat { scrollView.contentOffset.x }
         var height: CGFloat { scrollView.frame.height }
         var contentHeight: CGFloat { scrollView.contentSize.height }
@@ -858,8 +866,8 @@ private struct AboveABox: View {
         func scroll(up distance: CGFloat) async throws {
             let scrollView = scrollView
             scrollView.delegate?.scrollViewWillBeginDragging?(scrollView)
-            for _ in 0..<Int(distance / 60) where offset > 0 {
-                scrollView.contentOffset.y = max(0, offset - 60)
+            for _ in 0..<Int(distance / 60) where offset > top {
+                scrollView.contentOffset.y = max(top, offset - 60)
                 try await Task.sleep(for: .milliseconds(1))
             }
             scrollView.delegate?.scrollViewDidEndDragging?(scrollView, willDecelerate: false)
@@ -887,7 +895,7 @@ extension ListScreen {
     var endsAbove: CGFloat { height - (allTexts.map(\.bottom).max() ?? -.infinity) }
 
     func scrollToTop() async throws {
-        while offset > 0 { try await scroll(up: 6000) }
+        while offset > top { try await scroll(up: 6000) }
     }
 
     /// Once nothing has moved for a while.

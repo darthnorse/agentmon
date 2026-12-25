@@ -91,16 +91,18 @@ import XCTest
             XCTAssertTrue(waitUntil { !app.buttons["Sign out"].exists })
             type("e", reaches: session, "menu")
 
-            app.header(of: session).press(forDuration: 1)
+            app.openMenu(of: session)
             app.buttons["Kill"].firstMatch.tap()
             XCTAssertTrue(app.alerts.buttons["Cancel"].waitForExistence(timeout: 5))
             app.alerts.buttons["Cancel"].tap()
             XCTAssertTrue(waitUntil { app.alerts.count == 0 })
             type("f", reaches: session, "alert")
 
-            for button in ["Maximize \(session)", "Back to the grid", "Focus", "Grid"] {
-                app.buttons[button].tap()
-                type("g", reaches: session, button)
+            app.buttons["Maximize \(session)"].tap()
+            type("g", reaches: session, "maximized")
+            for arrangement in ["Grid", "Focus", "Grid"] {
+                app.arrange(as: arrangement)
+                type("h", reaches: session, arrangement)
             }
         }
     }
@@ -167,7 +169,7 @@ import XCTest
 
         // On "wrote".
         text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 40, dy: 10)).doubleTap()
-        XCTAssertTrue(waitUntil { app.row(talk).isSelected })
+        XCTAssertTrue(waitUntil { app.isActive(talk) })
         let before = Hub.received(by: shell).count
         let copy = app.descendants(matching: .any)["Copy"].firstMatch
         XCTAssertTrue(copy.waitForExistence(timeout: 5))
@@ -238,7 +240,7 @@ import XCTest
             connectHardwareKeyboard()
             app.buttons["Done"].tap()
             XCTAssertTrue(waitUntil { !app.buttons["Done"].exists })
-            XCTAssertTrue(app.row(session).isSelected, "\(session) was selected")
+            XCTAssertTrue(app.isActive(session), "\(session) was selected")
             type("a", reaches: session, "\(session)")
         }
     }

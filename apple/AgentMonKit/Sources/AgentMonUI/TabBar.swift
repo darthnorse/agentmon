@@ -6,12 +6,15 @@ struct TabBar: View {
     let app: AppModel
     let workspace: Workspace
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    @State private var width = CGFloat.infinity
 
     var body: some View {
         ScrollViewReader { bar in
             ScrollView(.horizontal) {
                 HStack(spacing: 0) {
-                    ForEach(workspace.open, id: \.self) { Tab(app: app, workspace: workspace, ref: $0) }
+                    ForEach(workspace.open, id: \.self) { ref in
+                        AtMost(width: width) { Tab(app: app, workspace: workspace, ref: ref) }.id(ref)
+                    }
                 }
                 .padding(.trailing, 10)
             }
@@ -19,6 +22,7 @@ struct TabBar: View {
             .scrollDisabled(true)
             // Or it runs on under the Duo's camera.
             .clipped()
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $1 }
             .contentShape(.rect)
             .highPriorityGesture(
                 DragGesture(minimumDistance: 20).onEnded { drag in
@@ -33,6 +37,20 @@ struct TabBar: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Open sessions")
         .limitsTextSize()
+    }
+}
+
+/// A long name is shortened, as centred in the bar it would lose its status and its end.
+private struct AtMost: Layout {
+    let width: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let ideal = subviews[0].sizeThatFits(.unspecified)
+        return ideal.width <= width ? ideal : subviews[0].sizeThatFits(ProposedViewSize(width: width, height: nil))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
 
@@ -57,12 +75,8 @@ private struct Tab: View {
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)
-        .openSessionMenu(app, workspace, ref) {
-            Button("Close tab", systemImage: "xmark") { workspace.close(ref) }
-            if let row = app.fleet?.row(for: ref) { SessionActions(row: row) }
-        }
+        .contextMenu { SessionMenu(app: app, workspace: workspace, ref: ref, closing: "Close tab") }
         .accessibilityLabel(sessionLabel(name, state, host: app.host(of: ref)))
         .accessibilityAddTraits(isActive ? .isSelected : [])
-        .id(ref)
     }
 }

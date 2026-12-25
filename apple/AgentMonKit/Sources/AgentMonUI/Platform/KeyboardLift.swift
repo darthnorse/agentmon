@@ -15,6 +15,8 @@ func keyboardLift(container: CGRect, keyboard: CGRect?) -> CGFloat {
 /// Tells its content how far to move up for the keyboard. The content keeps its
 /// size, so that showing the keyboard never resizes a session.
 struct KeyboardLifted<Content: View>: View {
+    /// Else the content can be seen behind the bar above it.
+    var isClipped = true
     @ViewBuilder let content: (CGFloat) -> Content
     @State private var lift: CGFloat = 0
 
@@ -26,14 +28,34 @@ struct KeyboardLifted<Content: View>: View {
             // knows nothing of the keyboard on screen.
             VStack(spacing: 0) { content(lift) }
                 .background { KeyboardReader(lift: $lift) }
-                .clipped()
+                .clipShape(Rectangle().inset(by: isClipped ? 0 : -1000))
                 .ignoresSafeArea(.keyboard)
         #endif
     }
 }
 
+/// The room for windows. A single conversation goes on behind the bar, up to the screen's
+/// edge.
+struct WindowSpace<Content: View>: View {
+    let workspace: Workspace
+    /// Gets how far the keyboard covers it, and how much of its top is behind the bar.
+    @ViewBuilder let content: (_ lift: CGFloat, _ bar: CGFloat) -> Content
+
+    var body: some View {
+        let isBehindBar = workspace.showsOneConversation
+        KeyboardLifted(isClipped: !isBehindBar) { lift in
+            GeometryReader { space in
+                content(lift, isBehindBar ? space.safeAreaInsets.top : 0)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .ignoresSafeArea(.container, edges: isBehindBar ? .top : [])
+            }
+        }
+    }
+}
+
 /// Moves the windows up only as far as the active one needs, and never so far that
-/// the cursor of a terminal leaves the screen.
+/// the cursor of a terminal leaves the screen. A single conversation gets shorter instead,
+/// so that its messages stay behind the bar.
 struct LiftedForActive: ViewModifier {
     let lift: CGFloat
     /// The room between the active window and the keyboard's side of the screen.
@@ -47,7 +69,8 @@ struct LiftedForActive: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-            .offset(y: -max(0, distance - spaceBelow))
+            .padding(.bottom, workspace.showsOneConversation ? lift : 0)
+            .offset(y: workspace.showsOneConversation ? 0 : -max(0, distance - spaceBelow))
     }
 
     private var distance: CGFloat {

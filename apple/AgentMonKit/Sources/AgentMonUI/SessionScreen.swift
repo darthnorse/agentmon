@@ -8,24 +8,40 @@ struct SessionScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Button { workspace.presentation = .narrowHome } label: { Image(systemName: "chevron.left") }
-                    .buttonStyle(RoundButtonStyle())
-                    .accessibilityLabel("All sessions")
-                TabBar(app: app, workspace: workspace)
+            if !hasSystemBar {
+                HStack(spacing: 6) {
+                    backButton
+                    TabBar(app: app, workspace: workspace)
+                }
+                .padding(.leading, 10)
+                .padding(.vertical, 7)
+                .background(Palette.background)
+                .zIndex(1)
             }
-            .padding(.leading, 10)
-            .padding(.vertical, 7)
-            .background(Palette.background)
-            .zIndex(1)
 
-            KeyboardLifted { lift in
+            WindowSpace(workspace: workspace) { lift, bar in
                 SessionWindow(app: app, workspace: workspace, ref: ref)
+                    .behindBar(bar)
                     .id(ref)
                     .modifier(LiftedForActive(lift: lift, workspace: workspace))
             }
         }
-        .foregroundStyle(Palette.text)
         .background(Palette.background)
+        .systemBar {
+            ToolbarItem(placement: .cancellationAction) { backButton }
+            ToolbarItem(placement: .principal) {
+                TabBar(app: app, workspace: workspace).frame(maxWidth: .infinity)
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Menu("Session", systemImage: "ellipsis") {
+                    SessionMenu(app: app, workspace: workspace, ref: ref, closing: "Close tab")
+                }
+            }
+        }
+        .foregroundStyle(Palette.text)
+    }
+
+    private var backButton: some View {
+        Button("All sessions", systemImage: "chevron.left") { workspace.presentation = .narrowHome }.barButtonStyle()
     }
 }
