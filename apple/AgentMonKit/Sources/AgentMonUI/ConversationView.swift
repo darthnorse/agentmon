@@ -13,6 +13,7 @@ struct ConversationView: View {
             MessageList(session: session, fontSize: app.settings.conversationFontSize)
                 .overlay { PaneCondition(phase: session.phase, onClose: onClose) }
                 .id(ObjectIdentifier(session))
+                .overlay(alignment: .bottom) { CommandList(choices: CommandChoices(workspace: workspace, ref: session.ref)) }
             Composer(app: app, workspace: workspace, session: session)
         }
         .onFileDrop { workspace.attach($0, to: session.ref) }

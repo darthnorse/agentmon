@@ -105,6 +105,9 @@ struct TextChange {
     private var added: Int { text.utf16.count - range.length }
 }
 
+/// What a list above the box is used with, beside Return and Esc.
+enum ListKey { case up, down, tab }
+
 struct ComposerField {
     let host: ComposerHost
     let draft: Binding<String>
@@ -114,6 +117,8 @@ struct ComposerField {
     let onFocus: () -> Void
     let onSend: () -> Void
     let onEscape: () -> Void
+    /// False if the key is left to the text view.
+    let onListKey: (ListKey) -> Bool
     let onFiles: ([IncomingFile]) -> Void
     @Environment(InputRouter.self) private var router
 
@@ -122,6 +127,7 @@ struct ComposerField {
         view.onFocus = onFocus
         view.onSend = onSend
         view.onEscape = onEscape
+        view.onListKey = onListKey
         view.onFiles = onFiles
         view.use(.systemFont(ofSize: fontSize))
         view.name(label, identifier: identifier)
@@ -220,6 +226,7 @@ extension MessageTextView {
         var onChange: (() -> Void)?
         var onSend: (() -> Void)?
         var onEscape: (() -> Void)?
+        var onListKey: ((ListKey) -> Bool)?
         var onFiles: (([IncomingFile]) -> Void)?
         var onFocus: (() -> Void)?
         /// The window's own would undo what was typed into another box.
@@ -284,6 +291,8 @@ extension MessageTextView {
             edits.removeAllActions()
         }
 
+        func moveToEnd() { setSelectedRange(NSRange(location: string.utf16.count, length: 0)) }
+
         override var undoManager: UndoManager? { edits }
 
         // The window answers the menu otherwise, and only knows its own.
@@ -321,6 +330,8 @@ extension MessageTextView {
                 onSend?()
             } else if event.charactersIgnoringModifiers == "\u{1b}", isPlain {
                 onEscape?()
+            } else if isPlain, let key = event.listKey, onListKey?(key) == true {
+                return
             } else {
                 super.keyDown(with: event)
             }
@@ -345,6 +356,17 @@ extension MessageTextView {
         }
     }
 
+    extension NSEvent {
+        fileprivate var listKey: ListKey? {
+            switch specialKey {
+            case .upArrow: .up
+            case .downArrow: .down
+            case .tab: .tab
+            default: nil
+            }
+        }
+    }
+
     extension NSFont {
         var lineHeight: CGFloat { (ascender - descender + leading).rounded(.up) }
     }
@@ -361,6 +383,7 @@ extension MessageTextView {
         var onChange: (() -> Void)?
         var onSend: (() -> Void)?
         var onEscape: (() -> Void)?
+        var onListKey: ((ListKey) -> Bool)?
         var onFiles: (([IncomingFile]) -> Void)?
         var onFocus: (() -> Void)?
 
@@ -407,6 +430,8 @@ extension MessageTextView {
             undoManager?.removeAllActions()
         }
 
+        func moveToEnd() { selectedRange = NSRange(location: text.utf16.count, length: 0) }
+
         func textViewDidChange(_: UITextView) { onChange?() }
 
         override func becomeFirstResponder() -> Bool {
@@ -437,7 +462,20 @@ extension MessageTextView {
             case .esc: onEscape?()
             case nil where key.keyCode == .keyboardEscape: onEscape?()
             case nil where key.charactersIgnoringModifiers == "\r" && isPlain: onSend?()
+            case nil where key.listKey.map { onListKey?($0) == true } == true: break
             default: super.pressesBegan(presses, with: event)
+            }
+        }
+    }
+
+    extension UIKey {
+        fileprivate var listKey: ListKey? {
+            guard modifierFlags.isDisjoint(with: [.shift, .control, .alternate, .command]) else { return nil }
+            return switch keyCode {
+            case .keyboardUpArrow: .up
+            case .keyboardDownArrow: .down
+            case .keyboardTab: .tab
+            default: nil
             }
         }
     }

@@ -42,11 +42,14 @@ import TestSupport
         for ref in [one, two] { try report("idle", ref) }
     }
 
-    private func report(_ status: String, _ ref: PaneRef, mode: String = "Plans only") throws {
+    private func report(
+        _ status: String, _ ref: PaneRef, mode: String = "Plans only", commands: [String] = []
+    ) throws {
+        let commands = commands.map { #"{"name":"\#($0)","detail":"","hint":""}"# }.joined(separator: ",")
         let state = #"""
             {"t":"state","version":1,"agent":"claude","id":"a","folder":"/","model":"m","mode":"plan","status":"\#(status)",
             "since":0,"turns":0,"changes":0,"endedBecause":"","models":[{"id":"m","name":"Opus","detail":""}],
-            "modes":[{"id":"plan","name":"\#(mode)","unsafe":false}],"commands":[],"tasks":[]}
+            "modes":[{"id":"plan","name":"\#(mode)","unsafe":false}],"commands":[\#(commands)],"tasks":[]}
             """#
         connections.made[ref]?.onEvent?(.message(try #require(IncomingMessage(state))))
     }
@@ -186,6 +189,141 @@ import TestSupport
             #expect(sent(one) == ["stop"])
         }
     #endif
+
+    // MARK: Commands
+
+    private func showCommands(_ status: String = "idle") throws {
+        for ref in [one, two] { try report(status, ref, commands: ["compact", "review-pr", "review"]) }
+        showGrid()
+    }
+
+    private func offered(_ ref: PaneRef) -> [String] {
+        CommandChoices(workspace: workspace, ref: ref).commands.map(\.name)
+    }
+
+    @Test(arguments: ["\r", "\t"])
+    func returnAndTabWriteTheSelectedCommand(key: String) throws {
+        try showCommands()
+        box(one).type("/")
+        #expect(offered(one) == ["compact", "review-pr", "review"])
+        #expect(offered(two) == [])
+        for (pressed, name) in [(up, "compact"), (down, "review-pr"), (down, "review"), (down, "review"), (up, "review-pr")] {
+            box(one).press(pressed)
+            #expect(CommandChoices(workspace: workspace, ref: one).selected?.name == name)
+        }
+        box(one).press(key)
+        #expect(box(one).text == "/review-pr ")
+        box(one).type("12")
+        #expect(draft(one) == "/review-pr 12")
+        #expect(offered(one) == [])
+        #expect(sent(one) == [])
+        box(one).press("\r")
+        #expect(sent(one) == ["/review-pr 12"])
+        #expect(draft(two) == "" && sent(two) == [])
+    }
+
+    @Test func aNameInFullIsSentUnlessAnotherWasSelected() throws {
+        try showCommands()
+        box(one).type("/review")
+        #expect(offered(one) == ["review", "review-pr"])
+        box(one).press("\r")
+        #expect(sent(one) == ["/review"])
+        try confirm(one)
+        host(one).sync()
+        box(one).type("/review")
+        box(one).press(down)
+        box(one).press("\r")
+        #expect(draft(one) == "/review-pr ")
+        #expect(sent(one) == ["/review"])
+        box(two).type("/compact")
+        workspace.activate(two)
+        box(two).press("\t")
+        #expect(draft(two) == "/compact ")
+        #expect(sent(two) == [])
+    }
+
+    @Test func theFirstIsSelectedAgainAfterMoreIsTyped() throws {
+        try showCommands()
+        box(one).type("/")
+        box(one).press(down)
+        box(one).press(down)
+        box(one).type("r")
+        box(one).press("\r")
+        #expect(draft(one) == "/review-pr ")
+    }
+
+    @Test func escapeClosesTheListBeforeItStopsTheAgent() throws {
+        try showCommands("working")
+        box(one).type("/re")
+        box(one).press("\u{1b}")
+        #expect(offered(one) == [])
+        #expect(sent(one) == [])
+        box(one).press("\u{1b}")
+        #expect(sent(one) == ["stop"])
+        box(one).type("v")
+        #expect(offered(one) == ["review-pr", "review"])
+        box(one).press("\u{1b}")
+        box(one).press("\r")
+        #expect(sent(one) == ["stop", "/rev"])
+    }
+
+    @Test func theCursorIsBehindTheCommand() throws {
+        try showCommands()
+        box(one).type("/co")
+        box(one).selection = NSRange(location: 1, length: 0)
+        box(one).press("\r")
+        #expect(box(one).selection == NSRange(location: 9, length: 0))
+        box(one).takeBack()
+        #expect(box(one).text == "/compact ")
+        #expect(draft(one) == "/compact ")
+    }
+
+    @Test func aCommandCanBeTappedWhileAWordIsComposed() throws {
+        try showCommands()
+        box(one).type("/")
+        box(one).compose("co")
+        let choices = CommandChoices(workspace: workspace, ref: one)
+        choices.choose(try #require(choices.commands.first))
+        #expect(!box(one).isComposing)
+        #expect(box(one).text == "/compact ")
+        #expect(draft(one) == "/compact ")
+    }
+
+    @Test func onlyTheActiveWindowOffersCommands() throws {
+        try showCommands()
+        box(one).type("/")
+        workspace.activate(two)
+        #expect(offered(one) == [])
+        workspace.activate(one)
+        #expect(offered(one).count == 3)
+    }
+
+    /// The list would cover the request, which Cmd+Return allows.
+    @Test func noCommandsWhileARequestWaits() throws {
+        try showCommands("waiting")
+        box(one).type("/re")
+        #expect(offered(one).count == 2)
+        let request = Item.Request(ask: .command, title: "Run", choices: [.init(id: "allow", label: "Allow", detail: "")])
+        var item = Item(id: "r", kind: .request, request: request)
+        connections.made[one]?.onEvent?(.message(.item(item)))
+        #expect(offered(one) == [])
+        item.request?.outcome = "allow"
+        connections.made[one]?.onEvent?(.message(.item(item)))
+        #expect(offered(one).count == 2)
+    }
+
+    @Test func withoutAListTheArrowsMoveTheCursorAndTabIsTyped() throws {
+        try showCommands()
+        box(one).type("/none")
+        #if os(macOS)
+            box(one).press(up)
+            #expect(box(one).selection == NSRange(location: 0, length: 0))
+            box(one).press("\t")
+            #expect(draft(one) == "\t/none")
+        #else
+            for key in [ListKey.up, .down, .tab] { #expect(box(one).onListKey?(key) == false) }
+        #endif
+    }
 
     // MARK: The button
 
@@ -584,6 +722,8 @@ import TestSupport
 
 // MARK: Both platforms' views
 
+private let up = "\u{F700}", down = "\u{F701}"
+
 @MainActor @Observable private final class Layout {
     var isFocus = false
     var width: CGFloat = 500
@@ -719,7 +859,11 @@ private struct Moving: View {
         fileprivate func takeBack() { undoManager?.undo() }
 
         fileprivate func press(_ key: String) {
-            let code: UIKeyboardHIDUsage = key == "\r" ? .keyboardReturnOrEnter : .keyboardEscape
+            let codes: [String: UIKeyboardHIDUsage] = [
+                "\r": .keyboardReturnOrEnter, "\u{1b}": .keyboardEscape, "\t": .keyboardTab,
+                up: .keyboardUpArrow, down: .keyboardDownArrow,
+            ]
+            let code = codes[key]!
             pressesBegan([Press(Key(key, [], code))], with: nil)
         }
 

@@ -18,6 +18,7 @@ struct Composer: View {
     private var ref: PaneRef { session.ref }
     private var name: String { app.name(of: ref) }
     private var draft: Draft { workspace.drafts[ref] ?? Draft() }
+    private var commands: CommandChoices { CommandChoices(workspace: workspace, ref: ref) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -48,8 +49,11 @@ struct Composer: View {
             },
             label: placeholder, identifier: "message-\(name)", fontSize: size,
             onFocus: { [router, ref] in router.entered(ref) },
-            onSend: { [workspace, ref] in workspace.sendDraft(ref) },
-            onEscape: { [weak session] in if session?.canStop == true { session?.stop() } },
+            onSend: { [workspace, ref, commands] in
+                if let command = commands.completion { commands.choose(command) } else { workspace.sendDraft(ref) }
+            },
+            onEscape: { [commands, weak session] in if !commands.close(), session?.canStop == true { session?.stop() } },
+            onListKey: commands.take,
             onFiles: { [workspace, ref] in workspace.attach($0, to: ref) }
         )
         .placeholder(draft.text.isEmpty ? placeholder : nil, font: .system(size: size))

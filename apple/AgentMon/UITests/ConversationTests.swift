@@ -71,6 +71,51 @@ import XCTest
         XCTAssertEqual(Hub.sent(to: other).count, answered)
     }
 
+    /// The stand-in offers `compact` and `review`.
+    func testACommandIsChosenWithKeysOrATap() throws {
+        continueAfterFailure = false
+        app.launchSignedIn()
+        try connectHardwareKeyboard()
+        app.openConversation(talk)
+        let box = app.messageBox(of: talk)
+        let list = app.otherElements["Commands"].firstMatch
+        let before = Hub.sent(to: talk).count
+        func type(_ key: XCUIKeyboardKey) { app.typeKey(key, modifierFlags: []) }
+        func expect(_ text: String, _ step: String) {
+            XCTAssertTrue(waitUntil { box.value as? String == text }, "\(step): \(box.value ?? "")")
+        }
+        func clear() { box.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12)) }
+
+        box.tap()
+        box.typeText("/")
+        XCTAssertTrue(list.waitForExistence(timeout: 5))
+        type(.downArrow)
+        type(.return)
+        expect("/review ", "Down and Return")
+        XCTAssertFalse(list.exists)
+
+        clear()
+        box.typeText("/")
+        type(.downArrow)
+        type(.upArrow)
+        type(.tab)
+        expect("/compact ", "Down, Up and Tab")
+
+        clear()
+        box.typeText("/re")
+        XCTAssertTrue(list.waitForExistence(timeout: 5))
+        type(.escape)
+        XCTAssertTrue(waitUntil { !list.exists })
+        box.typeText("v")
+        list.buttons.firstMatch.tap()
+        expect("/review ", "a tap")
+        XCTAssertEqual(Hub.sent(to: talk).count, before)
+
+        box.typeText("12")
+        type(.return)
+        XCTAssertTrue(waitUntil(timeout: 10) { Hub.sent(to: talk).dropFirst(before).contains("/review 12") })
+    }
+
     func testABackgroundTaskIsReadAndStopped() {
         continueAfterFailure = false
         app.launchSignedIn()
