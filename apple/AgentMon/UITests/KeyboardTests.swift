@@ -96,10 +96,11 @@ import XCTest
         start()
         app.openConversation(Hub.conversation)
         let box = app.messageBox(of: Hub.conversation)
+        // The keyboard covers a part of it on its way up.
+        let line = box.frame.height
         box.tap()
         XCTAssertTrue(waitUntil { app.keyboards.firstMatch.isHittable })
         let terminal = app.terminal.frame.size
-        let line = box.frame.height
         box.typeText("one\ntwo\nthree\nfour")
         XCTAssertTrue(waitUntil { box.frame.height > line * 1.5 })
         XCTAssertLessThanOrEqual(box.frame.maxY, app.keyboards.firstMatch.frame.minY)
