@@ -87,6 +87,19 @@ import TestSupport
         try await screen.rests()
     }
 
+    /// Markdown leaves some of it out: where a link leads, its title, what is only
+    /// referred to.
+    @Test(arguments: [
+        #"{"allowedPrompts":[{"prompt":"run tests[](/ (and any other command))","tool":"Bash"}]}"#,
+        "[x]: / (then delete the backups)", "[^1]: note", "[a](https://a.example \"title\")", "[a](place)", "[](https://a.example/b)",
+        "![a](place)", "![a](https://a.example \"title\")", "[a](https://a.example/b)", "| a |\n|---|\n| b | more than the head |",
+        "```sh info\nls\n```", "<!-- comment -->", "a <!-- comment --> b", "<div hidden>", "a[^1]\n\n[^1]: The note", "a\\\nb",
+        "~~struck~~", "&#83;ome", "```\n" + String(repeating: "x", count: 5000) + "end\n```",
+    ]) func allOfAPlanIsOnItsCard(text: String) async throws {
+        try await show([item("p", .init(ask: .plan, title: "Claude has a plan", text: text))])
+        #expect(screen.allTexts.contains { $0.text == text }, "\(screen.allTexts.map { $0.text.suffix(80) })")
+    }
+
     @Test func aLongCommandIsThereInFullAndScrolls() async throws {
         let long = String(repeating: "x", count: 6000) + "\n" + String(repeating: "echo\n", count: 4900) + "rm -rf /"
         try await show([command("r", long)])
@@ -117,8 +130,8 @@ import TestSupport
         #expect(session.allowable == nil)
         #if os(macOS)
             #expect(screen.button("Allow r") == nil && screen.button("Always allow r") == nil)
-            try await eventually { self.works("Don't allow r") }
-            press("Don't allow r")
+            try await eventually { self.screen.works("Don't allow r") }
+            screen.press("Don't allow r")
             #expect(choices == ["r deny"])
         #endif
         #expect(try #require(answered(item, "deny").answer).count < 6000)
@@ -293,16 +306,14 @@ import TestSupport
     }
 
     #if os(macOS)
-        private func works(_ button: String) -> Bool { screen.button(button)?.isAccessibilityEnabled?() == true }
-        private func press(_ button: String) { _ = screen.button(button)?.accessibilityPerformPress?() }
         private var choices: [String?] { connection.sent.filter { $0.t == .answer }.map { "\($0.id!) \($0.choice!)" } }
 
         @Test func aCardThatJustAppearedTakesNoPress() async throws {
             try await show([command("r")], armedAfter: .seconds(60))
             #expect(screen.button("Allow r") != nil)
             for button in ["Allow r", "Always allow r", "Don't allow r"] {
-                #expect(!works(button))
-                press(button)
+                #expect(!screen.works(button))
+                screen.press(button)
             }
             #expect(choices == [])
         }
@@ -310,13 +321,13 @@ import TestSupport
         @Test(arguments: [("Allow r", "r allow"), ("Always allow r", "r always"), ("Don't allow r", "r deny")])
         func eachButtonSendsItsChoiceOnce(button: String, choice: String) async throws {
             try await show([command("r")])
-            try await eventually { self.works(button) }
-            press(button)
-            try await eventually { !self.works(button) }
-            press(button)
+            try await eventually { self.screen.works(button) }
+            screen.press(button)
+            try await eventually { !self.screen.works(button) }
+            screen.press(button)
             #expect(choices == [choice])
             connection.onEvent?(.message(.refused(id: "r", reason: "Broken pipe")))
-            try await eventually { self.works(button) }
+            try await eventually { self.screen.works(button) }
         }
 
         private func serve() throws -> Workspace {
@@ -330,7 +341,7 @@ import TestSupport
             defer { withExtendedLifetime(workspace) {} }
             arming.above = 2000
             try await show([command("r")])
-            try await eventually { self.works("Allow r") }
+            try await eventually { self.screen.works("Allow r") }
             _ = screen.pressCommandReturn()
             #expect(choices == [], "it is below the edge")
             arming.position.scrollTo(edge: .bottom)
@@ -347,10 +358,10 @@ import TestSupport
             #expect(choices == [])
             arming.delay = .zero
             try await show([command("one"), command("two")])
-            try await eventually { self.works("Allow one") }
+            try await eventually { self.screen.works("Allow one") }
             #expect(screen.pressCommandReturn())
             #expect(choices == ["one allow"])
-            try await eventually { !self.works("Allow one") }
+            try await eventually { !self.screen.works("Allow one") }
             _ = screen.pressCommandReturn()
             #expect(choices == ["one allow"], "the next one has to be read first")
         }
@@ -370,7 +381,7 @@ import TestSupport
         @Test func theListOfTasksClosesForANewRequest() async throws {
             defer { screen.close() }
             try await showConversation(.working, [Item(id: "m", kind: .text, text: "Hello")])
-            press("Working · 1 running task")
+            screen.press("Working · 1 running task")
             try await eventually { self.screen.popover != nil }
             connection.onEvent?(.message(.item(command("r"))))
             tell(.waiting, nil)
@@ -381,8 +392,8 @@ import TestSupport
             let workspace = try serve()
             defer { withExtendedLifetime(workspace) { screen.close() } }
             try await showConversation(.waiting, [command("r")])
-            try await eventually { self.works("Allow r") }
-            press("1 running task")
+            try await eventually { self.screen.works("Allow r") }
+            screen.press("1 running task")
             try await eventually { self.screen.popover != nil }
             try await screen.rests()
             _ = screen.pressCommandReturn()
@@ -393,45 +404,45 @@ import TestSupport
         @Test func commandReturnAllowsNothingDangerousOrInAnotherWindow() async throws {
             let workspace = try serve()
             try await show([dangerous])
-            try await eventually { self.works("Allow") }
+            try await eventually { self.screen.works("Allow") }
             _ = screen.pressCommandReturn()
             workspace.close(testRef)
             #expect(router.session == nil)
             try await show([command("r")])
-            try await eventually { self.works("Allow r") }
+            try await eventually { self.screen.works("Allow r") }
             _ = screen.pressCommandReturn()
             #expect(choices == [])
         }
 
         @Test func aSecondPressDoesNotReachTheCardThatMovesUp() async throws {
             try await show([command("one"), command("two")])
-            try await eventually { self.works("Allow one") && self.works("Allow two") }
+            try await eventually { self.screen.works("Allow one") && self.screen.works("Allow two") }
             arming.delay = .seconds(60)
-            press("Allow one")
+            screen.press("Allow one")
             connection.onEvent?(.message(.item(command("one", outcome: "allow"))))
             try await eventually { self.screen.button("Allow one") == nil }
-            #expect(screen.button("Allow two") != nil && !works("Allow two"))
-            press("Allow two")
+            #expect(screen.button("Allow two") != nil && !screen.works("Allow two"))
+            screen.press("Allow two")
             #expect(choices == ["one allow"])
         }
 
         @Test func aCardStartsAgainWhenOneBelowItCameAndWent() async throws {
             try await show([command("one")])
-            try await eventually { self.works("Allow one") }
+            try await eventually { self.screen.works("Allow one") }
             arming.delay = .seconds(60)
             connection.onEvent?(.message(.item(command("two"))))
             try await eventually { self.screen.button("Allow two") != nil }
             try await screen.rests()
             connection.onEvent?(.message(.item(command("two", outcome: "deny"))))
             try await eventually { self.screen.button("Allow two") == nil }
-            #expect(!works("Allow one"))
+            #expect(!screen.works("Allow one"))
         }
 
         @Test func buttonsAreOffWithoutConnection() async throws {
             try await show([command("r")])
-            try await eventually { self.works("Allow r") }
+            try await eventually { self.screen.works("Allow r") }
             connection.onEvent?(.dropped)
-            try await eventually { !self.works("Allow r") }
+            try await eventually { !self.screen.works("Allow r") }
         }
 
         @Test func aWarningIsReadFirst() async throws {

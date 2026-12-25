@@ -40,7 +40,7 @@ struct SelectableText {
     final class SelectableTextView: NSTextView {
         fileprivate(set) var shown = NSAttributedString()
         var onLink: ((String) -> Void)?
-        private var measured: [CGFloat: CGSize] = [:]
+        fileprivate var measured: [CGFloat: CGSize] = [:]
 
         convenience init() {
             self.init(usingTextLayoutManager: true)
@@ -54,13 +54,12 @@ struct SelectableText {
         }
 
         fileprivate var storage: NSTextStorage { textStorage! }
+        fileprivate var container: NSTextContainer { textContainer! }
 
         fileprivate var selection: NSRange {
             get { selectedRange() }
             set { setSelectedRange(newValue) }
         }
-
-        fileprivate func changed() { measured = [:] }
 
         /// The container does not follow the view, as measuring gives it other widths.
         /// Each of those also leads here, with the size the view has already.
@@ -69,18 +68,6 @@ struct SelectableText {
             super.setFrameSize(size)
             guard isNew else { return }
             textContainer?.size = CGSize(width: size.width, height: .greatestFiniteMagnitude)
-        }
-
-        func size(within width: CGFloat) -> CGSize {
-            if let size = measured[width] { return size }
-            guard let container = textContainer, let layout = textLayoutManager else { return .zero }
-            container.size = CGSize(width: min(width, 1e7), height: .greatestFiniteMagnitude)
-            layout.ensureLayout(for: layout.documentRange)
-            let used = layout.usageBoundsForTextContainer
-            if frame.width > 0 { container.size.width = frame.width }
-            let size = CGSize(width: used.maxX.rounded(.up), height: used.maxY.rounded(.up))
-            measured[width] = size
-            return size
         }
 
         /// Every way to open a link leads here.
@@ -109,7 +96,7 @@ struct SelectableText {
     final class SelectableTextView: UITextView, UITextViewDelegate {
         fileprivate(set) var shown = NSAttributedString()
         var onLink: ((String) -> Void)?
-        private var measured: [CGFloat: CGSize] = [:]
+        fileprivate var measured: [CGFloat: CGSize] = [:]
 
         convenience init() {
             let container = EndlessContainer(size: .zero)
@@ -143,24 +130,11 @@ struct SelectableText {
         }
 
         fileprivate var storage: NSTextStorage { textStorage }
+        fileprivate var container: NSTextContainer { textContainer }
 
         fileprivate var selection: NSRange {
             get { selectedRange }
             set { selectedRange = newValue }
-        }
-
-        fileprivate func changed() { measured = [:] }
-
-        func size(within width: CGFloat) -> CGSize {
-            if let size = measured[width] { return size }
-            guard let layout = textLayoutManager else { return .zero }
-            textContainer.size.width = min(width, 1e7)
-            layout.ensureLayout(for: layout.documentRange)
-            let used = layout.usageBoundsForTextContainer
-            if frame.width > 0 { textContainer.size.width = frame.width }
-            let size = CGSize(width: used.maxX.rounded(.up), height: used.maxY.rounded(.up))
-            measured[width] = size
-            return size
         }
 
         func textView(_: UITextView, primaryActionFor item: UITextItem, defaultAction: UIAction) -> UIAction? {
@@ -178,6 +152,18 @@ struct SelectableText {
 extension SelectableTextView {
     var hasSelection: Bool { selection.length > 0 }
 
+    func size(within width: CGFloat) -> CGSize {
+        if let size = measured[width] { return size }
+        guard let layout = textLayoutManager else { return .zero }
+        container.size = CGSize(width: min(width, 1e7), height: .greatestFiniteMagnitude)
+        layout.ensureLayout(for: layout.documentRange)
+        let used = layout.usageBoundsForTextContainer
+        if frame.width > 0 { container.size.width = frame.width }
+        let size = CGSize(width: used.maxX.rounded(.up), height: used.maxY.rounded(.up))
+        measured[width] = size
+        return size
+    }
+
     /// Changes only what follows the part that stays, so that a selection there stays.
     func show(_ new: NSAttributedString) {
         guard !new.isEqual(to: shown) else { return }
@@ -188,7 +174,7 @@ extension SelectableTextView {
             in: NSRange(location: kept, length: shown.length - kept),
             with: new.attributedSubstring(from: NSRange(location: kept, length: new.length - kept)))
         shown = new
-        changed()
+        measured = [:]
         if before.upperBound <= words, selection != before { selection = before }
     }
 }

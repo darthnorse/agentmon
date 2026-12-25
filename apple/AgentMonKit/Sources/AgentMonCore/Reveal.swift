@@ -26,8 +26,11 @@ private func unfinishedEnd(_ text: some StringProtocol) -> Int {
     // Two backticks are a line of their own until there are three, and a dash below
     // a text makes that a heading until the item of a list follows.
     let line = text.suffix(while: { !$0.isNewline })
-    let mark = line.filter { $0 != " " }
-    if 1...2 ~= mark.count, "`~-=".contains(mark.first!), mark.first == mark.last { return line.count }
+    // This is asked for one more character after another, so not of a long line.
+    if line.count <= 100 {
+        let mark = line.filter { $0 != " " }
+        if 1...2 ~= mark.count, "`~-=".contains(mark.first!), mark.first == mark.last { return line.count }
+    }
 
     let scalars = last.unicodeScalars
     let isHalfFlag = scalars.count == 1 && (0x1F1E6...0x1F1FF).contains(scalars.first!.value)

@@ -34,7 +34,7 @@ enum LineKey: AttributedStringKey {
 /// While it is being written, its last table shows whole rows, and does so from its
 /// first line on.
 func blocks(_ markdown: String, isBeingWritten: Bool = false) -> [Block] {
-    var writer = Writer()
+    var writer = Writer(source: markdown)
     guard var document = parse(markdown) else {
         writer.write(markdown)
         writer.endText()
@@ -123,6 +123,10 @@ extension String {
 }
 
 private struct Writer {
+    /// Every cell is measured, which takes a while.
+    private static let mostCells = 5000
+
+    var source = ""
     var blocks: [Block] = []
     private var text = AttributedString()
     /// Words that look alike, not yet in the text: every change to that takes a while.
@@ -157,6 +161,10 @@ private struct Writer {
                 .code(language: code.language?.split(separator: " ").first.map(String.init), code.code.withoutLastNewline))
         case let table as Table:
             endText()
+            guard table.maxColumnCount * (table.body.childCount + 1) <= Self.mostCells else {
+                blocks.append(.code(language: nil, lines(of: table)))
+                return
+            }
             let rows = [Array(table.head.cells)] + table.body.rows.map { Array($0.cells) }
             blocks.append(.table(rows.map { $0.map(inline) }))
         case let html as HTMLBlock:
@@ -168,6 +176,14 @@ private struct Writer {
         default:
             for child in block.children { add(child) }
         }
+    }
+
+    /// As they were written: `format()` would fill up the rows. Counted from the last one,
+    /// as the range of a table begins with a text right above it.
+    private func lines(of table: Table) -> String {
+        guard let end = table.range?.upperBound.line else { return "" }
+        let lines = source.split(omittingEmptySubsequences: false) { ["\n", "\r", "\r\n"].contains($0) }
+        return lines.prefix(end).dropFirst(end - table.body.childCount - 2).joined(separator: "\n")
     }
 
     mutating func endText() {
