@@ -116,6 +116,8 @@ import Observation
 
     public func setModel(_ id: String) { act(OutgoingMessage(.model, value: id)) }
     public func setMode(_ id: String) { act(OutgoingMessage(.mode, value: id)) }
+    /// One of the current model's `efforts`.
+    public func setEffort(_ effort: String) { act(OutgoingMessage(.effort, value: effort)) }
     public func stopTask(_ id: String) {
         if phase == .live { stopping.insert(id) }
         act(OutgoingMessage(.stopTask, id: id))

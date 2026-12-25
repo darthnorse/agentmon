@@ -128,7 +128,7 @@ func (c Conversations) view(ctx context.Context, run tmux.Runner, m *state.Machi
 			return err
 		}
 		watcher.Drop(opts.TargetLabel, pane) // or its last report could replace what is kept
-		m.Keep(opts.TargetLabel, pane, state.Known{ID: start.ID, Mode: start.Mode, Model: start.Model})
+		m.Keep(opts.TargetLabel, pane, state.Known{ID: start.ID, Mode: start.Mode, Model: start.Model, Effort: start.Effort})
 		return nil
 	}
 
@@ -188,8 +188,13 @@ func (c Conversations) fromTerminal(m *state.Machine, target string, session sha
 	}
 	if agents[pane.Command].asksFirst == "" {
 		known.Mode = ""
+		if _, heard := m.Known(target, pane.ID); heard {
+			// Codex has kept both with the message, and only gives back an effort when
+			// it is not told a model. Its hooks don't tell the effort.
+			known.Model, known.Effort = "", ""
+		}
 	}
-	return pane, conversation.Start{ID: known.ID, Folder: pane.Cwd, Model: known.Model, Mode: known.Mode}, nil
+	return pane, conversation.Start{ID: known.ID, Folder: pane.Cwd, Model: known.Model, Mode: known.Mode, Effort: known.Effort}, nil
 }
 
 // terminalCommand leaves a login shell when the program ends. The program runs

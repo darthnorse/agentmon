@@ -18,7 +18,14 @@ import (
 func claudeInTerminal(args []string) {
 	c := newClaude(args)
 	hook := func(event, mode string) {
-		runHooks(filepath.Join(claudecode.Home(), "settings.json"), event, c.session, c.model, mode)
+		about := message{"session_id": c.session, "model": c.model}
+		if mode != "" {
+			about["permission_mode"] = mode
+		}
+		if event == "Stop" {
+			about["effort"] = message{"level": c.effort}
+		}
+		runHooks(filepath.Join(claudecode.Home(), "settings.json"), event, about)
 	}
 	var said []string
 	for _, record := range records(c.history) {
@@ -54,9 +61,12 @@ func codexInTerminal(args []string) {
 			options[name] = given
 		}
 	}
+	if effort, given := strings.CutPrefix(value(args, "-c"), "model_reasoning_effort="); given {
+		options["effort"] = effort
+	}
 	c.settle(options)
 	hook := func(event string) {
-		runHooks(filepath.Join(codexHome(), "hooks.json"), event, c.thread, fmt.Sprint(c.settings["model"]), "default")
+		runHooks(filepath.Join(codexHome(), "hooks.json"), event, message{"session_id": c.thread, "model": c.settings["model"], "permission_mode": "default"})
 	}
 	var said []string
 	for _, record := range c.stored("item") {
@@ -100,7 +110,7 @@ func inTerminal(args, said []string, answer func(text, reply string)) {
 }
 
 // runHooks runs what `agentmon-agent hooks install` has put in a settings file.
-func runHooks(settings, event, id, model, mode string) {
+func runHooks(settings, event string, about message) {
 	data, _ := os.ReadFile(settings)
 	var s struct {
 		Hooks map[string][]struct {
@@ -108,10 +118,7 @@ func runHooks(settings, event, id, model, mode string) {
 		}
 	}
 	json.Unmarshal(data, &s)
-	about := message{"hook_event_name": event, "session_id": id, "model": model}
-	if mode != "" {
-		about["permission_mode"] = mode
-	}
+	about["hook_event_name"] = event
 	input, _ := json.Marshal(about)
 	for _, group := range s.Hooks[event] {
 		for _, hook := range group.Hooks {

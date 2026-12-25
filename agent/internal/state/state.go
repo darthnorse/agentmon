@@ -22,6 +22,7 @@ type Event struct {
 	ClaudeSessionID  string    // session_id (UUID) — informational; legacy field name
 	Mode             string    // permission_mode; "" if the event does not say
 	Model            string    // "" if the event does not say
+	Effort           string    // "" if the event does not say
 	Epoch            string    // $TMUX server pid; "" if unknown
 	At               time.Time // event time; defaults to now() when zero
 }
@@ -37,8 +38,8 @@ type Reported struct {
 
 // Known is what can be told of the conversation in a terminal.
 type Known struct {
-	ID          string
-	Mode, Model string // from the last event with this ID that had them
+	ID                  string
+	Mode, Model, Effort string // from the last event with this ID that had them
 }
 
 type paneState struct {
@@ -134,6 +135,7 @@ func (m *Machine) Apply(ev Event) (shared.State, bool) {
 	}
 	ps.Seen, ps.Heard = true, ps.Heard || ok
 	ps.Known.Mode, ps.Known.Model = cmp.Or(ev.Mode, ps.Known.Mode), cmp.Or(ev.Model, ps.Known.Model)
+	ps.Known.Effort = cmp.Or(ev.Effort, ps.Known.Effort)
 	ps.Epoch = ev.Epoch
 	ps.UpdatedAt = at
 	m.panes[k] = ps

@@ -63,6 +63,23 @@ func TestHookSocketMapsToNamedTarget(t *testing.T) {
 	}
 }
 
+func TestHookTellsTheEffort(t *testing.T) {
+	m := state.New(nil)
+	for effort, want := range map[string]string{`{"level":"high"}`: "high", `{"level":"low"}`: "low"} {
+		post(t, handler(m), "127.0.0.1:5000", "Bearer hooktok", "%3", "/tmp/tmux-0/default,123,0",
+			`{"hook_event_name":"Stop","session_id":"abc","effort":`+effort+`}`)
+		// One of another kind does not lose the event, nor what was known.
+		post(t, handler(m), "127.0.0.1:5000", "Bearer hooktok", "%3", "/tmp/tmux-0/default,123,0",
+			`{"hook_event_name":"UserPromptSubmit","session_id":"abc","effort":"other"}`)
+		if got, _ := m.Known("default", "%3"); got.Effort != want {
+			t.Errorf("known: %+v, want %s", got, want)
+		}
+		if s, _ := m.Pane("default", "%3"); s != shared.StateWorking {
+			t.Errorf("state %s", s)
+		}
+	}
+}
+
 func TestHookTellsModeAndModel(t *testing.T) {
 	m := state.New(nil)
 	post(t, handler(m), "127.0.0.1:5000", "Bearer hooktok", "%3", "/tmp/tmux-0/default,123,0",

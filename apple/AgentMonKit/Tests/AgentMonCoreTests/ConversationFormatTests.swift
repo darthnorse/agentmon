@@ -103,6 +103,17 @@ import Testing
         #expect(IncomingMessage(text) == IncomingMessage(Sample.firstState))
     }
 
+    @Test func theEffortAndWhatThereIsToChoose() throws {
+        let text = Sample.firstState
+            .replacing(#""mode":"default","status""#, with: #""mode":"default","effort":"xhigh","status""#)
+            .replacing(#""detail":"For hard work"}"#, with: #""detail":"For hard work","efforts":["low","xhigh"]}"#)
+        guard case .state(let state, _, _) = IncomingMessage(text) else { throw NotUnderstood() }
+        #expect(state.effort == "xhigh")
+        #expect(state.models.map(\.efforts) == [nil, ["low", "xhigh"], nil])
+        guard case .state(let older, _, _) = IncomingMessage(Sample.firstState) else { throw NotUnderstood() }
+        #expect(older.effort == nil)
+    }
+
     @Test func anUnknownOfferIsNone() throws {
         #expect(try item(#"{"t":"item","item":{"id":"1","kind":"notice","text":"a","offer":"restart"}}"#).offer == .restart)
         #expect(try item(#"{"t":"item","item":{"id":"1","kind":"notice","text":"a","offer":"new"}}"#)
@@ -118,6 +129,7 @@ import Testing
         (OutgoingMessage(.restart, stop: true), #"{"stop":true,"t":"restart"}"#),
         (OutgoingMessage(.stopTask, id: "b"), #"{"id":"b","t":"stopTask"}"#),
         (OutgoingMessage(.model, value: "opus"), #"{"t":"model","value":"opus"}"#),
+        (OutgoingMessage(.effort, value: "high"), #"{"t":"effort","value":"high"}"#),
         (OutgoingMessage(.older, before: "1"), #"{"before":"1","t":"older"}"#),
     ])
     func whatTheAppSends(_ message: OutgoingMessage, _ json: String) {

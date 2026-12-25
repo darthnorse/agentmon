@@ -104,8 +104,9 @@ func (f *fakeAdapter) StopTask(id string) error { return f.note("stop task %s", 
 func (f *fakeAdapter) Output(id string) (string, error) {
 	return "output of " + id, f.note("output %s", id)
 }
-func (f *fakeAdapter) SetModel(v string) error { return f.note("model %s", v) }
-func (f *fakeAdapter) SetMode(v string) error  { return f.note("mode %s", v) }
+func (f *fakeAdapter) SetModel(v string) error  { return f.note("model %s", v) }
+func (f *fakeAdapter) SetMode(v string) error   { return f.note("mode %s", v) }
+func (f *fakeAdapter) SetEffort(v string) error { return f.note("effort %s", v) }
 
 func (f *fakeAdapter) Close() {
 	f.note("close")
@@ -354,14 +355,15 @@ func TestAStopThatFailsLeavesTheRequestWaiting(t *testing.T) {
 	}
 }
 
-func TestModelAndModeGoToTheAdapter(t *testing.T) {
+func TestWhatIsChosenGoesToTheAdapter(t *testing.T) {
 	c := New("claude", time.Now)
 	a, path := serve(t, c)
 	one, two := connect(t, path), connect(t, path)
 	say(t, one, FromApp{T: "model", Value: "opus"})
 	say(t, one, FromApp{T: "mode", Value: "plan"})
+	say(t, one, FromApp{T: "effort", Value: "high"})
 	settle(t, one)
-	wantCalls(t, a, "model opus", "mode plan")
+	wantCalls(t, a, "model opus", "mode plan", "effort high")
 
 	a.failWith(errors.New("no such mode"))
 	say(t, one, FromApp{T: "mode", Value: "other"})
@@ -506,7 +508,7 @@ func TestQuitAnswersOnceTheProgramHasGone(t *testing.T) {
 				t.Errorf("a later send gave %+v", m)
 			}
 			other := connect(t, path)
-			for _, kind := range []string{"answer", "restart", "stop", "stopTask", "output", "model", "mode"} {
+			for _, kind := range []string{"answer", "restart", "stop", "stopTask", "output", "model", "mode", "effort"} {
 				say(t, other, FromApp{T: kind})
 				if m := next(t, other); m.T != "refused" {
 					t.Errorf("a later %s gave %+v", kind, m)

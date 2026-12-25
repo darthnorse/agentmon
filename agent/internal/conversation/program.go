@@ -56,7 +56,8 @@ func PaneCommand(agentmon string, m tmux.Mark, s Start, after []int) string {
 	}
 	args := []string{agentmon, "conversation", "--agent", m.Agent, "--socket", m.Socket}
 	for _, option := range [][2]string{
-		{"--id", s.ID}, {"--folder", s.Folder}, {"--model", s.Model}, {"--mode", s.Mode}, {"--after", strings.Join(processes, ",")},
+		{"--id", s.ID}, {"--folder", s.Folder}, {"--model", s.Model}, {"--mode", s.Mode}, {"--effort", s.Effort},
+		{"--after", strings.Join(processes, ",")},
 	} {
 		if option[1] != "" {
 			args = append(args, option[:]...)

@@ -72,10 +72,10 @@ func (o *memory) updatePane(ctx context.Context, t config.Target, pane shared.Pa
 }
 
 func encodeKnown(program string, k state.Known) string {
-	return url.Values{"program": {program}, "id": {k.ID}, "mode": {k.Mode}, "model": {k.Model}}.Encode()
+	return url.Values{"program": {program}, "id": {k.ID}, "mode": {k.Mode}, "model": {k.Model}, "effort": {k.Effort}}.Encode()
 }
 
 func decodeKnown(text string) (program string, k state.Known) {
 	v, _ := url.ParseQuery(text)
-	return v.Get("program"), state.Known{ID: v.Get("id"), Mode: v.Get("mode"), Model: v.Get("model")}
+	return v.Get("program"), state.Known{ID: v.Get("id"), Mode: v.Get("mode"), Model: v.Get("model"), Effort: v.Get("effort")}
 }

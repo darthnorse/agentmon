@@ -14,6 +14,9 @@ const (
 	SkipsChecks = "never/danger-full-access"
 )
 
+// effortSetting is how Codex takes an effort when it starts.
+const effortSetting = "model_reasoning_effort"
+
 var usualModes = []conversation.Mode{
 	{ID: "on-request/workspace-write", Name: "Works in this folder"},
 	{ID: SkipsChecks, Name: "Skips all checks"},
@@ -76,6 +79,9 @@ func InTerminal(s conversation.Start) []string {
 	if s.Model != "" {
 		command = append(command, "-m", s.Model)
 	}
+	if s.Effort != "" {
+		command = append(command, "-c", effortSetting+"="+s.Effort)
+	}
 	return command
 }
 
@@ -112,8 +118,8 @@ type reported struct {
 	Policy        json.RawMessage `json:"approvalPolicy"`
 	StartSandbox  json.RawMessage `json:"sandbox"`
 	Sandbox       json.RawMessage `json:"sandboxPolicy"`
-	StartEffort   json.RawMessage `json:"reasoningEffort"`
-	Effort        json.RawMessage `json:"effort"`
+	StartEffort   string          `json:"reasoningEffort"`
+	Effort        string          `json:"effort"`
 	Collaboration struct {
 		Mode string `json:"mode"`
 	} `json:"collaborationMode"`
@@ -121,7 +127,7 @@ type reported struct {
 
 // chosenSettings are the user's, for the next turn. Empty is no choice. The mode
 // is never plan, which leaves the permissions as they were.
-type chosenSettings struct{ mode, model string }
+type chosenSettings struct{ mode, model, effort string }
 
 type settings struct {
 	chosen    chosenSettings
@@ -129,7 +135,7 @@ type settings struct {
 	unplanned string                 // the mode to go back to from plan
 	plans     bool                   // the user is in plan mode
 	planning  bool                   // Codex is
-	effort    json.RawMessage
+	effort    string                 // that Codex has reported
 }
 
 func (r *run) settled(s reported) {
@@ -154,6 +160,9 @@ func (r *run) settled(s reported) {
 		if s.Model != "" && r.chosen.model == "" {
 			state.Model = s.Model
 		}
+		if r.chosen.effort == "" {
+			state.Effort = s.Effort
+		}
 	})
 	r.showMode()
 }
@@ -163,6 +172,18 @@ func (r *run) setModel(id string) {
 	defer r.mu.Unlock()
 	r.chosen.model = id
 	r.c.Update(func(state *conversation.State) { state.Model = id })
+}
+
+func (r *run) setEffort(value string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := r.c.State()
+	if !slices.ContainsFunc(now.Models, func(m conversation.Model) bool { return m.ID == now.Model && slices.Contains(m.Efforts, value) }) {
+		return conversation.ErrNoChoice
+	}
+	r.chosen.effort = value
+	r.c.Update(func(state *conversation.State) { state.Effort = value })
+	return nil
 }
 
 func (r *run) setMode(id string) error {
@@ -199,6 +220,9 @@ func (r *run) override(turn map[string]any, chosen chosenSettings) {
 	if chosen.model != "" {
 		turn["model"] = chosen.model
 	}
+	if chosen.effort != "" {
+		turn["effort"] = chosen.effort
+	}
 	if chosen.mode != "" {
 		now, known := r.modes[chosen.mode]
 		if !known {
@@ -206,13 +230,15 @@ func (r *run) override(turn map[string]any, chosen chosenSettings) {
 		}
 		turn["approvalPolicy"], turn["sandboxPolicy"] = now.Policy, now.Sandbox
 	}
-	if r.plans == r.planning && (!r.plans || chosen.model == "") {
+	if r.plans == r.planning && (!r.plans || chosen.model == "" && chosen.effort == "") {
 		return
 	}
-	// This comes before the model above, so it has to name one too. The effort
-	// belongs to the model.
+	// This comes before the model and the effort above, so it has to name them too.
+	// An effort that was not chosen belongs to the model.
 	settings := map[string]any{"model": r.c.State().Model, "reasoning_effort": nil, "developer_instructions": nil}
-	if chosen.model == "" && r.effort != nil {
+	if chosen.effort != "" {
+		settings["reasoning_effort"] = chosen.effort
+	} else if chosen.model == "" && r.effort != "" {
 		settings["reasoning_effort"] = r.effort
 	}
 	mode := "default"

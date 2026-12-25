@@ -54,6 +54,8 @@ type hookBody struct {
 	SessionID        string `json:"session_id"`
 	PermissionMode   string `json:"permission_mode"`
 	Model            string `json:"model"`
+	// Read apart, as an event must not be lost for it. Claude has an object here.
+	Effort json.RawMessage `json:"effort"`
 }
 
 // HookHandler applies a correlated hook to the state machine. It returns 204 on the
@@ -81,6 +83,10 @@ func HookHandler(cfg config.Config, m *state.Machine, now func() time.Time) http
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
+		var effort struct {
+			Level string `json:"level"`
+		}
+		json.Unmarshal(body.Effort, &effort)
 		m.Apply(state.Event{
 			Target:           t.Label,
 			Pane:             pane,
@@ -89,6 +95,7 @@ func HookHandler(cfg config.Config, m *state.Machine, now func() time.Time) http
 			ClaudeSessionID:  body.SessionID,
 			Mode:             body.PermissionMode,
 			Model:            body.Model,
+			Effort:           effort.Level,
 			Epoch:            epochFromTmux(tmuxEnv),
 			At:               now(),
 		})

@@ -94,6 +94,8 @@ public struct ConversationState: Decodable, Hashable, Sendable {
     public let id: String
     public let model: String
     public let mode: String
+    /// How hard the model thinks, in the program's own word. Nil if unknown.
+    public var effort: String?
     public let status: Status
     public let endedBecause: String
     public let models: [Model]
@@ -103,6 +105,8 @@ public struct ConversationState: Decodable, Hashable, Sendable {
 
     public struct Model: Decodable, Hashable, Sendable, Identifiable {
         public let id, name, detail: String
+        /// To choose from, from low to high. Nil if there is no choice.
+        public var efforts: [String]?
     }
 
     public struct Mode: Decodable, Hashable, Sendable, Identifiable {
@@ -162,7 +166,7 @@ public enum IncomingMessage: Equatable, Sendable {
 
 public struct OutgoingMessage: Encodable, Hashable, Sendable {
     public enum Kind: String, Encodable, Sendable {
-        case send, answer, stop, restart, stopTask, output, model, mode, older, open
+        case send, answer, stop, restart, stopTask, output, model, mode, effort, older, open
     }
 
     public let t: Kind

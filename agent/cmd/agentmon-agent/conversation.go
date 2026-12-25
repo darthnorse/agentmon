@@ -32,6 +32,7 @@ func conversationMain(args []string, stdout io.Writer) error {
 	folder := fs.String("folder", "", "folder to work in (default: the current one)")
 	model := fs.String("model", "", "model to start with (default: the program's own)")
 	mode := fs.String("mode", "", "permission mode to start in (default: the program's own)")
+	effort := fs.String("effort", "", "effort to start with (default: the program's own)")
 	after := fs.String("after", "", "comma-separated ids of processes that must have ended first")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -48,7 +49,7 @@ func conversationMain(args []string, stdout io.Writer) error {
 	p := conversation.Program{
 		Conversation: conversation.New(*agent, time.Now),
 		Socket:       *socket,
-		Start:        conversation.Start{ID: *id, Folder: *folder, Model: *model, Mode: *mode},
+		Start:        conversation.Start{ID: *id, Folder: *folder, Model: *model, Mode: *mode, Effort: *effort},
 	}
 	switch *agent {
 	case "claude":

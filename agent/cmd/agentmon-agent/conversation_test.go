@@ -90,7 +90,7 @@ func (p *pane) connect() *conversationtest.App {
 func (p *pane) started() *conversationtest.App {
 	p.t.Helper()
 	a := p.connect()
-	a.Until("the start", func() bool { return len(a.State.Models) > 0 })
+	a.Until("the start", func() bool { return len(a.State.Models) > 0 && a.State.Effort != "" })
 	return a
 }
 
@@ -140,7 +140,7 @@ func (p *pane) quit(a *conversationtest.App) {
 	if len(a.Shown()) > 0 {
 		id = now.ID
 	}
-	answer := fmt.Sprintf(`{"t":"quit","id":%q,"folder":%q,"model":%q,"mode":%q}`, id, now.Folder, now.Model, now.Mode)
+	answer := fmt.Sprintf(`{"t":"quit","id":%q,"folder":%q,"model":%q,"mode":%q,"effort":%q}`, id, now.Folder, now.Model, now.Mode, now.Effort)
 	a.Until("the answer "+answer, func() bool { return strings.Contains(a.Received.String(), answer) })
 }
 

@@ -69,9 +69,10 @@ type Option struct {
 }
 
 type Model struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Detail string `json:"detail"`
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Detail  string   `json:"detail"`
+	Efforts []string `json:"efforts,omitempty"` // to choose from, from low to high
 }
 
 type Mode struct {
@@ -104,6 +105,7 @@ type Start struct {
 	Folder string `json:"folder"`
 	Model  string `json:"model"`
 	Mode   string `json:"mode"`
+	Effort string `json:"effort,omitempty"` // how hard the model thinks, empty if unknown
 }
 
 // State is everything about a conversation except its items.
@@ -166,7 +168,7 @@ type QuitMessage struct {
 
 // FromApp is any message from the app; T says which fields count.
 type FromApp struct {
-	T       string     `json:"t"` // send, answer, stop, restart, stopTask, output, model, mode, older, open, quit
+	T       string     `json:"t"` // send, answer, stop, restart, stopTask, output, model, mode, effort, older, open, quit
 	ID      string     `json:"id,omitempty"`
 	Text    string     `json:"text,omitempty"`
 	Choice  string     `json:"choice,omitempty"`

@@ -50,8 +50,8 @@ func TestPaneCommand(t *testing.T) {
 	mark := tmux.Mark{Agent: "claude", Socket: "/s/1.sock"}
 	for want, got := range map[string]string{
 		`--agent claude --socket /s/1.sock --folder /it's here`: PaneCommand("echo", mark, Start{Folder: "/it's here"}, nil),
-		`--agent claude --socket /s/1.sock --id 1-2 --folder /w --model opus[1m] --mode plan --after 12,34`: PaneCommand("echo", mark,
-			Start{ID: "1-2", Folder: "/w", Model: "opus[1m]", Mode: "plan"}, []int{12, 34}),
+		`--agent claude --socket /s/1.sock --id 1-2 --folder /w --model opus[1m] --mode plan --effort high --after 12,34`: PaneCommand("echo", mark,
+			Start{ID: "1-2", Folder: "/w", Model: "opus[1m]", Mode: "plan", Effort: "high"}, []int{12, 34}),
 	} {
 		cmd := exec.Command("bash", "-c", got)
 		cmd.Env = []string{"HOME=" + t.TempDir(), "SHELL=/bin/bash", "PATH=/usr/bin:/bin"}

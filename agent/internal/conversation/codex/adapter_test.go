@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -92,6 +93,13 @@ exec cat >/dev/null`)
 		{conversation.Start{Folder: "FOLDER", Model: "small", Mode: "never/danger-full-access"},
 			`{"id":2,"method":"thread/start","params":{"approvalPolicy":"never","approvalsReviewer":"user","cwd":"FOLDER","model":"small","sandbox":"danger-full-access"}}`,
 			conversation.Start{ID: "t9", Folder: "FOLDER", Model: "big", Mode: "on-request/read-only"}},
+		{conversation.Start{Folder: "FOLDER", Model: "small", Effort: "high"},
+			`{"id":2,"method":"thread/start","params":{"approvalsReviewer":"user","config":{"model_reasoning_effort":"high"},"cwd":"FOLDER","model":"small"}}`,
+			conversation.Start{ID: "t9", Folder: "FOLDER", Model: "big", Mode: "on-request/read-only"}},
+		{conversation.Start{ID: "t9", Folder: "FOLDER", Model: "small", Effort: "high"},
+			`{"id":2,"method":"thread/resume","params":{"approvalsReviewer":"user","config":{"model_reasoning_effort":"high"},"excludeTurns":true,"model":"small","threadId":"t9"}}` +
+				"\n" + `{"id":3,"method":"thread/read","params":{"includeTurns":true,"threadId":"t9"}}`,
+			conversation.Start{ID: "t9", Folder: "/elsewhere", Model: "big", Mode: "on-request/read-only"}},
 		{conversation.Start{Folder: "FOLDER", Mode: "plan"},
 			`{"id":2,"method":"thread/start","params":{"approvalsReviewer":"user","cwd":"FOLDER"}}`,
 			conversation.Start{ID: "t9", Folder: "FOLDER", Model: "big", Mode: "plan"}},
@@ -117,7 +125,7 @@ exec cat >/dev/null`)
 		if got := in("log"); !strings.HasPrefix(got, begin+c.want) {
 			t.Errorf("Codex got\n%s\nwant\n%s", got, begin+c.want)
 		}
-		if s := a.Now(); s.Status != "idle" || (conversation.Start{ID: s.ID, Folder: s.Folder, Model: s.Model, Mode: s.Mode}) != c.state {
+		if s := a.Now(); s.Status != "idle" || (s.Start) != c.state {
 			t.Errorf("state %+v, want %+v", s, c.state)
 		}
 		if got := in("args"); got != "app-server" {
@@ -523,7 +531,7 @@ func TestWhatCanBeChosen(t *testing.T) {
 	a := open(t, conversationtest.Codex, conversation.Start{})
 	a.Until("both lists", func() bool { return len(a.State.Models) > 0 && len(a.State.Commands) > 0 })
 	now := a.Now()
-	if want := []conversation.Model{{ID: "codex-big", Name: "Big", Detail: "For hard work"}, {ID: "codex-small", Name: "Small", Detail: "For quick answers"}}; !slices.Equal(now.Models, want) {
+	if want := []conversation.Model{{ID: "codex-big", Name: "Big", Detail: "For hard work", Efforts: []string{"low", "medium", "high"}}, {ID: "codex-small", Name: "Small", Detail: "For quick answers", Efforts: []string{"low", "medium"}}}; !reflect.DeepEqual(now.Models, want) {
 		t.Errorf("models %+v", now.Models)
 	}
 	if want := []conversation.Command{{Name: "review", Detail: "Review the changes"}, {Name: "deploy", Detail: "Deploy it"}}; !slices.Equal(now.Commands, want) {
@@ -589,7 +597,7 @@ func TestAChangeAppliesFromTheNextTurn(t *testing.T) {
 		`{` + plan("plan", "codex-small", `"medium"`) + `}`,
 		`{` + plan("plan", "codex-big", `null`) + `,"model":"codex-big"}`,
 		// The sandbox is as the host set it up, not as the mode's id says.
-		`{"approvalPolicy":"on-request",` + plan("default", "codex-big", `"medium"`) + `,"sandboxPolicy":{"networkAccess":false,"type":"workspaceWrite"}}`,
+		`{"approvalPolicy":"on-request",` + plan("default", "codex-big", `null`) + `,"sandboxPolicy":{"networkAccess":false,"type":"workspaceWrite"}}`,
 		`{}`,
 	}
 	if got := a.overrides(len(want)); !slices.Equal(got, want) {
@@ -600,6 +608,64 @@ func TestAChangeAppliesFromTheNextTurn(t *testing.T) {
 	}
 	a.Tell(conversation.FromApp{T: "mode", Value: "untrusted/read-only"})
 	a.UntilRefused(conversation.ErrNoChoice.Error())
+}
+
+func TestAChosenEffortAppliesFromTheNextTurn(t *testing.T) {
+	a := standinWithLog(t, conversation.Start{Model: "codex-big"})
+	a.Until("the models", func() bool { return len(a.State.Models) > 0 })
+	if effort := a.Now().Effort; effort != "medium" {
+		t.Errorf("effort %q at the start", effort)
+	}
+	turns := uint64(0)
+	hello := func(effort string) {
+		t.Helper()
+		a.Say("hello")
+		turns++
+		a.Until("the answer", func() bool { return a.State.Turns == turns })
+		if now := a.Now().Effort; now != effort {
+			t.Errorf("effort %q after turn %d, want %q", now, turns, effort)
+		}
+	}
+	change := func(kind, value string) {
+		a.Tell(conversation.FromApp{T: kind, Value: value})
+		a.Until("the change", func() bool { return a.State.Mode == value || a.State.Model == value || a.State.Effort == value })
+	}
+	change("effort", "high")
+	hello("high")
+	hello("high")
+	change("mode", "plan")
+	hello("high")
+	change("effort", "low")
+	hello("low")
+	change("model", "codex-small")
+	change("effort", "medium")
+	hello("medium")
+	change("mode", "on-request/workspace-write")
+	change("effort", "low")
+	hello("low")
+	plan := func(mode, model, effort string) string {
+		return fmt.Sprintf(`"collaborationMode":{"mode":%q,"settings":{"developer_instructions":null,"model":%q,"reasoning_effort":%q}}`, mode, model, effort)
+	}
+	want := []string{
+		`{"effort":"high"}`,
+		`{}`,
+		`{` + plan("plan", "codex-big", "high") + `}`,
+		`{` + plan("plan", "codex-big", "low") + `,"effort":"low"}`,
+		`{` + plan("plan", "codex-small", "medium") + `,"effort":"medium","model":"codex-small"}`,
+		`{"approvalPolicy":"on-request",` + plan("default", "codex-small", "low") + `,"effort":"low","sandboxPolicy":{"networkAccess":false,"type":"workspaceWrite"}}`,
+	}
+	if got := a.overrides(len(want)); !slices.Equal(got, want) {
+		t.Errorf("turns started with\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+	}
+	for _, value := range []string{"high", "ultra", ""} { // codex-small has none of these
+		a.Tell(conversation.FromApp{T: "effort", Value: value})
+	}
+	a.UntilRefused(conversation.ErrNoChoice.Error(), conversation.ErrNoChoice.Error(), conversation.ErrNoChoice.Error())
+	a.Tell(conversation.FromApp{T: "restart"})
+	a.Until("the restart", func() bool { return a.State.Status == "idle" && len(a.State.Models) > 0 })
+	if got := a.Told("thread/resume", 1)[0]; !strings.Contains(got, `"config":{"model_reasoning_effort":"low"}`) || a.Now().Effort != "low" {
+		t.Errorf("effort %q, resumed with %s", a.Now().Effort, got)
+	}
 }
 
 func TestTheHostsOwnModeCanBeChosenAgain(t *testing.T) {
@@ -684,12 +750,14 @@ func TestAChangeWhileCodexWorks(t *testing.T) {
 
 func TestARefusedTurnKeepsTheChange(t *testing.T) {
 	a := open(t, conversationtest.Script(t, begins+`read message; echo '{"id":5,"error":{"code":-32600,"message":"not now"}}'; exec cat >log`), conversation.Start{})
+	a.adapter.c.Update(func(s *conversation.State) { s.Models = []conversation.Model{{ID: "big", Efforts: []string{"low"}}} })
+	a.Tell(conversation.FromApp{T: "effort", Value: "low"})
 	a.Tell(conversation.FromApp{T: "mode", Value: "never/danger-full-access"})
 	a.Say("hello")
 	a.UntilRefused("not now")
 	a.adapter.patience = 100 * time.Millisecond
 	a.Say("hello")
-	if got := a.overrides(1); got[0] != `{"approvalPolicy":"never","sandboxPolicy":{"type":"dangerFullAccess"}}` {
+	if got := a.overrides(1); got[0] != `{"approvalPolicy":"never","effort":"low","sandboxPolicy":{"type":"dangerFullAccess"}}` {
 		t.Errorf("started with %s", got)
 	}
 }

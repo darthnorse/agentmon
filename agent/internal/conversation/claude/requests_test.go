@@ -560,6 +560,51 @@ func TestChangingModeAndModel(t *testing.T) {
 	a.Check("user hello", "text You wrote: hello")
 }
 
+func TestTheEffortIsTheOneThatApplies(t *testing.T) {
+	a := open(t, conversationtest.Claude, conversation.Start{Model: "opus"})
+	a.Until("the first effort", func() bool { return a.State.Effort == "high" })
+	a.Tell(conversation.FromApp{T: "model", Value: "haiku"})
+	a.Until("none", func() bool { return a.State.Model == "haiku" && a.State.Effort == "" })
+	a.Tell(conversation.FromApp{T: "model", Value: "opus"})
+	a.Until("the effort of the model", func() bool { return a.State.Effort == "high" })
+	a.Tell(conversation.FromApp{T: "effort", Value: "low"})
+	a.UntilRefused(conversation.ErrNoChoice.Error())
+	if slices.ContainsFunc(a.Now().Models, func(m conversation.Model) bool { return m.Efforts != nil }) {
+		t.Errorf("models %+v", a.Now().Models)
+	}
+}
+
+func TestTheEffortIsReadAfterATurnAndKeptOverARestart(t *testing.T) {
+	a := open(t, conversationtest.Script(t, `echo "$@" >>args
+applies() { until command read asked && case $asked in *get_settings*) ;; *) false;; esac; do :; done
+echo "$asked" | sed 's/.*"request_id":"\([^"]*\)".*/{"type":"control_response","response":{"subtype":"success","request_id":"\1","response":{"effective":{"effortLevel":"low"},"applied":{"effort":"'$1'"}}}}/'; }
+read initialize; echo "$initialize" | sed 's/.*"request_id":"\([^"]*\)".*/{"type":"control_response","response":{"subtype":"success","request_id":"\1","response":{}}}/'
+applies medium
+read hello; echo '{"type":"system","subtype":"init"}'; echo '{"type":"result","subtype":"success"}'
+applies max
+exec cat >/dev/null`), conversation.Start{})
+	a.Until("the first effort", func() bool { return a.State.Effort == "medium" })
+	a.Say("/effort max")
+	a.Until("the next effort", func() bool { return a.State.Effort == "max" })
+	a.Tell(conversation.FromApp{T: "restart", Stop: true})
+	args := filepath.Join(a.Folder, "args")
+	conversationtest.Eventually(t, "the restart", func() bool { return strings.Count(conversationtest.Contents(t, args), "\n") == 2 })
+	if started := strings.Split(conversationtest.Contents(t, args), "\n"); strings.Contains(started[0], "--effort") || !strings.HasSuffix(started[1], " --effort max") {
+		t.Errorf("started with %q", started)
+	}
+}
+
+func TestAnOlderClaudeTellsNoEffort(t *testing.T) {
+	a := open(t, conversationtest.Script(t, `read initialize; echo "$initialize" | sed 's/.*"request_id":"\([^"]*\)".*/{"type":"control_response","response":{"subtype":"success","request_id":"\1","response":{"current_permission_mode":"plan"}}}/'
+command read settings; echo "$settings" | sed 's/.*"request_id":"\([^"]*\)".*/{"type":"control_response","response":{"subtype":"error","request_id":"\1","error":"Unknown"}}/'
+echo '{"type":"system","subtype":"init","model":"large-1"}'
+exec cat >/dev/null`), conversation.Start{Effort: "high"})
+	a.Until("the next message", func() bool { return a.State.Model == "large-1" })
+	if now := a.Now(); now.Effort != "high" || len(a.Refused) != 0 || now.Status != "working" {
+		t.Errorf("state %+v, refused %q", now, a.Refused)
+	}
+}
+
 func TestAChangeCountsOnceClaudeConfirmsIt(t *testing.T) {
 	confirm := `echo "$change" | sed 's/.*"request_id":"\([^"]*\)".*/{"type":"control_response","response":{"subtype":"SUBTYPE","request_id":"\1","response":{"mode":"plan"}}}/'`
 	a := open(t, conversationtest.Script(t, `read initialize

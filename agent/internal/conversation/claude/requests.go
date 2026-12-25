@@ -182,9 +182,30 @@ func (r *run) setMode(id string, patience time.Duration) error {
 }
 
 func (r *run) setModel(id string, patience time.Duration) error {
-	return r.change(patience, map[string]any{"subtype": "set_model", "model": id}, func(json.RawMessage) {
+	err := r.change(patience, map[string]any{"subtype": "set_model", "model": id}, func(json.RawMessage) {
 		r.model = ""
 		r.c.Update(func(state *conversation.State) { state.Model = id })
+	})
+	if err != nil {
+		return err
+	}
+	r.readEffort(patience)
+	return nil
+}
+
+// readEffort asks for the effort that Claude applies, which it does not tell by
+// itself. An older Claude refuses, and then it stays as it is.
+func (r *run) readEffort(patience time.Duration) {
+	r.post(patience, map[string]any{"subtype": "get_settings"}, func(answer response) {
+		var now struct {
+			Applied *struct {
+				Effort string `json:"effort"`
+			} `json:"applied"`
+		}
+		json.Unmarshal(answer.Response, &now)
+		if now.Applied != nil && now.Applied.Effort != r.c.State().Effort {
+			r.c.Update(func(state *conversation.State) { state.Effort = now.Applied.Effort })
+		}
 	})
 }
 
@@ -232,13 +253,14 @@ func (r *run) initialize(patience time.Duration) {
 		r.c.Update(func(state *conversation.State) {
 			state.Models, state.Commands = nil, nil
 			for _, m := range can.Models {
-				state.Models = append(state.Models, conversation.Model(m))
+				state.Models = append(state.Models, conversation.Model{ID: m.ID, Name: m.Name, Detail: m.Detail})
 			}
 			for _, c := range can.Commands {
 				state.Commands = append(state.Commands, conversation.Command(c))
 			}
 		})
 		r.inMode(can.Mode)
+		go r.readEffort(patience)
 	})
 }
 

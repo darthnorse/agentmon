@@ -29,7 +29,7 @@ import (
 type Adapter interface {
 	// Start starts the program: a new conversation, or a resumed one when
 	// Start.ID is set. It is called again on the same Adapter after Close,
-	// with the conversation's current id, folder, model and mode. It gives the
+	// with the conversation's current id, folder, model, mode and effort. It gives the
 	// history to Restore, its items under the ids they had, and sets the status.
 	// User's items that are unread after that are given to Send again. The list
 	// of tasks is empty, and those in the history are not put in it: they ended
@@ -58,6 +58,7 @@ type Adapter interface {
 	Output(id string) (string, error)
 	SetModel(value string) error
 	SetMode(value string) error
+	SetEffort(value string) error
 	// Close ends the program and waits until it has gone, which may already be
 	// so. The caller sets the status.
 	Close()
@@ -217,6 +218,8 @@ func (s *server) handle(conn *websocket.Conn, l *listener, m FromApp) {
 		act = s.unlessEnded(func() error { return s.a.SetModel(m.Value) })
 	case "mode":
 		act = s.unlessEnded(func() error { return s.a.SetMode(m.Value) })
+	case "effort":
+		act = s.unlessEnded(func() error { return s.a.SetEffort(m.Value) })
 	case "quit":
 		act = func() error { return s.quit(conn, l, m.Stop) }
 	}

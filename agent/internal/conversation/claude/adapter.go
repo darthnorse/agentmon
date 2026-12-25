@@ -94,6 +94,9 @@ func (a *adapter) SetMode(value string) error {
 	return a.run.setMode(value, a.patience)
 }
 
+// SetEffort is not offered for Claude, whose effort is only shown.
+func (a *adapter) SetEffort(string) error { return conversation.ErrNoChoice }
+
 func (a *adapter) Close() {
 	if a.run != nil {
 		a.run.Close(a.patience)
@@ -155,6 +158,9 @@ func options(s conversation.Start) (args []string) {
 	}
 	if s.Model != "" {
 		args = append(args, "--model", s.Model)
+	}
+	if s.Effort != "" {
+		args = append(args, "--effort", s.Effort)
 	}
 	return args
 }
@@ -400,4 +406,5 @@ func (r *run) turnEnded(m message) {
 		r.asked.Turn(conversation.StatusDone)
 	}
 	r.writing, r.failed = "", false
+	go r.readEffort(time.Second)
 }

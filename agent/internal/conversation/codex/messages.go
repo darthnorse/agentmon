@@ -194,6 +194,7 @@ func (r *run) begin(m *said, patience time.Duration) error {
 		r.mu.Lock()
 		r.chosen.mode = cmp.Or(r.chosen.mode, chosen.mode)
 		r.chosen.model = cmp.Or(r.chosen.model, chosen.model)
+		r.chosen.effort = cmp.Or(r.chosen.effort, chosen.effort)
 		r.mu.Unlock()
 	}
 	return err

@@ -9,6 +9,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -236,6 +237,7 @@ type claude struct {
 	mu      sync.Mutex
 	model   string
 	mode    string
+	effort  string
 	request string          // the last request id it was sent
 	asked   map[string]bool // its own requests that wait for an answer
 	input   any             // of the tool that was allowed last
@@ -258,6 +260,7 @@ func newClaude(args []string) *claude {
 	if c.mode == "" {
 		c.mode = "default"
 	}
+	c.effort = cmp.Or(value(args, "--effort"), "high")
 	c.openHistory(value(args, "--resume"))
 	return c
 }
@@ -513,6 +516,12 @@ func (c *claude) control(id string, request message) {
 		}
 	case "set_model":
 		c.model = fmt.Sprint(request["model"])
+	case "get_settings":
+		effort := any(c.effort)
+		if c.model == "haiku" {
+			effort = nil // it has none
+		}
+		response["response"] = message{"effective": message{}, "sources": []any{}, "applied": message{"model": c.model, "effort": effort}}
 	case "stop_task":
 		i := slices.IndexFunc(c.tasks, func(t task) bool { return t.ID == request["task_id"] })
 		if i < 0 {

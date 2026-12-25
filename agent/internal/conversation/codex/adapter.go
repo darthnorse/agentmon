@@ -113,6 +113,10 @@ func (a *adapter) SetMode(value string) error {
 	return a.run.setMode(value)
 }
 
+func (a *adapter) SetEffort(value string) error {
+	return a.run.setEffort(value)
+}
+
 func (a *adapter) Close() {
 	if a.run != nil {
 		a.run.Close(a.patience)

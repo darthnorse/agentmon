@@ -183,7 +183,7 @@ func (h *viewHost) converse(agent string, s conversation.Start) *conversationtes
 func (h *viewHost) connect() *conversationtest.App {
 	h.t.Helper()
 	a := conversationtest.Connect(h.t, h.mark().Socket)
-	a.Until("the start", func() bool { return len(a.State.Models) > 0 })
+	a.Until("the start", func() bool { return len(a.State.Models) > 0 && a.State.Effort != "" })
 	return a
 }
 
@@ -278,13 +278,13 @@ func TestAConversationBecomesATerminal(t *testing.T) {
 		fresh bool
 		want  string // with ID for the conversation's
 	}{
-		"claude":         {agent: "claude", start: conversation.Start{Model: "opus", Mode: "plan"}, want: "claude, IS_SANDBOX=, in FOLDER:\n--resume ID --permission-mode plan --model opus"},
-		"claude as root": {agent: "claude", start: conversation.Start{Model: "opus", Mode: "bypassPermissions"}, root: true, want: "claude, IS_SANDBOX=1, in FOLDER:\n--resume ID --permission-mode bypassPermissions --model opus"},
+		"claude":         {agent: "claude", start: conversation.Start{Model: "opus", Mode: "plan"}, want: "claude, IS_SANDBOX=, in FOLDER:\n--resume ID --permission-mode plan --model opus --effort high"},
+		"claude as root": {agent: "claude", start: conversation.Start{Model: "opus", Mode: "bypassPermissions"}, root: true, want: "claude, IS_SANDBOX=1, in FOLDER:\n--resume ID --permission-mode bypassPermissions --model opus --effort high"},
 		"claude without a message": {agent: "claude", start: conversation.Start{Model: "opus", Mode: "acceptEdits"}, fresh: true,
-			want: "claude, IS_SANDBOX=, in FOLDER:\n--permission-mode acceptEdits --model opus"},
-		"codex":                   {agent: "codex", start: conversation.Start{Model: "codex-big", Mode: "never/danger-full-access"}, want: "codex, in FOLDER:\nresume ID -a never -s danger-full-access -m codex-big"},
-		"codex that plans":        {agent: "codex", start: conversation.Start{Model: "codex-big", Mode: "plan"}, want: "codex, in FOLDER:\nresume ID -m codex-big"},
-		"codex without a message": {agent: "codex", start: conversation.Start{Model: "codex-big"}, fresh: true, want: "codex, in FOLDER:\n-a on-request -s workspace-write -m codex-big"},
+			want: "claude, IS_SANDBOX=, in FOLDER:\n--permission-mode acceptEdits --model opus --effort high"},
+		"codex":                   {agent: "codex", start: conversation.Start{Model: "codex-big", Mode: "never/danger-full-access"}, want: "codex, in FOLDER:\nresume ID -a never -s danger-full-access -m codex-big -c model_reasoning_effort=medium"},
+		"codex that plans":        {agent: "codex", start: conversation.Start{Model: "codex-big", Mode: "plan", Effort: "low"}, want: "codex, in FOLDER:\nresume ID -m codex-big -c model_reasoning_effort=low"},
+		"codex without a message": {agent: "codex", start: conversation.Start{Model: "codex-big"}, fresh: true, want: "codex, in FOLDER:\n-a on-request -s workspace-write -m codex-big -c model_reasoning_effort=medium"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -389,9 +389,9 @@ func TestATerminalBecomesAConversation(t *testing.T) {
 		event state.Event
 		want  string
 	}{
-		"claude":                    {"claude", state.Event{Mode: "acceptEdits", Model: "opus"}, " --model opus --mode acceptEdits"},
+		"claude":                    {"claude", state.Event{Mode: "acceptEdits", Model: "opus", Effort: "low"}, " --model opus --mode acceptEdits --effort low"},
 		"claude, mode not known":    {"claude", state.Event{}, " --mode default"},
-		"codex, which tells itself": {"codex", state.Event{Mode: "default", Model: "codex-big"}, " --model codex-big"},
+		"codex, which tells itself": {"codex", state.Event{Mode: "default", Model: "codex-big"}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -453,7 +453,7 @@ func TestTheModeSurvivesAVisitToTheTerminal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := " --socket " + h.mark().Socket + " --id " + id + " --folder " + h.folder + " --model opus --mode bypassPermissions --after "
+	want := " --socket " + h.mark().Socket + " --id " + id + " --folder " + h.folder + " --model opus --mode bypassPermissions --effort high --after "
 	if !strings.Contains(string(running), want) {
 		t.Errorf("no program runs with%s", want)
 	}
@@ -547,7 +547,7 @@ func (h *viewHost) hears(e state.Event) {
 func TestATerminalIsStillKnownToANewAgent(t *testing.T) {
 	t.Parallel()
 	for program, want := range map[string]state.Known{
-		"claude": {ID: "one", Mode: "acceptEdits", Model: "opus[1m]"},
+		"claude": {ID: "one", Mode: "acceptEdits", Model: "opus[1m]", Effort: "max"},
 		"codex":  {ID: "one", Mode: "default", Model: "codex-big"},
 	} {
 		t.Run(program, func(t *testing.T) {
@@ -556,7 +556,7 @@ func TestATerminalIsStillKnownToANewAgent(t *testing.T) {
 			h.inTerminal(program)
 			h.hears(state.Event{Name: "SessionStart", ClaudeSessionID: "none"})
 			h.listed()
-			h.hears(state.Event{Name: "Stop", ClaudeSessionID: want.ID, Mode: want.Mode, Model: want.Model})
+			h.hears(state.Event{Name: "Stop", ClaudeSessionID: want.ID, Mode: want.Mode, Model: want.Model, Effort: want.Effort})
 			before := h.listed()
 			h.newAgent()
 			if now := h.listed(); !now.CanConverse || now.Mode != before.Mode || now.State != shared.StateUnknown {

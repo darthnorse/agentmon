@@ -90,7 +90,7 @@ func begin(t *testing.T, program string, skipChecks bool, files ...string) *talk
 	// typed to the owner's input history. Claude's setting for that history also turns
 	// off the transcript, without which nothing can be resumed.
 	programtest.Write(t, filepath.Join(programs, "codex"), "#!/bin/sh\nexec "+tmux.Quote(installed["codex"], "-c", "check_for_update_on_startup=false",
-		"-c", "history.persistence=none", "-c", "model_reasoning_effort=low", "-c", fmt.Sprintf(`projects={%q={trust_level="trusted"}}`, k.folder))+` "$@"`+"\n")
+		"-c", "history.persistence=none", "-c", fmt.Sprintf(`projects={%q={trust_level="trusted"}}`, k.folder))+` "$@"`+"\n")
 	// A shell without the owner's profile, which could put the installed ones first.
 	shell := filepath.Join(folder, "bash")
 	programtest.Write(t, shell, "#!/bin/sh\nexport PATH="+programs+`:/usr/bin:/bin:/usr/sbin:/sbin
@@ -124,6 +124,9 @@ exec /bin/bash --noprofile --norc "$@"`+"\n")
 	k.connect(t)
 	id = k.Now().ID
 	k.choose("model", smallModel[program])
+	if program == "codex" {
+		k.choose("effort", "low")
+	}
 	return k
 }
 
@@ -150,7 +153,7 @@ func (k *talk) connect(t *testing.T) {
 func (k *talk) choose(what, value string) {
 	k.T.Helper()
 	k.Tell(conversation.FromApp{T: what, Value: value})
-	k.Until("the "+what, func() bool { return map[string]string{"model": k.State.Model, "mode": k.State.Mode}[what] == value })
+	k.Until("the "+what, func() bool { return map[string]string{"model": k.State.Model, "mode": k.State.Mode, "effort": k.State.Effort}[what] == value })
 }
 
 // history are the files in which a program keeps a conversation.
@@ -211,6 +214,7 @@ func TestConversations(t *testing.T) {
 				"killed and resumed":        killed,
 				"clear":                     cleared,
 				"mode and model":            modeAndModel,
+				"effort of Claude":          effortOfClaude,
 				"terminal and back":         terminalAndBack,
 			} {
 				t.Run(name, func(t *testing.T) { check(t, program) })
@@ -530,6 +534,20 @@ func modeAndModel(t *testing.T, program string) {
 	k := begin(t, program, false)
 	mode := map[string]string{"claude": "acceptEdits", "codex": "never/danger-full-access"}[program]
 	k.choose("mode", mode)
+	efforts := func() []string {
+		now := k.Now()
+		i := slices.IndexFunc(now.Models, func(m conversation.Model) bool { return m.ID == now.Model })
+		if i < 0 {
+			t.Fatalf("%s is not among the models %+v", now.Model, now.Models)
+		}
+		return now.Models[i].Efforts
+	}
+	if program == "codex" {
+		if got := efforts(); !slices.Contains(got, "high") || slices.Contains(got, "ultra") {
+			t.Errorf("efforts %q", got)
+		}
+		k.choose("effort", "medium")
+	}
 	if program == "claude" {
 		k.Say("Use your Write tool to create the file made.txt with the text hi, and then reply with ok only.")
 	} else {
@@ -543,15 +561,29 @@ func modeAndModel(t *testing.T, program string) {
 	k.Until("the new start", func() bool {
 		return strings.Count(k.Received.String(), `"items":[`) == 2 && k.State.Status == conversation.StatusIdle
 	})
-	if now := k.Now(); now.Mode != mode || now.Model != smallModel[program] {
-		t.Errorf("goes on in %s with %s", now.Mode, now.Model)
+	if now := k.Now(); now.Mode != mode || now.Model != smallModel[program] || program == "codex" && now.Effort != "medium" {
+		t.Errorf("goes on in %s with %s, effort %q", now.Mode, now.Model, now.Effort)
 	}
 	for _, path := range history(program, k.Now().ID) {
 		data, _ := os.ReadFile(path)
 		if !strings.Contains(string(data), `"model":"`+map[string]string{"claude": "claude-haiku", "codex": "gpt-6-luna"}[program]) {
 			t.Error("the model was not used")
 		}
+		if program == "codex" && !strings.Contains(string(data), `"effort":"medium"`) {
+			t.Error("the effort was not used")
+		}
 	}
+}
+
+// effortOfClaude is without a turn, so it costs nothing to do it with a large model.
+func effortOfClaude(t *testing.T, program string) {
+	if program == "codex" {
+		t.Skip("its effort is chosen, in another check")
+	}
+	k := begin(t, program, false)
+	k.choose("model", "opus")
+	k.Until("an effort", func() bool { return k.State.Effort != "" })
+	t.Logf("effort of opus: %s", k.Now().Effort)
 }
 
 // screen waits until the terminal shows this pattern.

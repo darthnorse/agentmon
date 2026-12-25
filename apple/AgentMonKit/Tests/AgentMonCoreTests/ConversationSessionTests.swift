@@ -431,12 +431,14 @@ import TestSupport
         it.session.restart(stopping: true)
         it.session.setModel("opus")
         it.session.setMode("plan")
+        it.session.setEffort("high")
         it.session.stopTask("b1")
         #expect(it.connection.sent == [
             OutgoingMessage(.answer, id: "r", choice: "allow"),
             OutgoingMessage(.answer, id: "r", answers: [["Blue"], []]),
             OutgoingMessage(.restart, stop: false), OutgoingMessage(.restart, stop: true),
             OutgoingMessage(.model, value: "opus"), OutgoingMessage(.mode, value: "plan"),
+            OutgoingMessage(.effort, value: "high"),
             OutgoingMessage(.stopTask, id: "b1"),
         ])
     }

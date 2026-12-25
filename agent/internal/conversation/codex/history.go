@@ -28,6 +28,9 @@ func (r *run) open(s conversation.Start, resume, shown bool, patience time.Durat
 	if s.Model != "" {
 		params["model"] = s.Model
 	}
+	if s.Effort != "" {
+		params["config"] = map[string]any{effortSetting: s.Effort}
+	}
 	if policy, sandbox, ok := startMode(s.Mode); ok {
 		params["approvalPolicy"], params["sandbox"] = policy, sandbox
 	}
@@ -104,15 +107,26 @@ func (r *run) askWhatCanBeChosen(folder string, patience time.Duration) {
 				Name   string `json:"displayName"`
 				Detail string `json:"description"`
 				Hidden bool   `json:"hidden"`
+				Levels []struct {
+					Effort string `json:"reasoningEffort"`
+				} `json:"supportedReasoningEfforts"`
 			} `json:"data"`
 		}
 		json.Unmarshal(result, &list)
 		r.c.Update(func(state *conversation.State) {
 			state.Models = nil
 			for _, m := range list.Data {
-				if !m.Hidden {
-					state.Models = append(state.Models, conversation.Model{ID: m.ID, Name: m.Name, Detail: m.Detail})
+				if m.Hidden {
+					continue
 				}
+				model := conversation.Model{ID: m.ID, Name: m.Name, Detail: m.Detail}
+				for _, level := range m.Levels {
+					// These two do more than think harder.
+					if level.Effort != "ultra" && level.Effort != "persistent" {
+						model.Efforts = append(model.Efforts, level.Effort)
+					}
+				}
+				state.Models = append(state.Models, model)
 			}
 		})
 	})

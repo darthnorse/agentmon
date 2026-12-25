@@ -403,11 +403,16 @@ func (a *App) Told(text string, n int) []string {
 	return got
 }
 
+// readOn makes read pass over what Claude is asked at any time, which scripts are
+// not about.
+const readOn = `read() { while command read "$@"; do eval 'case $'$1' in *get_settings*) ;; *) return 0;; esac'; done; return 1; }
+`
+
 // Script writes a shell program that takes the place of the real one.
 func Script(t *testing.T, body string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "script")
-	programtest.Write(t, path, "#!/bin/sh\n"+body)
+	programtest.Write(t, path, "#!/bin/sh\n"+readOn+body)
 	return path
 }
 

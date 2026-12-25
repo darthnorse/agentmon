@@ -619,6 +619,7 @@ func TestInTerminal(t *testing.T) {
 	}{
 		{conversation.Start{ID: "1", Model: "big", Mode: "on-request/workspace-write"}, "codex resume 1 -a on-request -s workspace-write -m big"},
 		{conversation.Start{Model: "big", Mode: "never/danger-full-access"}, "codex -a never -s danger-full-access -m big"},
+		{conversation.Start{ID: "1", Model: "big", Effort: "high"}, "codex resume 1 -m big -c model_reasoning_effort=high"},
 		{conversation.Start{ID: "1", Mode: "plan"}, "codex resume 1"},
 		{conversation.Start{ID: "1", Mode: "granular/workspace-write"}, "codex resume 1"},
 		{conversation.Start{ID: "1", Mode: "never/external-sandbox"}, "codex resume 1"},

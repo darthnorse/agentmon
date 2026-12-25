@@ -125,8 +125,8 @@ func (c *codex) request(method string, p message) (any, error) {
 		return message{"userAgent": "codex-standin", "codexHome": codexHome(), "platformFamily": "unix", "platformOs": "standin"}, nil
 	case "model/list":
 		return message{"nextCursor": nil, "data": []any{
-			message{"id": "big", "model": "codex-big", "displayName": "Big", "description": "For hard work", "hidden": false, "isDefault": true},
-			message{"id": "small", "model": "codex-small", "displayName": "Small", "description": "For quick answers", "hidden": false, "isDefault": false},
+			message{"id": "big", "model": "codex-big", "displayName": "Big", "description": "For hard work", "hidden": false, "isDefault": true, "supportedReasoningEfforts": efforts("low", "medium", "high", "ultra", "persistent")},
+			message{"id": "small", "model": "codex-small", "displayName": "Small", "description": "For quick answers", "hidden": false, "isDefault": false, "supportedReasoningEfforts": efforts("low", "medium")},
 			message{"id": "old", "model": "codex-old", "displayName": "Old", "description": "Not offered", "hidden": true, "isDefault": false},
 		}}, nil
 	case "skills/list":
@@ -231,6 +231,13 @@ func codexHome() string {
 	return cmp.Or(os.Getenv("CODEX_HOME"), filepath.Join(os.Getenv("HOME"), ".codex"))
 }
 
+func efforts(levels ...string) (out []any) {
+	for _, level := range levels {
+		out = append(out, message{"reasoningEffort": level, "description": ""})
+	}
+	return out
+}
+
 func turn(id, status string) message {
 	t := message{"id": id, "items": []any{}, "itemsView": "notLoaded", "status": status, "error": nil, "completedAt": nil}
 	if status != "inProgress" {
@@ -270,6 +277,15 @@ func (c *codex) settle(p message) {
 		if p[name] != nil {
 			c.settings[name] = p[name]
 		}
+	}
+	if effort := p["effort"]; effort != nil {
+		c.settings["reasoningEffort"] = effort
+	}
+	if config, _ := p["config"].(message); config["model_reasoning_effort"] != nil {
+		c.settings["reasoningEffort"] = config["model_reasoning_effort"]
+	}
+	if mode, _ := p["collaborationMode"].(message); mode != nil {
+		c.settings["reasoningEffort"] = mode["settings"].(message)["reasoning_effort"]
 	}
 	if policy := p["sandboxPolicy"]; policy != nil {
 		c.settings["sandbox"] = policy
