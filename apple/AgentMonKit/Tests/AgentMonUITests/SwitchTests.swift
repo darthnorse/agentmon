@@ -77,6 +77,17 @@ import TestSupport
         #expect(switches == [#"{"name":"api","stop":true,"view":"terminal"}"#])
     }
 
+    @Test(arguments: [ConversationState.Status.idle, .done])
+    func aRestartWithAnUnreadMessageIsAskedAboutAndNotRefused(status: ConversationState.Status) async throws {
+        try await open(status: status, items: [Item(id: "u", kind: .user, text: "look", unread: true)])
+        manager.choose(.restart, for: testRef, in: app)
+        try await eventually { !manager.isSwitching }
+        #expect(manager.question?.text == "A message was not read yet. It is sent after the restart.")
+        try agree()
+        try await eventually { !manager.isSwitching }
+        #expect(connection.sent.last == OutgoingMessage(.restart, stop: true))
+    }
+
     @Test func whatRunsIsAskedAboutOnceItIsConnected() async throws {
         try await open()
         connection.onEvent?(.dropped)

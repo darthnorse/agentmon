@@ -192,6 +192,27 @@ extension WorkspaceTests {
             #expect(it.workspace.drafts.isEmpty)
         }
 
+        @Test(arguments: [true, false]) func aDraftDoesNotReachANewSessionWithTheSameID(isClosedFirst: Bool) async throws {
+            let it = try await conversations(open: 2)
+            it.workspace.drafts[ref(2)] = Draft(text: "for the old one")
+            if isClosedFirst { it.workspace.close(ref(2)) }
+            await list(it, as: "claude", panes: 1...1)
+            it.hub.set("servers/s1/sessions", listing([("session1", "%1"), ("another", "%2")], conversation: "claude"))
+            await it.fleet.refresh()
+            it.open(2)
+            #expect(it.workspace.conversation(for: ref(2))?.phase == .connecting)
+            #expect(it.workspace.drafts[ref(2)] == nil)
+        }
+
+        @Test func aClosedWindowKeepsItsDraftWhileTheSessionIsThere() async throws {
+            let it = try await conversations(open: 2)
+            it.workspace.drafts[ref(2)] = Draft(text: "half")
+            it.workspace.close(ref(2))
+            await list(it, as: "claude")
+            it.open(2)
+            #expect(it.workspace.drafts[ref(2)]?.text == "half")
+        }
+
         // MARK: Connections
 
         @Test func theSameOnesAreConnectedAsForTerminals() async throws {
@@ -298,6 +319,65 @@ extension WorkspaceTests {
             try refuse(it, 1)
             #expect(it.workspace.drafts[ref(1)]?.text == expected)
             #expect(it.workspace.drafts[ref(1)]?.attachments.map(\.id) == [sent.id, added.id])
+        }
+
+        @Test(arguments: [
+            ("second", "first\nsecond"), ("second, not first", "first\nsecond, not first"), ("", "first"),
+            ("first and more", "first and more"), ("firstly", "firstly"),
+        ])
+        func aMessageRefusedAtOnceIsStillThere(box: String, expected: String) async throws {
+            let it = try await conversations(open: 1)
+            it.workspace.drafts[ref(1)] = Draft(text: "first")
+            it.workspace.attach([file], to: ref(1))
+            try await eventually { it.workspace.canSend(self.ref(1)) }
+            let sent = try #require(it.workspace.drafts[ref(1)]?.attachments.first)
+            it.workspace.sendDraft(ref(1))
+            it.workspace.drafts[ref(1)]?.text = box
+            try refuse(it, 1)
+            #expect(it.workspace.drafts[ref(1)]?.text == expected)
+            #expect(it.workspace.drafts[ref(1)]?.attachments.map(\.id) == [sent.id])
+        }
+
+        private func longState(_ range: Range<Int>) -> IncomingMessage {
+            let items = range.map { Item(id: "t\($0)", kind: .text, text: "\($0)") }
+            return .state(conversationState(), items: items, earlier: true)
+        }
+
+        @Test func aMessageBeingLookedForIsNotSentAgainWithMoreText() async throws {
+            let it = try await conversations(open: 1)
+            it.workspace.drafts[ref(1)] = Draft(text: "look")
+            it.workspace.sendDraft(ref(1))
+            let id = try #require(sends(it).last?.id)
+            it.conversations[ref(1)]?.onEvent?(.dropped)
+            receive(it, 1, longState(0..<100))
+            #expect(it.conversations[ref(1)]?.sent.last == OutgoingMessage(.open, id: id))
+            it.workspace.drafts[ref(1)]?.text = "look here"
+            let changes = countChanges { _ = it.workspace.canSend(self.ref(1)) }
+            it.workspace.sendDraft(ref(1))
+            #expect(sends(it).map(\.text) == ["look"])
+            receive(it, 1, .full(Item(id: id, kind: .user, text: "look", unread: true)))
+            #expect(changes() == 1, "announced to the button")
+            it.workspace.sendDraft(ref(1))
+            #expect(sends(it).map(\.text) == ["look", " here"])
+        }
+
+        /// The host only takes the item out and adds a notice.
+        @Test func aMessageTakenBackLateInALongConversationComesBackOnce() async throws {
+            let it = try await conversations(open: 1)
+            it.conversations[ref(1)]?.onEvent?(.dropped)
+            receive(it, 1, longState(0..<100))
+            it.workspace.drafts[ref(1)] = Draft(text: "look")
+            it.workspace.sendDraft(ref(1))
+            let id = try #require(sends(it).last?.id)
+            try confirm(it, 1)
+            #expect(it.workspace.drafts[ref(1)]?.text == "")
+            receive(it, 1, longState(0..<100))
+            #expect(it.workspace.drafts[ref(1)]?.text == "look", "at once")
+            it.workspace.drafts[ref(1)]?.text = "next"
+            it.conversations[ref(1)]?.onEvent?(.dropped)
+            receive(it, 1, longState(1..<101))
+            receive(it, 1, .refused(id: id, reason: "This is not in the conversation."))
+            #expect(it.workspace.drafts[ref(1)]?.text == "next", "not again before what is written by then")
         }
 
         @Test func sendingGoesToItsOwnSessionWhateverIsActive() async throws {

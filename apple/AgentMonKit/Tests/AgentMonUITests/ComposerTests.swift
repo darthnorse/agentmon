@@ -392,6 +392,26 @@ import TestSupport
         #expect(sent(two) == [])
     }
 
+    #if os(macOS)
+        /// The host can have taken the message between the two clicks.
+        @Test func aDoubleClickOnSendDoesNotStop() async throws {
+            let screen = ListScreen(), name = app.name(of: one)
+            func button(_ label: String) -> AnyObject? { screen.button("\(label) \(name)") }
+            report(.working, one)
+            workspace.drafts[one] = Draft(text: "look")
+            screen.show(composer(one).environment(router))
+            _ = try #require(button("Send to")).accessibilityPerformPress?()
+            #expect(sent(one) == ["look"])
+            try confirm(one)
+            screen.layOut()
+            _ = try #require(button("Stop")).accessibilityPerformPress?()
+            #expect(sent(one) == ["look"])
+            try await eventually { button("Stop")?.isAccessibilityEnabled?() == true }
+            _ = button("Stop")?.accessibilityPerformPress?()
+            #expect(sent(one) == ["look", "stop"])
+        }
+    #endif
+
     @Test func aBlankMessageIsNotSent() {
         showGrid()
         box(one).type(" \n ")
