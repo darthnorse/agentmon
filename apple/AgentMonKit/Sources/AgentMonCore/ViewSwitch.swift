@@ -49,7 +49,8 @@ public func viewQuestion(
         return question(
             "Open \(name) as a conversation?",
             (mayWork ? ["\(agent) may be working. It stops."] : []) + [
-                "Text typed but not sent in the terminal is lost, and so is anything else running in it.",
+                "Text typed but not sent in the terminal is lost.",
+                "Commands and helpers still running in the background stop.",
                 row.provider == .codex ? "It keeps the mode it last used." : "It starts in \(mode).",
             ], stops: mayWork, stop: mayWork)
     }

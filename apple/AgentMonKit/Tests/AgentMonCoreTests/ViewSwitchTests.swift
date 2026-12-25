@@ -61,7 +61,7 @@ import TestSupport
         viewQuestion(choice, row, state: state, conversation: conversation, unread: unread)
     }
 
-    private let lost = "Text typed but not sent in the terminal is lost, and so is anything else running in it."
+    private let lost = "Text typed but not sent in the terminal is lost. Commands and helpers still running in the background stop."
 
     @Test func leavingATerminalNamesTheModeItStartsIn() throws {
         let known = try #require(ask(.conversation, row(canConverse: true, mode: "Plans only")))
