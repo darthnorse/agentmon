@@ -112,7 +112,15 @@ func webLink(_ link: String) -> URL? {
 
     /// A terminal or a message box got the keyboard.
     func entered(_ ref: PaneRef) {
-        if workspace?.active != ref { workspace?.activate(ref) }
+        guard let workspace, workspace.active != ref else { return }
+        let host = workspace.session(for: ref).host
+        // The system gave it back, but another window was selected under the sheet.
+        guard !host.hasCover else {
+            focusActive(evenOnScreen: true)
+            if isAwaited { host.clearKeyboard() }
+            return
+        }
+        workspace.activate(ref)
     }
 
     func perform(_ command: AppCommand) {

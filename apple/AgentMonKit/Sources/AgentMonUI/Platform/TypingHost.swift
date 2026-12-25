@@ -30,6 +30,7 @@ extension TypingHost {
         var isKeyboardFree: Bool { field.window.map { $0.firstResponder === $0 } ?? false }
         /// A sheet is a window of its own there, with its own keyboard focus.
         var isCovered: Bool { false }
+        var hasCover: Bool { false }
         /// Does nothing while it is in no window.
         func focus() { field.window?.makeFirstResponder(field) }
         /// Takes the keyboard from whatever has it in the same window.
@@ -38,10 +39,11 @@ extension TypingHost {
         var isFocused: Bool { field.isFirstResponder }
         var isKeyboardFree: Bool { field.window.map { !$0.holdsKeyboard } ?? false }
 
-        /// A sheet or an alert is in front.
-        var isCovered: Bool {
-            field.window?.rootViewController?.presentedViewController.map { !$0.isBeingDismissed } ?? false
-        }
+        private var cover: UIViewController? { field.window?.rootViewController?.presentedViewController }
+        /// A sheet or an alert is in front, and keeps the keyboard.
+        var isCovered: Bool { cover.map { !$0.isBeingDismissed } ?? false }
+        /// Also while it closes, when the system gives the keyboard back to where it was.
+        var hasCover: Bool { cover != nil }
 
         /// Does nothing while it is in no window.
         func focus() { _ = field.becomeFirstResponder() }

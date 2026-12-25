@@ -178,6 +178,21 @@ import XCTest
         XCTAssertFalse(waitUntil(timeout: 1) { keyboard.exists && keyboard.isHittable }, "a closed one stays closed")
     }
 
+    func testAWindowSelectedUnderASheetIsTypedIntoOnceItHasClosed() throws {
+        try start(talk, shell)
+        for (number, session) in [(1, talk), (2, shell)] {
+            app.moreButton.tap()
+            app.buttons["Settings"].tap()
+            XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
+            app.typeKey("\(number)", modifierFlags: .command)
+            connectHardwareKeyboard()
+            app.buttons["Done"].tap()
+            XCTAssertTrue(waitUntil { !app.buttons["Done"].exists })
+            XCTAssertTrue(app.row(session).isSelected, "\(session) was selected")
+            type("a", reaches: session, "\(session)")
+        }
+    }
+
     func testANewSessionIsTypedInto() throws {
         try start(talk)
         type("a", reaches: talk, "opened")

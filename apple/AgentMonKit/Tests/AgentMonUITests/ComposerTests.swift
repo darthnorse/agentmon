@@ -17,6 +17,7 @@ import TestSupport
     private let workspace: Workspace
     private let connections = Connections()
     private let screen = Screen()
+    private let router = InputRouter()
     private let one = PaneRef(serverID: "s1", target: "default", paneID: "%1")
     private let two = PaneRef(serverID: "s1", target: "default", paneID: "%2")
 
@@ -37,6 +38,7 @@ import TestSupport
             return ConversationSession(ref: ref, connection: connection, refresh: {})
         } onSeen: { _ in }
         workspace.presentation = .wide
+        router.serve(workspace)
         for ref in [one, two] { try report("idle", ref) }
     }
 
@@ -72,7 +74,7 @@ import TestSupport
 
     /// Both windows, one above the other.
     private func showGrid() {
-        screen.show(VStack { composer(one).id(one); composer(two).id(two) }.environment(InputRouter()))
+        screen.show(VStack { composer(one).id(one); composer(two).id(two) }.environment(router))
     }
 
     // MARK: Keys
@@ -375,7 +377,7 @@ import TestSupport
     // MARK: Moving between layouts
 
     private func show(width: CGFloat) {
-        screen.show(composer(one).frame(width: width).environment(InputRouter()))
+        screen.show(composer(one).frame(width: width).environment(router))
     }
 
     @Test(arguments: ["Asks first", "Works in this folder"])
@@ -406,7 +408,7 @@ import TestSupport
 
     @Test func theBoxStaysWhenItsRowsChange() async throws {
         let layout = Layout()
-        screen.show(Resized(layout: layout, content: composer(one)).environment(InputRouter()))
+        screen.show(Resized(layout: layout, content: composer(one)).environment(router))
         let view = box(one)
         view.compose("かな")
         host(one).focus()
@@ -430,13 +432,13 @@ import TestSupport
         kept = host(one)
         view = box(one)
         workspace.close(one)
-        screen.show(composer(two).environment(InputRouter()))
+        screen.show(composer(two).environment(router))
         try await eventually { session == nil && kept == nil && view == nil }
     }
 
     @Test func theBoxMovesWithItsWindow() async throws {
         let layout = Layout()
-        screen.show(Moving(layout: layout, app: app, workspace: workspace, refs: [one, two]).environment(InputRouter()))
+        screen.show(Moving(layout: layout, app: app, workspace: workspace, refs: [one, two]).environment(router))
         let view = box(one)
         view.type("some words")
         view.selection = NSRange(location: 4, length: 0)

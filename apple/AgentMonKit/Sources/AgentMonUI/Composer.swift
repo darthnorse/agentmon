@@ -12,6 +12,7 @@ struct Composer: View {
     }
     private static let padding = EdgeInsets(top: 3, leading: 2, bottom: 3, trailing: 6)
     private static let margins = EdgeInsets(top: 0, leading: 10, bottom: 10, trailing: 10)
+    @Environment(InputRouter.self) private var router
     @ScaledMetric private var scale = 1.0
 
     private var name: String { app.name(of: ref) }
@@ -44,7 +45,7 @@ struct Composer: View {
             host: ComposerHost.host(for: session),
             draft: Binding { draft.text } set: { workspace.drafts[ref, default: Draft()].text = $0 },
             label: placeholder, identifier: "message-\(name)", fontSize: size,
-            onFocus: { if workspace.active != ref { workspace.activate(ref) } },
+            onFocus: { router.entered(ref) },
             onSend: { workspace.sendDraft(ref) },
             onEscape: { [weak session] in if session?.isWorking == true { session?.stop() } },
             onFiles: attach
