@@ -29,7 +29,7 @@ func (r *run) goesOn() {
 	for id, c := range r.commands {
 		// One that never ran because the user stopped its turn is not in the list.
 		if _, stepRuns := r.steps.Running(id); stepRuns && left(c) && c.process == "" {
-			go r.post(time.Second, listProcesses, r.ofThread(), func(result json.RawMessage, _ error) {
+			go r.post(time.Second, listProcesses, map[string]any{"threadId": c.thread}, func(result json.RawMessage, _ error) {
 				r.learnProcesses(result)
 				r.listTasks(runs)
 			})
@@ -39,8 +39,6 @@ func (r *run) goesOn() {
 }
 
 const listProcesses = "thread/backgroundTerminals/list"
-
-func (r *run) ofThread() map[string]any { return map[string]any{"threadId": r.thread} }
 
 // learnProcesses is for commands that needed approval. Codex reports those as
 // started without a process id, before it asks, and lists them once they run.
@@ -60,8 +58,8 @@ func (r *run) learnProcesses(result json.RawMessage) {
 	}
 }
 
-func (r *run) findProcesses(patience time.Duration) error {
-	return r.call(patience, patience, listProcesses, r.ofThread(), r.learnProcesses)
+func (r *run) findProcesses(thread string, patience time.Duration) error {
+	return r.call(patience, patience, listProcesses, map[string]any{"threadId": thread}, r.learnProcesses)
 }
 
 // listTasks lists the running commands that are left in the background. Those
@@ -108,10 +106,10 @@ func (r *run) taskEnded(i item) {
 
 func (r *run) stopTask(id string, patience time.Duration) error {
 	r.mu.Lock()
-	process := r.commands[id].process
+	process, thread := r.commands[id].process, r.commands[id].thread
 	r.mu.Unlock()
 	if process == "" {
-		if err := r.findProcesses(patience); err != nil {
+		if err := r.findProcesses(thread, patience); err != nil {
 			return err
 		}
 	}
@@ -120,7 +118,7 @@ func (r *run) stopTask(id string, patience time.Duration) error {
 	r.stopping[id] = true
 	r.mu.Unlock()
 	terminated := false
-	err := r.call(patience, patience, "thread/backgroundTerminals/terminate", map[string]any{"threadId": r.thread, "processId": process}, func(result json.RawMessage) {
+	err := r.call(patience, patience, "thread/backgroundTerminals/terminate", map[string]any{"threadId": thread, "processId": process}, func(result json.RawMessage) {
 		var answer struct {
 			Terminated bool `json:"terminated"`
 		}

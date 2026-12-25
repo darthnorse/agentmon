@@ -2,6 +2,7 @@
 package codex
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -38,6 +39,7 @@ func New(c *conversation.Conversation, command string) conversation.Adapter {
 func (a *adapter) Start(ctx context.Context, s conversation.Start) error {
 	if r := a.run; r != nil {
 		r.mu.Lock()
+		a.empty = r.thread
 		if r.recorded {
 			a.empty = ""
 		}
@@ -75,9 +77,6 @@ func (a *adapter) Start(ctx context.Context, s conversation.Start) error {
 			return errors.New(r.Reason)
 		}
 		return err
-	}
-	if !resumed {
-		a.empty = r.thread
 	}
 	a.run, a.shown = r, true
 	r.askWhatCanBeChosen(a.c.State().Folder, a.patience)
@@ -132,10 +131,11 @@ type run struct {
 
 	mu sync.Mutex
 	*conversation.Run
-	thread   string
-	turn     string // id of the one that runs, or empty
-	stopped  string // id of the turn that the user stopped last
-	recorded bool   // the thread has a message
+	turn     string        // id of the one that runs, or empty
+	over     chan struct{} // unless nil, closed when that has ended
+	clearing bool          // the messages wait for that
+	stopped  string        // id of the turn that the user stopped last
+	recorded bool          // the thread has a message
 	unread   []*said
 	asked    conversation.Asked[*request]
 	sent     map[string]func(message) // our requests that Codex has not answered
@@ -215,7 +215,10 @@ func (r *run) reports(method string, p params) {
 		if method == "turn/completed" {
 			r.steps.HelperEnded(p.Thread, p.Turn.Status != "completed")
 		}
-		return
+		// Commands that were left running before a /clear go on in their thread.
+		if _, known := r.commands[cmp.Or(p.Item.ID, p.ItemID)]; !known {
+			return
+		}
 	}
 	switch method {
 	case "turn/started":
@@ -227,7 +230,7 @@ func (r *run) reports(method string, p params) {
 		r.goesOn()
 		r.started(p.TurnID, p.Item)
 		if p.TurnID == r.stopped && p.Item.Process != "" {
-			go r.terminate(p.Item.Process, time.Second)
+			go r.terminate(p.Thread, p.Item.Process, time.Second)
 		}
 	case "item/agentMessage/delta":
 		r.write(p.ItemID, p.Delta)
@@ -247,7 +250,10 @@ func (r *run) reports(method string, p params) {
 		r.settled(p.Settings)
 	}
 	if p.Item.Type == "userMessage" {
-		r.recorded = true
+		if !r.recorded {
+			r.recorded = true
+			r.c.Update(func(state *conversation.State) { state.ID = r.thread })
+		}
 		r.read(p.Item.ClientID)
 	}
 }
@@ -282,4 +288,8 @@ func (r *run) turnEnded(t turn) {
 	}
 	r.sendLost(t.ID)
 	r.asked.Turn(status)
+	if r.over != nil {
+		close(r.over)
+		r.over = nil
+	}
 }

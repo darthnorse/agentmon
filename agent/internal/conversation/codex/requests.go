@@ -226,24 +226,24 @@ func (r *run) answerPlan(q *request, choice string, patience time.Duration) erro
 // running, and refuses what waits.
 func (r *run) stop(patience time.Duration) error {
 	r.mu.Lock()
-	turn := r.turn
+	thread, turn := r.thread, r.turn
 	r.stopped = turn
 	waiting := r.asked.All()
 	r.mu.Unlock()
 	if turn != "" {
-		if err := r.post(patience, "turn/interrupt", map[string]any{"threadId": r.thread, "turnId": turn}, ignored); err != nil {
+		if err := r.post(patience, "turn/interrupt", map[string]any{"threadId": thread, "turnId": turn}, ignored); err != nil {
 			return err
 		}
 	}
 	processes, unknown := r.processes(turn)
 	if unknown {
-		if err := r.findProcesses(patience); err != nil {
+		if err := r.findProcesses(thread, patience); err != nil {
 			return err
 		}
 		processes, _ = r.processes(turn)
 	}
 	for _, process := range processes {
-		if err := r.terminate(process, patience); err != nil {
+		if err := r.terminate(thread, process, patience); err != nil {
 			return err
 		}
 	}
@@ -273,8 +273,8 @@ func (r *run) processes(turn string) (ids []string, unknown bool) {
 	return ids, unknown
 }
 
-func (r *run) terminate(process string, patience time.Duration) error {
-	return r.post(patience, "thread/backgroundTerminals/terminate", map[string]any{"threadId": r.thread, "processId": process}, ignored)
+func (r *run) terminate(thread, process string, patience time.Duration) error {
+	return r.post(patience, "thread/backgroundTerminals/terminate", map[string]any{"threadId": thread, "processId": process}, ignored)
 }
 
 func ignored(json.RawMessage, error) {}

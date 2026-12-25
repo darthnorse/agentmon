@@ -22,6 +22,8 @@ type said struct {
 	steered  bool   // it was sent while the turn ran
 }
 
+func (m *said) clears() bool { return strings.TrimSpace(m.text) == "/clear" }
+
 // post sends a request. What answered gets is the answer, or nil if Codex refused.
 func (r *run) post(patience time.Duration, method string, params any, answered func(result json.RawMessage, err error)) error {
 	r.mu.Lock()
@@ -100,6 +102,13 @@ func (r *run) send(id, text string, patience time.Duration) error {
 // are requests that wait for this message, and are settled after it.
 func (r *run) deliver(m *said, answered []*request, patience time.Duration, undo func()) error {
 	r.mark(answered, true)
+	enough := 2 * patience // to take it, and to answer
+	r.mu.Lock()
+	r.clearing = r.clearing || m.clears() && r.turn != ""
+	if r.clearing {
+		enough = 0
+	}
+	r.mu.Unlock()
 	done := make(chan error, 1)
 	go func() { done <- r.bring(m, patience) }()
 	select {
@@ -108,7 +117,7 @@ func (r *run) deliver(m *said, answered []*request, patience time.Duration, undo
 			r.mark(answered, false)
 		}
 		return err
-	case <-time.After(2 * patience): // to take it, and to answer
+	case <-time.After(enough):
 	}
 	go func() { r.unlessTaken(m, <-done, undo) }()
 	return nil
@@ -140,7 +149,9 @@ func (r *run) bring(m *said, patience time.Duration) error {
 	r.unread = append(r.unread, m)
 	r.mu.Unlock()
 	err := errTurnOver
-	if turn != "" {
+	if m.clears() {
+		err = r.clear(m, patience)
+	} else if turn != "" {
 		err = r.steer(m, turn, patience)
 	}
 	if err == errTurnOver {
@@ -174,6 +185,40 @@ func (r *run) steer(m *said, turn string, patience time.Duration) error {
 		return errTurnOver
 	}
 	return err
+}
+
+// clear goes on in a new thread, after the turn that runs. Messages that are sent
+// while it waits come after it. The state has no id until the thread has a message:
+// Codex cannot resume it before.
+func (r *run) clear(m *said, patience time.Duration) error {
+	r.mu.Lock()
+	for r.turn != "" {
+		over := make(chan struct{})
+		r.over = over
+		r.mu.Unlock()
+		select {
+		case <-over:
+		case <-r.Gone:
+			return errNoAnswer
+		}
+		r.mu.Lock()
+	}
+	r.clearing = false
+	r.mu.Unlock()
+	if _, err := r.openThread(r.c.State().Start, false, patience, noLimit); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.read(m.id)
+	r.user(m.id, m.text)
+	for id, q := range r.asked.All() {
+		if !q.answering { // or this message has just answered it
+			r.asked.Settle(id, "cancelled")
+		}
+	}
+	r.c.Update(func(state *conversation.State) { state.ID = "" })
+	return nil
 }
 
 func (r *run) begin(m *said, patience time.Duration) error {

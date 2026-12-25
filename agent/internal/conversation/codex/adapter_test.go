@@ -504,7 +504,7 @@ func TestAMessageThatCodexTookBeforeItEnded(t *testing.T) {
 
 func TestASkill(t *testing.T) {
 	a := standinWithLog(t, conversation.Start{})
-	a.Until("the skills", func() bool { return len(a.State.Commands) > 0 })
+	a.Until("the skills", func() bool { return len(a.State.Commands) > 1 })
 	for i, message := range []string{"/review the last commit", "/review\nthe last commit", "/review"} {
 		a.Say(message)
 		a.Until("the answer", func() bool { return a.State.Turns == uint64(i+1) })
@@ -534,7 +534,7 @@ func TestWhatCanBeChosen(t *testing.T) {
 	if want := []conversation.Model{{ID: "codex-big", Name: "Big", Detail: "For hard work", Efforts: []string{"low", "medium", "high"}}, {ID: "codex-small", Name: "Small", Detail: "For quick answers", Efforts: []string{"low", "medium"}}}; !reflect.DeepEqual(now.Models, want) {
 		t.Errorf("models %+v", now.Models)
 	}
-	if want := []conversation.Command{{Name: "review", Detail: "Review the changes"}, {Name: "deploy", Detail: "Deploy it"}}; !slices.Equal(now.Commands, want) {
+	if want := []conversation.Command{{Name: "clear", Detail: "Start over with an empty context"}, {Name: "review", Detail: "Review the changes"}, {Name: "deploy", Detail: "Deploy it"}}; !slices.Equal(now.Commands, want) {
 		t.Errorf("commands %+v", now.Commands)
 	}
 	if want := []conversation.Mode{

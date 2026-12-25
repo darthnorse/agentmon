@@ -98,12 +98,13 @@ type items struct {
 	steps    *conversation.Steps
 	commands map[string]command // that run, by item
 	writing  string             // id of the text that is being written
+	thread   string
 }
 
 type command struct {
-	turn, process string
-	text          string
-	started       time.Time
+	thread, turn, process string
+	text                  string
+	started               time.Time
 }
 
 func newItems(put func(conversation.Item)) items {
@@ -121,7 +122,7 @@ func (s *items) started(turn string, i item) {
 		s.steps.CloseGroup()
 		s.user(cmp.Or(i.ClientID, i.ID), textOf(i.Content))
 	case i.Type == "commandExecution":
-		s.commands[i.ID] = command{turn: turn, process: i.Process, text: unwrapped(i.Command), started: time.Now()}
+		s.commands[i.ID] = command{thread: s.thread, turn: turn, process: i.Process, text: unwrapped(i.Command), started: time.Now()}
 		s.steps.Begin(i.ID, conversation.Step{Verb: verb, Title: title})
 	case verb != "":
 		s.steps.Begin(i.ID, conversation.Step{Verb: verb, Title: title})

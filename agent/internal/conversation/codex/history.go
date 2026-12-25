@@ -23,6 +23,37 @@ func (r *run) open(s conversation.Start, resume, shown bool, patience time.Durat
 		return err
 	}
 
+	history, err := r.openThread(s, resume, patience, patience)
+	if err != nil {
+		return err
+	}
+	r.c.Update(func(state *conversation.State) { state.ID = r.thread })
+	if resume {
+		turns, err := r.history(history == "paginated", patience)
+		if err != nil {
+			return err
+		}
+		items := past(turns)
+		if shown && history != "paginated" {
+			// The replies have other ids here than they had live.
+			items = slices.DeleteFunc(items, func(item conversation.Item) bool { return item.Kind != "user" })
+		}
+		r.c.Restore(items)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.Reason != "" {
+		return errNoAnswer
+	}
+	r.Opened = true
+	if r.turn == "" {
+		r.c.SetStatus(conversation.StatusIdle)
+	}
+	return nil
+}
+
+// openThread returns how Codex keeps the thread's history.
+func (r *run) openThread(s conversation.Start, resume bool, toWrite, toAnswer time.Duration) (history string, err error) {
 	// Otherwise the host's settings can let a model approve requests.
 	params := map[string]any{"approvalsReviewer": "user"}
 	if s.Model != "" {
@@ -40,8 +71,7 @@ func (r *run) open(s conversation.Start, resume, shown bool, patience time.Durat
 	} else {
 		params["cwd"] = s.Folder
 	}
-	var history string
-	err = r.call(patience, patience, method, params, func(result json.RawMessage) {
+	err = r.call(toWrite, toAnswer, method, params, func(result json.RawMessage) {
 		var now struct {
 			reported
 			Thread struct {
@@ -62,39 +92,12 @@ func (r *run) open(s conversation.Start, resume, shown bool, patience time.Durat
 			r.plans = false
 			r.showMode()
 		}
-		r.c.Update(func(state *conversation.State) {
-			state.ID = r.thread
-			if resume && now.Folder != "" {
-				state.Folder = now.Folder
-			}
-		})
+		if resume && now.Folder != "" {
+			r.c.Update(func(state *conversation.State) { state.Folder = now.Folder })
+		}
+		r.recorded = resume
 	})
-	if err != nil {
-		return err
-	}
-	if resume {
-		turns, err := r.history(history == "paginated", patience)
-		if err != nil {
-			return err
-		}
-		items := past(turns)
-		if shown && history != "paginated" {
-			// The replies have other ids here than they had live.
-			items = slices.DeleteFunc(items, func(item conversation.Item) bool { return item.Kind != "user" })
-		}
-		r.c.Restore(items)
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.Reason != "" {
-		return errNoAnswer
-	}
-	r.recorded = resume
-	r.Opened = true
-	if r.turn == "" {
-		r.c.SetStatus(conversation.StatusIdle)
-	}
-	return nil
+	return history, err
 }
 
 // askWhatCanBeChosen does not wait for the answers. If it fails Codex has ended,
@@ -144,7 +147,7 @@ func (r *run) askWhatCanBeChosen(folder string, patience time.Duration) {
 		}
 		json.Unmarshal(result, &list)
 		r.c.Update(func(state *conversation.State) {
-			state.Commands = nil
+			state.Commands = []conversation.Command{{Name: "clear", Detail: "Start over with an empty context"}}
 			for _, folder := range list.Data {
 				for _, s := range folder.Skills {
 					if !s.Enabled {

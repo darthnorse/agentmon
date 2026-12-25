@@ -509,17 +509,23 @@ func killed(t *testing.T, program string) {
 }
 
 func cleared(t *testing.T, program string) {
-	if program == "codex" {
-		t.Skip("Codex has no message that clears a conversation")
-	}
 	k := begin(t, program, false)
 	before := k.Now().ID
 	k.Say("Remember the word walrus, and reply with ok only.")
 	k.ended(1)
 	k.Say("/clear")
-	k.ended(2)
+	turn := uint64(2)
+	if program == "claude" {
+		k.ended(turn) // a clear is a turn of its own
+		turn++
+	} else {
+		k.Until("a conversation without an id", func() bool { return k.State.ID == "" })
+	}
 	k.Say("Remember the word river, and reply with ok only.")
-	k.ended(3)
+	k.ended(turn)
+	if id := k.Now().ID; id != before {
+		t.Cleanup(func() { forget(t, program, id, k.folder) })
+	}
 	shown := k.Shown()
 	k.Tell(conversation.FromApp{T: "restart"})
 	k.Until("the new start", func() bool { return k.State.Status == conversation.StatusIdle })
@@ -530,7 +536,7 @@ func cleared(t *testing.T, program string) {
 		t.Error("it still has the id from before")
 	}
 	k.Say("Which words did I ask you to remember? Reply with those words only.")
-	k.ended(4)
+	k.ended(turn + 1)
 	k.lastSays("river")
 	if strings.Contains(strings.ToLower(k.last()), "walrus") {
 		t.Errorf("it goes on from before: %q", k.Shown())

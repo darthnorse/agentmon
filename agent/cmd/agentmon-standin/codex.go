@@ -41,15 +41,20 @@ type codex struct {
 }
 
 type process struct {
-	cmd  *exec.Cmd
-	item message
+	cmd    *exec.Cmd
+	item   message
+	thread string
 }
 
 func newCodex() *codex {
 	return &codex{
 		folder: workingFolder(), arrived: make(chan string, 100), asked: map[string]string{}, declined: map[string]bool{}, running: map[string]process{},
-		settings: message{"model": "codex-standin", "approvalPolicy": "on-request", "sandbox": message{"type": "workspaceWrite", "networkAccess": false}, "reasoningEffort": "medium"},
+		settings: ownSettings(),
 	}
+}
+
+func ownSettings() message {
+	return message{"model": "codex-standin", "approvalPolicy": "on-request", "sandbox": message{"type": "workspaceWrite", "networkAccess": false}, "reasoningEffort": "medium"}
 }
 
 func runCodex() {
@@ -145,6 +150,7 @@ func (c *codex) request(method string, p message) (any, error) {
 			message{"name": "off", "description": "Turned off", "path": "/skills/off/SKILL.md", "scope": "user", "enabled": false},
 		}}}}, nil
 	case "thread/start":
+		c.settings = ownSettings()
 		c.open(conversation.NewID())
 		c.settle(p)
 		return c.described(), nil
@@ -202,13 +208,15 @@ func (c *codex) request(method string, p message) (any, error) {
 		return message{}, nil
 	case "thread/backgroundTerminals/list":
 		terminals := []any{}
-		for id, p := range c.running {
-			terminals = append(terminals, message{"itemId": p.item["id"], "processId": id, "command": p.item["command"], "cwd": c.folder})
+		for id, running := range c.running {
+			if running.thread == p["threadId"] {
+				terminals = append(terminals, message{"itemId": running.item["id"], "processId": id, "command": running.item["command"], "cwd": c.folder})
+			}
 		}
 		return message{"data": terminals, "nextCursor": nil}, nil
 	case "thread/backgroundTerminals/terminate":
 		running, found := c.running[fmt.Sprint(p["processId"])]
-		if found {
+		if found = found && running.thread == p["threadId"]; found {
 			kill(running.cmd)
 		}
 		return message{"terminated": found}, nil
@@ -411,8 +419,8 @@ func (c *codex) run(ctx context.Context, id, command string) {
 		fail(err.Error())
 	}
 	item := maps.Clone(c.command)
-	c.running[id] = process{cmd, item}
-	turn := c.turn
+	c.running[id] = process{cmd, item, c.thread}
+	turn, thread := c.turn, c.thread
 	c.mu.Unlock()
 	ended := make(chan struct{})
 	go func() {
@@ -422,7 +430,7 @@ func (c *codex) run(ctx context.Context, id, command string) {
 		c.mu.Unlock()
 		if ctx.Err() != nil {
 			item["status"], item["exitCode"], item["processId"] = "failed", -1, id
-			c.say(message{"method": "item/completed", "params": message{"threadId": c.thread, "turnId": turn, "item": item}})
+			c.say(message{"method": "item/completed", "params": message{"threadId": thread, "turnId": turn, "item": item}})
 		}
 		close(ended)
 	}()
@@ -445,8 +453,8 @@ func (c *codex) background(t task) {
 		fail(err.Error())
 	}
 	item := maps.Clone(c.command)
-	c.running[t.ID] = process{cmd, item}
-	turn := c.turn
+	c.running[t.ID] = process{cmd, item, c.thread}
+	turn, thread := c.turn, c.thread
 	c.mu.Unlock()
 	go func() {
 		all := ""
@@ -456,7 +464,7 @@ func (c *codex) background(t task) {
 				break
 			}
 			all += line
-			c.notify("item/commandExecution/outputDelta", message{"threadId": c.thread, "turnId": turn, "itemId": item["id"], "delta": line})
+			c.notify("item/commandExecution/outputDelta", message{"threadId": thread, "turnId": turn, "itemId": item["id"], "delta": line})
 		}
 		cmd.Wait()
 		c.mu.Lock()
@@ -466,7 +474,7 @@ func (c *codex) background(t task) {
 		if item["exitCode"] != 0 {
 			item["status"] = "failed"
 		}
-		c.say(message{"method": "item/completed", "params": message{"threadId": c.thread, "turnId": turn, "item": item}})
+		c.say(message{"method": "item/completed", "params": message{"threadId": thread, "turnId": turn, "item": item}})
 	}()
 }
 
