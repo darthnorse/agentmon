@@ -599,8 +599,8 @@ func TestAnOlderClaudeTellsNoEffort(t *testing.T) {
 command read settings; echo "$settings" | sed 's/.*"request_id":"\([^"]*\)".*/{"type":"control_response","response":{"subtype":"error","request_id":"\1","error":"Unknown"}}/'
 echo '{"type":"system","subtype":"init","model":"large-1"}'
 exec cat >/dev/null`), conversation.Start{Effort: "high"})
-	a.Until("the next message", func() bool { return a.State.Model == "large-1" })
-	if now := a.Now(); now.Effort != "high" || len(a.Refused) != 0 || now.Status != "working" {
+	a.Until("the next message", func() bool { return a.State.Status == "working" })
+	if now := a.Now(); now.Effort != "high" || len(a.Refused) != 0 || now.Model != "large-1" {
 		t.Errorf("state %+v, refused %q", now, a.Refused)
 	}
 }
