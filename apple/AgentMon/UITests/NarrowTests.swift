@@ -60,6 +60,7 @@ import XCTest
         try start()
         let box = app.messageBox(of: Hub.conversation), next = app.messageBox(of: Hub.conversation2)
         app.openConversation(Hub.conversation2)
+        XCTAssertTrue(app.buttons["Mode, model and effort"].firstMatch.waitForExistence(timeout: 10), "all of the box is there")
         let nextPlace = next.frame.maxY
         app.goHome()
         app.openConversation(Hub.conversation)

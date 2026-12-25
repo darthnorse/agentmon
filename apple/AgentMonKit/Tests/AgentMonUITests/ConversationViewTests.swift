@@ -548,23 +548,28 @@ import TestSupport
         #expect(screen.offset >= layout.bottom(ofTile: cutOff) - 700)
     }
 
-    @Test func theActiveTileStaysInSightWhenTheGridTurns() async throws {
+    /// The second pair has as many columns both ways.
+    @Test(arguments: [
+        [CGSize(width: 690, height: 1000), CGSize(width: 1200, height: 700)],
+        [CGSize(width: 810, height: 1110), CGSize(width: 940, height: 740)],
+    ]) func theActiveTileStaysInSightWhenTheGridTurns(sizes: [CGSize]) async throws {
         let panes = (1...14).map { PaneRef(serverID: "s1", target: "default", paneID: "%\($0)") }
         for pane in panes { workspace.openSession(pane) }
-        screen.resize(width: 690, height: 1000)
+        screen.resize(width: sizes[0].width, height: sizes[0].height)
         let grid = GridView(app: app, workspace: workspace, lift: 0)
         screen.show(grid.environment(InputRouter()).environment(SessionManager()))
         try await screen.rests()
         for index in [13, 7, 4, 10] {
             workspace.selectTile(index + 1)
-            for size in [CGSize(width: 1200, height: 700), CGSize(width: 690, height: 1000)] {
+            try await screen.rests()
+            for size in sizes.reversed() {
                 screen.resize(width: size.width, height: size.height)
                 try await screen.rests()
                 let layout = tileLayout(
                     count: 14, in: size, maxColumns: app.settings.maxColumns, minTileHeight: grid.minTileHeight)
                 let top = layout.bottom(ofTile: index) - layout.tileSize.height
                 let inSight = screen.offset...(screen.offset + size.height - layout.tileSize.height)
-                #expect(inSight.contains(top), "\(index) in \(layout.columns) columns")
+                #expect(inSight.contains(top), "\(index) in \(size)")
             }
         }
     }

@@ -340,6 +340,17 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
         #expect(it.workspace.active == ref(1))
     }
 
+    @Test func closingTheActiveTileBringsTheNextOneIntoSight() throws {
+        let it = try Fixture()
+        it.open(1, 2, 3)
+        let calls = it.workspace.activeTileCalls
+        it.workspace.close(ref(1))
+        #expect(it.workspace.activeTileCalls == calls, "the active one is still there")
+        it.workspace.close(ref(3))
+        #expect(it.workspace.active == ref(2))
+        #expect(it.workspace.activeTileCalls > calls)
+    }
+
     @Test func theLongestBlockedIsTheEarliest() async throws {
         let it = try Fixture()
         await it.fleet.refresh()

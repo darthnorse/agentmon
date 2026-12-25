@@ -53,6 +53,19 @@
                 ])
         }
 
+        private func showSidebar(frame: CGRect) async throws -> UIView {
+            lifts.hasSidebar = true
+            let sidebar = UIHostingController(rootView: Screen(lifts: lifts))
+            let root = UIViewController()
+            window.rootViewController = root
+            window.isHidden = false
+            sidebar.view.frame = frame
+            root.addChild(sidebar)
+            root.view.addSubview(sidebar.view)
+            try await eventually { self.lifts.sidebar == 0 }
+            return sidebar.view
+        }
+
         @Test func aSidebarThatOpensLaterKnowsTheKeyboard() async throws {
             window.rootViewController = UIHostingController(rootView: Screen(lifts: lifts))
             window.isHidden = false
@@ -64,31 +77,18 @@
         }
 
         @Test func aSidebarOutOfTheWindowHearsOfTheKeyboardOnceItIsBack() async throws {
-            lifts.hasSidebar = true
-            let sidebar = UIHostingController(rootView: Screen(lifts: lifts))
-            let root = UIViewController()
-            window.rootViewController = root
-            window.isHidden = false
-            sidebar.view.frame = window.bounds
-            root.view.addSubview(sidebar.view)
-            try await eventually { self.lifts.sidebar == 0 }
-            sidebar.view.removeFromSuperview()
+            let sidebar = try await showSidebar(frame: window.bounds)
+            let root = try #require(sidebar.superview)
+            sidebar.removeFromSuperview()
             showKeyboard(height: 300)
-            root.view.addSubview(sidebar.view)
+            root.addSubview(sidebar)
             try await eventually { self.lifts.sidebar == 300 }
         }
 
         @Test func aSidebarThatSlidesInFromBesideTheScreenKnowsTheKeyboard() async throws {
-            lifts.hasSidebar = true
-            let sidebar = UIHostingController(rootView: Screen(lifts: lifts))
-            let root = UIViewController()
-            window.rootViewController = root
-            window.isHidden = false
-            sidebar.view.frame = CGRect(x: -320, y: 0, width: 320, height: 800)
-            root.view.addSubview(sidebar.view)
-            try await eventually { self.lifts.sidebar == 0 }
+            let sidebar = try await showSidebar(frame: CGRect(x: -320, y: 0, width: 320, height: 800))
             showKeyboard(height: 300)
-            sidebar.view.frame.origin.x = 0
+            sidebar.frame.origin.x = 0
             try await eventually { self.lifts.sidebar == 300 }
         }
     }

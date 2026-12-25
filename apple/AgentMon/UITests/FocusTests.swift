@@ -65,8 +65,7 @@ import XCTest
             app.header(of: session).tap()
             type("a", reaches: session, "selected")
 
-            XCUIDevice.shared.press(.home)
-            XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10))
+            app.leave()
             app.activate()
             XCTAssertTrue(waitUntil { app.moreButton.isHittable })
             type("b", reaches: session, "background")

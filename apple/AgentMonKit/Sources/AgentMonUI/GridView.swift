@@ -41,7 +41,9 @@ struct GridView: View {
                 .onChange(of: workspace.activeTileCalls, initial: true) {
                     if let ref = workspace.active { grid.scrollTo(ref, anchor: .top) }
                 }
-                .onChange(of: layout.columns) { if let ref = workspace.active { grid.scrollTo(ref) } }
+                .onChange(of: [CGFloat(layout.columns), space.size.height]) {
+                    if let ref = workspace.active { grid.scrollTo(ref) }
+                }
                 .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { scrolled = $1 }
                 // Moving the grid up doesn't show what its lower edge cuts off.
                 .onChange(of: lift > 0 ? workspace.active : nil) { _, ref in

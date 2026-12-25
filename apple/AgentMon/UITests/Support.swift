@@ -91,6 +91,12 @@ import XCTest
             .matching(NSPredicate(format: "label BEGINSWITH %@", name + ",")).firstMatch
     }
 
+    /// Not with the Home button: on the Duo's simulator a press of it does nothing.
+    func leave() {
+        XCUIApplication(bundleIdentifier: "com.apple.Preferences").activate()
+        XCTAssertTrue(waitUntil(timeout: 10) { state != .runningForeground })
+    }
+
     func goHome() {
         if buttons["All sessions"].exists { buttons["All sessions"].tap() }
     }
