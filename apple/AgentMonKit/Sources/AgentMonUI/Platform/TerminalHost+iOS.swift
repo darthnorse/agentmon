@@ -3,9 +3,6 @@
     import SwiftUI
     import UIKit
 
-    /// Only ever shown as a name. Layout depends on space alone.
-    @MainActor var deviceName: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
-
     extension TerminalContainerView: UIViewRepresentable {
         func makeUIView(context: Context) -> TerminalContainer { TerminalContainer() }
         func updateUIView(_ container: TerminalContainer, context: Context) { update(container) }
@@ -19,6 +16,7 @@
         let scaled = UIView()
         var host: TerminalHost?
         var session: TerminalSession?
+        private let use = UITapGestureRecognizer()
         private var laidOut: (container: CGSize, content: CGSize) = (.zero, .zero)
 
         override init(frame: CGRect) {
@@ -40,9 +38,24 @@
             tap.cancelsTouchesInView = false
             tap.delegate = self
             addGestureRecognizer(tap)
+
+            use.addTarget(self, action: #selector(useSession))
+            use.cancelsTouchesInView = false
+            use.delegate = self
+            addGestureRecognizer(use)
         }
 
         @objc private func focusTerminal() { host?.focus() }
+
+        @objc private func useSession() { session?.use() }
+
+        /// SwiftTerm tells a program of a tap only once it is not the first of two. That
+        /// names a place in the old picture, so the size must not change before.
+        func gestureRecognizer(
+            _ recognizer: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer
+        ) -> Bool {
+            recognizer === use && (other as? UITapGestureRecognizer)?.numberOfTapsRequired == 2
+        }
 
         func gestureRecognizer(
             _ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer

@@ -140,6 +140,39 @@ import TestSupport
         #expect(hub.requests.count == 2)
     }
 
+    /// The host drops the keys it has yet to pass on when a connection ends.
+    @Test func reconnectingKeepsTheOldConnectionUntilTheNewOneIsThere() async throws {
+        let hub = try await FakeHub(.accept, .refuse(502), .accept, .accept, .ignore)
+        defer { hub.stop() }
+        let log = Log()
+        let connection = connection(hub.client(), log)
+        defer { connection.close() }
+        connection.open()
+        let first = try await hub.nextConnection()
+        try await eventually { log.count(.open) == 1 }
+        connection.send([[0x61]])
+        connection.reconnect()
+        connection.send([[0x62]])
+        first.sendBinary(Data("late".utf8))
+        let second = try await hub.nextConnection()
+        try await eventually { log.count(.open) == 2 && first.isClosed }
+        #expect(first.frames == [.binary([0x61]), .binary([0x62])])
+
+        connection.reconnect()
+        let third = try await hub.nextConnection()
+        try await eventually { log.count(.open) == 3 && second.isClosed }
+        connection.send([[0x63]])
+        try await eventually { third.frames == [.binary([0x63])] }
+        #expect(log.output.isEmpty)
+
+        connection.reconnect()
+        try await eventually { hub.requests.count == 5 }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(!third.isClosed)
+        connection.close()
+        try await eventually { third.isClosed }
+    }
+
     @Test func closingStaysClosed() async throws {
         let hub = try await FakeHub()
         defer { hub.stop() }

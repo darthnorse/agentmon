@@ -126,7 +126,7 @@ func webLink(_ link: String) -> URL? {
         let host = workspace.session(for: ref).host
         // The system gave it back, but another window was selected under the sheet.
         guard !host.hasCover else { return moveKeyboard(from: host, evenOnScreen: true) }
-        workspace.activate(ref)
+        workspace.activate(ref, takesSize: false)
     }
 
     func closeOnScreenKeyboard() {

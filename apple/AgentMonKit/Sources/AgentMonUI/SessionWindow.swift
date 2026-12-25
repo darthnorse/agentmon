@@ -15,7 +15,7 @@ struct SessionWindow: View {
                 workspace: workspace, session: session, settings: app.settings, progress: manager.progress(of: ref),
                 onClose: close
             )
-            .onWindowClick { workspace.activate(ref, takesKeyboard: $0.isPlain) }
+            .onWindowClick { workspace.activate(ref, takesKeyboard: $0.isPlain, takesSize: $0.isPlain && $0.isOver) }
         case .conversation(let session):
             ConversationView(
                 app: app, workspace: workspace, session: session, progress: manager.progress(of: ref), onClose: close)

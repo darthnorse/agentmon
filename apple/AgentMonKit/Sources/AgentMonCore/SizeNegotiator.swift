@@ -4,7 +4,7 @@ import Foundation
 ///
 /// A tmux session has one size, shared by every device showing it. A device that
 /// finds nobody else sizing a session fits it to its own view. One that finds
-/// another device there leaves the size alone and offers to borrow it.
+/// another device there leaves the size alone until its owner turns to it.
 public struct SizeNegotiator: Equatable, Sendable {
     private enum Standing {
         case unknown, ours, theirs
@@ -19,7 +19,10 @@ public struct SizeNegotiator: Equatable, Sendable {
 
     private var pane: GridSize?
     private var standing = Standing.unknown
-    private var fitRequested = false
+    /// The owner has turned to this device, and no listing since has told whose size it is.
+    private var isClaimed = false
+    private var isBorrowing = false
+    /// A listing requested before this is out of date.
     private var changedAt = Date.distantPast
 
     public init(pane: GridSize?) {
@@ -30,7 +33,8 @@ public struct SizeNegotiator: Equatable, Sendable {
         mayResize && standing == .ours ? wanted ?? pane : pane ?? wanted
     }
 
-    public var offersFit: Bool {
+    /// Another device has made it a size that does not fit here.
+    public var isBorrowable: Bool {
         guard mayResize, standing == .theirs, let pane, let wanted else { return false }
         // Also covers this device's own dropped connection, which the hub counts
         // for up to a minute: its size is still the one wanted here.
@@ -44,22 +48,23 @@ public struct SizeNegotiator: Equatable, Sendable {
         changedAt = now
     }
 
-    /// Takes in a listing. One requested before the last connect or send
-    /// describes a size that no longer applies.
+    /// Takes in a listing.
     public mutating func reported(pane: GridSize?, sizedBy: Int, requestedAt: Date) {
         guard requestedAt >= changedAt else { return }
+        changedAt = requestedAt
         let others = sizedBy - (sent == nil ? 0 : 1)
         let isHeldHere = sent != nil && pane == sent
         self.pane = pane
         standing = pane == nil || others <= 0 || isHeldHere ? .ours : .theirs
+        if standing == .ours { isClaimed = false }
     }
 
     /// The size to send now, if any. While another device holds the size, tmux
     /// keeps the latest one sent here for when that device leaves.
     public mutating func takeResize(now: Date) -> GridSize? {
         guard mayResize, let wanted, wanted != sent else { return nil }
-        if fitRequested {
-            fitRequested = false
+        if isBorrowing {
+            isBorrowing = false
             standing = .ours
         }
         switch standing {
@@ -73,9 +78,36 @@ public struct SizeNegotiator: Equatable, Sendable {
         return wanted
     }
 
-    /// Borrows the size. tmux gives it only to a new connection, so this must be
-    /// followed by a reconnect.
-    public mutating func fit() {
-        fitRequested = mayResize
+    /// The owner has turned to this device, which is to have the size.
+    /// - Returns: whether that needs a new listing, as another device can have taken the
+    ///   size since the last one.
+    public mutating func claim(now: Date) -> Bool {
+        guard mayResize, !isBorrowing else { return false }
+        guard standing == .ours else {
+            isClaimed = true
+            return false
+        }
+        // Or typing would ask with every key.
+        guard now > changedAt + 1 else { return false }
+        isClaimed = true
+        pane = shown
+        standing = .unknown
+        changedAt = now
+        return true
+    }
+
+    /// The owner has turned to another session.
+    public mutating func unclaim() {
+        isClaimed = false
+        isBorrowing = false
+    }
+
+    /// Whether a claim is to be met now. tmux gives the size only to a new connection, so
+    /// this must be followed by a reconnect.
+    public mutating func borrows() -> Bool {
+        guard isClaimed, standing == .theirs, wanted != nil else { return false }
+        isClaimed = false
+        isBorrowing = isBorrowable
+        return isBorrowing
     }
 }

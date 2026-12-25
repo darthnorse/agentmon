@@ -289,7 +289,7 @@ final class SessionTerminalView: TerminalView {
     /// here; typed input does not. tmux already answers the questions, and with
     /// several devices watching each would type its own answer into the session.
     nonisolated override func send(source: Terminal, data: ArraySlice<UInt8>) {
-        if data.starts(with: Array("\u{1b}[<".utf8)) || data.starts(with: Array("\u{1b}[M".utf8)) {
+        if isMouseReport(data) {
             super.send(source: source, data: data)
         }
     }

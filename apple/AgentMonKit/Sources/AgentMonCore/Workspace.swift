@@ -74,7 +74,11 @@ extension ConversationSession: PaneSession {
     public private(set) var typedFiles: [PaneRef: [Attachment]] = [:]
 
     public var presentation = Presentation.narrowHome {
-        didSet { if presentation != oldValue { update() } }
+        didSet {
+            guard presentation != oldValue else { return }
+            update()
+            useActive()
+        }
     }
 
     /// The session whose question the home list shows. It need not be open.
@@ -88,7 +92,11 @@ extension ConversationSession: PaneSession {
 
     /// On the Mac, whether this is the app being used.
     @ObservationIgnored public var isInFront = true {
-        didSet { if isInFront != oldValue { updateFocus() } }
+        didSet {
+            guard isInFront != oldValue else { return }
+            updateFocus()
+            useActive()
+        }
     }
 
     /// Most recent first.
@@ -190,15 +198,22 @@ extension ConversationSession: PaneSession {
         if presentation == .narrowHome { presentation = .narrowSession }
     }
 
-    /// - Parameter takesKeyboard: Not if text was selected there, which is to be copied.
-    public func activate(_ ref: PaneRef, takesKeyboard: Bool = true) {
+    /// - Parameters:
+    ///   - takesKeyboard: Not if text was selected there, which is to be copied.
+    ///   - takesSize: Not while a click or tap goes on, as the program there still gets it.
+    public func activate(_ ref: PaneRef, takesKeyboard: Bool = true, takesSize: Bool = true) {
         guard open.contains(ref) else { return }
         let old = activeSession
         active = ref
         recent.removeAll { $0 == ref }
         recent.insert(ref, at: 0)
         update()
+        if takesSize { useActive() }
         onSelect?(old, takesKeyboard)
+    }
+
+    private func useActive() {
+        if isInFront { activeSession?.terminal?.use() }
     }
 
     public func close(_ ref: PaneRef) {
@@ -381,7 +396,10 @@ extension ConversationSession: PaneSession {
 
     /// Closing the connections gives their sizes back to other devices.
     public func suspend() { sessions.values.forEach { $0.base.suspend() } }
-    public func resume() { sessions.values.forEach { $0.base.resume() } }
+    public func resume() {
+        sessions.values.forEach { $0.base.resume() }
+        useActive()
+    }
     public func retryNow() { sessions.values.forEach { $0.base.retryNow() } }
 
     /// For signing out. The list stays, for signing in again.

@@ -11,6 +11,8 @@ final class FakeHub: Sendable {
     enum Answer: Sendable {
         case refuse(Int)
         case accept
+        /// Never answers.
+        case ignore
     }
 
     struct Request: Sendable {
@@ -60,6 +62,7 @@ final class FakeHub: Sendable {
                 case .refuse(let status):
                     let head = "HTTP/1.1 \(status) Refused\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                     connection.send(content: Data(head.utf8), completion: .contentProcessed { _ in connection.cancel() })
+                case .ignore: break
                 case .accept:
                     arrived.yield(FakeConnection(connection, request))
                 }

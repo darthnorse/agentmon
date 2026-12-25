@@ -77,13 +77,11 @@ import TestSupport
         func code(_ id: Int, _ first: CGFloat, _ last: CGFloat) -> TerminalHost.Code {
             .init(block: CodeBlock(rows: id..<id + 1, text: ""), first: first, last: last)
         }
-        func tops(_ code: TerminalHost.Code..., from top: CGFloat = 0) -> [Int: CGFloat] {
-            buttonTops(code, height: 26, from: top, to: 200)
+        func tops(_ code: TerminalHost.Code...) -> [Int: CGFloat] {
+            buttonTops(code, height: 26, to: 200)
         }
         #expect(tops(code(1, 50, 80), code(2, 120, 120)) == [1: 24, 2: 94])
         #expect(tops(code(1, 16, 80)) == [1: 0])
-        #expect(tops(code(1, 16, 80), from: 48) == [1: 48])
-        #expect(tops(code(1, 16, 32), from: 48) == [:])
         #expect(tops(code(1, 50, 50), code(2, 64, 90)) == [1: 24, 2: 68])
         #expect(tops(code(1, 210, 260)) == [:])
     }
