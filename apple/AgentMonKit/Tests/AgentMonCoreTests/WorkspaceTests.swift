@@ -157,15 +157,15 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
         let it = try Fixture()
         it.open(1, 2, 3)
         it.workspace.activate(ref(1))
-        it.workspace.gridPosition = ref(2)
         it.workspace.show(ref(3), as: .maximized)
         #expect(it.workspace.arrangement == .maximized)
         #expect(it.workspace.active == ref(3))
         #expect(it.roles == [.visible, .visible, .active])
+        let calls = it.workspace.activeTileCalls
         it.workspace.showGrid()
         #expect(it.workspace.open == [ref(1), ref(2), ref(3)])
         #expect(it.workspace.active == ref(1))
-        #expect(it.workspace.gridPosition == ref(1), "the active one is in sight")
+        #expect(it.workspace.activeTileCalls > calls, "the active one is in sight")
         #expect(it.roles == [.active, .visible, .visible])
     }
 
@@ -328,10 +328,14 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
     @Test func tilesArePickedByNumber() throws {
         let it = try Fixture()
         it.open(1, 2, 3)
-        #expect(it.workspace.gridPosition == ref(3))
         it.workspace.selectTile(1)
         #expect(it.workspace.active == ref(1))
-        #expect(it.workspace.gridPosition == ref(1))
+        let calls = it.workspace.activeTileCalls
+        it.workspace.selectTile(1)
+        #expect(it.workspace.activeTileCalls > calls, "it can be out of sight")
+        it.workspace.activate(ref(2))
+        #expect(it.workspace.activeTileCalls == calls + 1, "a click moves nothing")
+        it.workspace.activate(ref(1))
         it.workspace.selectTile(9)
         #expect(it.workspace.active == ref(1))
     }

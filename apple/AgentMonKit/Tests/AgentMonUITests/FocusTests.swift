@@ -95,18 +95,28 @@
             }
         }
 
+        /// As the user does.
+        private func scrollGrid(to ref: PaneRef) {
+            let grid = window.all(NSScrollView.self).max { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }!
+            let content = grid.documentView!
+            let top = content.convert(view(ref).bounds, from: view(ref)).minY - 100
+            grid.contentView.scroll(to: NSPoint(x: 0, y: min(max(0, top), content.frame.height - grid.contentSize.height)))
+            grid.reflectScrolledClipView(grid.contentView)
+        }
+
         @Test func aWindowScrolledBackIntoSightHasTheKeyboardUnlessItIsElsewhere() async throws {
             try await show(size: CGSize(width: 700, height: 700))
             for ref in later { workspace.openSession(ref) }
             for ref in [shell, talk] {
                 for isSearching in [false, true] {
                     workspace.openSession(ref)
-                    try await eventually { hasKeyboard(ref) }
-                    workspace.gridPosition = later.last
+                    try await window.settled()
+                    #expect(hasKeyboard(ref))
+                    scrollGrid(to: later.last!)
                     try await window.settled()
                     #expect(view(ref).visibleRect.isEmpty)
                     if isSearching { window.makeFirstResponder(search) }
-                    workspace.gridPosition = ref
+                    scrollGrid(to: ref)
                     try await window.settled()
                     #expect(hasKeyboard(ref) != isSearching, "\(ref.paneID)")
                 }
@@ -245,8 +255,8 @@
             workspace.activate(talk2)
             try await eventually { hasKeyboard(talk2) }
             for ref in later {
-                workspace.gridPosition = ref
-                try await eventually { view(ref).window != nil }
+                scrollGrid(to: ref)
+                try await eventually { !view(ref).visibleRect.isEmpty }
             }
             #expect(!later.contains(where: hasKeyboard))
         }

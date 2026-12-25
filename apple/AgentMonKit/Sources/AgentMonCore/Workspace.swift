@@ -67,8 +67,9 @@ extension ConversationSession: PaneSession {
     /// Another object once the active session is opened again or changes its kind.
     public private(set) var activeSession: OpenSession?
     public private(set) var arrangement = Arrangement.grid
-    /// The tile the grid is scrolled to.
-    public var gridPosition: PaneRef?
+    /// Goes up each time the grid has to bring the active tile into sight. A click selects one
+    /// that is in sight already, and moves nothing.
+    public private(set) var activeTileCalls = 0
     public var drafts: [PaneRef: Draft] = [:]
     /// Files whose path will be typed into the terminal.
     public private(set) var typedFiles: [PaneRef: [Attachment]] = [:]
@@ -200,7 +201,7 @@ extension ConversationSession: PaneSession {
             settings.openPanes = open
         }
         activate(ref)
-        gridPosition = ref
+        activeTileCalls += 1
         if presentation == .narrowHome { presentation = .narrowSession }
     }
 
@@ -231,7 +232,7 @@ extension ConversationSession: PaneSession {
         if active == ref {
             active = open.indices.contains(index) ? open[index] : open.last
             if let active {
-                gridPosition = active
+                activeTileCalls += 1
                 return activate(active)
             }
             arrangement = .grid
@@ -348,7 +349,7 @@ extension ConversationSession: PaneSession {
         guard arrangement != .grid else { return }
         arrangement = .grid
         if let activeInGrid, open.contains(activeInGrid) { activate(activeInGrid) } else { update() }
-        gridPosition = active
+        activeTileCalls += 1
     }
 
     private func update() {

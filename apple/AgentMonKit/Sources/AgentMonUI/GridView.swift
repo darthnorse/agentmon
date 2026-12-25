@@ -14,7 +14,6 @@ struct GridView: View {
     @ScaledMetric private var scale = 1.0
 
     var body: some View {
-        @Bindable var workspace = workspace
         GeometryReader { space in
             let index = workspace.active.flatMap(workspace.open.firstIndex)
             let alone = workspace.showsOneWindow ? index : nil
@@ -36,18 +35,16 @@ struct GridView: View {
                             .accessibilityHidden(alone != nil && !isAlone)
                         }
                     }
-                    .scrollTargetLayout()
                 }
                 .scrollDisabled(alone != nil || !layout.scrolls)
-                // Only a change of it scrolls, and behind a window that is alone the grid loses its place.
-                .scrollPosition(id: alone == nil ? $workspace.gridPosition : .constant(nil), anchor: .top)
                 .scrollIndicators(alone == nil && layout.scrolls ? .automatic : .hidden)
-                // `scrollPosition` is not followed before the first layout.
-                .onAppear { if let ref = workspace.gridPosition { grid.scrollTo(ref, anchor: .top) } }
+                .onChange(of: workspace.activeTileCalls, initial: true) {
+                    if let ref = workspace.active { grid.scrollTo(ref, anchor: .top) }
+                }
+                .onChange(of: layout.columns) { if let ref = workspace.active { grid.scrollTo(ref) } }
                 .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { scrolled = $1 }
                 // Moving the grid up doesn't show what its lower edge cuts off.
                 .onChange(of: lift > 0 ? workspace.active : nil) { _, ref in
-                    // `gridPosition` can still name this tile after a drag, and would scroll nothing.
                     if let ref, spaceBelow < 0 { grid.scrollTo(ref) }
                 }
             }

@@ -526,19 +526,47 @@ import TestSupport
         #expect(screen.contentHeight == layout.bottom(ofTile: 8))
 
         for index in [8, 0, 4] {
-            workspace.gridPosition = panes[index]
+            workspace.selectTile(index + 1)
             try await screen.rests()
             let top = layout.bottom(ofTile: index) - layout.tileSize.height
             #expect(abs(screen.offset - min(top, screen.contentHeight - 700)) < 1, "\(index)")
         }
+        let place = screen.offset
         try await screen.scrollToTop()
-        #expect(workspace.gridPosition.map(panes.prefix(layout.columns).contains) == true, "a drag is noticed")
+        workspace.activate(panes[4])
+        try await screen.rests()
+        #expect(screen.offset == 0, "a click scrolls nothing")
+        workspace.selectTile(5)
+        try await screen.rests()
+        #expect(screen.offset == place, "also when it was the active one before a drag")
+        try await screen.scrollToTop()
 
         let cutOff = try #require(panes.indices.first { layout.bottom(ofTile: $0) > 700 })
         workspace.activate(panes[cutOff])
         lift.height = 300
         try await screen.rests()
         #expect(screen.offset >= layout.bottom(ofTile: cutOff) - 700)
+    }
+
+    @Test func theActiveTileStaysInSightWhenTheGridTurns() async throws {
+        let panes = (1...14).map { PaneRef(serverID: "s1", target: "default", paneID: "%\($0)") }
+        for pane in panes { workspace.openSession(pane) }
+        screen.resize(width: 690, height: 1000)
+        let grid = GridView(app: app, workspace: workspace, lift: 0)
+        screen.show(grid.environment(InputRouter()).environment(SessionManager()))
+        try await screen.rests()
+        for index in [13, 7, 4, 10] {
+            workspace.selectTile(index + 1)
+            for size in [CGSize(width: 1200, height: 700), CGSize(width: 690, height: 1000)] {
+                screen.resize(width: size.width, height: size.height)
+                try await screen.rests()
+                let layout = tileLayout(
+                    count: 14, in: size, maxColumns: app.settings.maxColumns, minTileHeight: grid.minTileHeight)
+                let top = layout.bottom(ofTile: index) - layout.tileSize.height
+                let inSight = screen.offset...(screen.offset + size.height - layout.tileSize.height)
+                #expect(inSight.contains(top), "\(index) in \(layout.columns) columns")
+            }
+        }
     }
 
     @Test(arguments: [11.0, 15, 24]) func aTileHasRoomForEightLines(size: Double) async throws {
