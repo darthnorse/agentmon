@@ -271,7 +271,9 @@ private struct TableView: View, Equatable {
             if rows.count * rows[0].count > Self.mostCells {
                 SelectableText(text: look.table(rows))
             } else {
-                TableGrid(rows: rows, look: look)
+                // Else the scroll view proposes the grid's own size to it, and a grid shares a
+                // width it is given equally: cells wrap that were measured on one line.
+                TableGrid(rows: rows, look: look).fixedSize()
             }
         }
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)

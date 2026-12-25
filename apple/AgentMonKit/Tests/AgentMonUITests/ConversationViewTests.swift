@@ -642,6 +642,8 @@ private struct AboveABox: View {
             view.isHidden ? [] : [view as? Kind].compactMap(\.self) + view.subviews.flatMap { all(kind, in: $0) }
         }
 
+        func view(of count: Int) -> NSView? { all(NSView.self, in: window.contentView!).first { $0.subviews.count == count } }
+
         /// SwiftUI's own elements have the methods of `NSAccessibilityProtocol`, but not the protocol.
         private var elements: [AnyObject] { elements(in: window) }
         private func elements(in window: NSWindow) -> [AnyObject] {
@@ -766,6 +768,8 @@ private struct AboveABox: View {
         private func all<Kind: UIView>(_ kind: Kind.Type, in view: UIView) -> [Kind] {
             view.isHidden ? [] : [view as? Kind].compactMap(\.self) + view.subviews.flatMap { all(kind, in: $0) }
         }
+
+        func view(of count: Int) -> UIView? { all(UIView.self, in: window).first { $0.subviews.count == count } }
 
         private var scrollView: UIScrollView { all(UIScrollView.self, in: window).filter { !($0 is UITextView) }[isInGrid ? 1 : 0] }
         fileprivate var offset: CGFloat { scrollView.contentOffset.y }
