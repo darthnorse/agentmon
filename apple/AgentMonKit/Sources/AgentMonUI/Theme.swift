@@ -20,6 +20,7 @@ enum Palette {
     static let raised = RGB(0x2b2b30).color
     static let selected = RGB(0x3a3a41).color
     static let card = RGB(0x202024).color
+    static let ownMessage = RGB(0x2c3b55).color
     static let text = RGB(0xf5f5f7).color
     static let secondaryText = RGB(0xa9a9b2).color
     static let divider = RGB(0x34343a).color

@@ -49,9 +49,9 @@ private struct OwnMessage: View {
                     .background {
                         let bubble = RoundedRectangle(cornerRadius: 18)
                         if isUnread {
-                            bubble.strokeBorder(Palette.secondaryText.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                            bubble.strokeBorder(Palette.done.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                         } else {
-                            bubble.fill(Palette.selected)
+                            bubble.fill(Palette.ownMessage)
                         }
                     }
             }
