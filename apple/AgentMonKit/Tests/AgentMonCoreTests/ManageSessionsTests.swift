@@ -316,6 +316,21 @@ extension AppModelTests {
             #expect(box(it) == "half")
         }
 
+        @Test func whatIsReadDuringTheListingIsNotPutBack() async throws {
+            let (it, row) = try await unread()
+            it.hub.set(view, .json(#"{"error":"Because."}"#, status: 502))
+            let gate = StubURLProtocol.Gate()
+            it.hub.set("servers/s1/sessions", .init(body: listing([("api", "%1")], conversation: "claude").body, gate: gate))
+            func listings() -> Int { it.hub.received.count { $0.url.contains("/sessions") && $0.method == "GET" } }
+            let before = listings()
+            async let switched: Void = it.app.show(row, as: .terminal, stop: true)
+            try await eventually { listings() > before }
+            it.conversations.first?.onEvent?(.message(.item(Item(id: "b", kind: .user, text: "first"))))
+            gate.open()
+            try? await switched
+            #expect(box(it) == "second\n/up/a.txt\nhalf")
+        }
+
         /// The agent has not read them, but the host still has them.
         @Test func whatIsStillListedAfterAFailedSwitchLeavesTheBox() async throws {
             let (it, row) = try await unread()

@@ -283,9 +283,9 @@ import Observation
         do {
             try await manage { try await $0.setView(row.key, conversation: choice != .terminal, stop: stop) }
         } catch { failure = error }
+        let isListed = (try? await fleet?.list(serverID: row.server.id)) != nil
         // Until now the agent could read them, and others could be sent.
         let unread = conversation?.items.filter(\.unread) ?? []
-        let isListed = (try? await fleet?.list(serverID: row.server.id)) != nil
         guard let now = fleet?.row(for: row.ref) else {
             if let failure { throw failure }
             return
