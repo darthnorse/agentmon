@@ -9,6 +9,7 @@ struct SessionWindow: View {
     @Environment(SessionManager.self) private var manager
 
     var body: some View {
+        @Bindable var manager = manager
         switch workspace.session(for: ref) {
         case .terminal(let session):
             TerminalPane(
@@ -16,6 +17,7 @@ struct SessionWindow: View {
                 onClose: close
             )
             .onWindowClick { workspace.activate(ref, takesKeyboard: $0.isPlain) }
+            .picksFiles(from: $manager.fileSources[ref]) { workspace.attach($0, to: ref) }
         case .conversation(let session):
             ConversationView(
                 app: app, workspace: workspace, session: session, progress: manager.progress(of: ref), onClose: close)

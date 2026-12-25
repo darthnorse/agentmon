@@ -46,13 +46,25 @@ import XCTest
 
     func testAFileSentToATerminalIsTypedAsItsPath() throws {
         let before = Hub.received.count
-        app.header(of: Hub.session).press(forDuration: 1)
+        app.openMenu(of: Hub.session)
         app.buttons["Send a file"].firstMatch.tap()
         pickAPhoto()
         XCTAssertTrue(waitUntil(timeout: 20) { Hub.received.count > before && Hub.received.last == 32 })
         let typed = String(decoding: Hub.received[before...], as: UTF8.self)
         let file = try XCTUnwrap(FileManager.default.contents(atPath: XCTUnwrap(path(in: typed))))
         XCTAssertNotNil(UIImage(data: file))
+    }
+
+    func testAFileGoesToTheTabWhoseMenuWasOpened() throws {
+        try XCTSkipIf(app.isWide)
+        app.goHome()
+        app.openSession(Hub.others[0])
+        let before = Hub.received.count, other = Hub.received(by: Hub.others[0]).count
+        app.openMenu(of: Hub.session)
+        app.buttons["Send a file"].firstMatch.tap()
+        pickAPhoto()
+        XCTAssertTrue(waitUntil(timeout: 20) { Hub.received.count > before && Hub.received.last == 32 })
+        XCTAssertEqual(Hub.received(by: Hub.others[0]).count, other)
     }
 
     func testAnImagePastedIntoTheTerminalIsTypedAsItsPath() throws {

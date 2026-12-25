@@ -21,6 +21,7 @@ struct MessageList: View {
     @State private var geometry: ListGeometry?
     @State private var isScrolling = false
     @Environment(InputRouter.self) private var router
+    @Environment(\.coveredHeight) private var covered
 
     private var look: TextLook { TextLook(size: fontSize * scale) }
     /// The room it takes at the end, with the margin.
@@ -75,7 +76,8 @@ struct MessageList: View {
         }
         .onScrollGeometryChange(for: ListGeometry.self) {
             ListGeometry(
-                offset: $0.visibleRect.minY, content: $0.contentSize.height, height: $0.containerSize.height,
+                offset: $0.visibleRect.minY + covered, content: $0.contentSize.height,
+                height: $0.containerSize.height,
                 first: rows.shown, earliest: session.items.first?.id, isLive: session.phase == .live)
         } action: { old, new in
             geometryChanged(from: old, to: new)
@@ -173,6 +175,18 @@ struct MessageList: View {
         let notice = session.items.last { $0.offer == .restart }
         return notice?.text.hasSuffix(state.endedBecause) == true ? nil : state.endedBecause
     }
+}
+
+extension View {
+    /// This much of its top is behind a bar. A list goes on there, and all else starts below it.
+    func covered(_ height: CGFloat) -> some View {
+        safeAreaPadding(.top, height).environment(\.coveredHeight, height)
+    }
+}
+
+extension EnvironmentValues {
+    /// Told to a list, as its insets also have the gap above a few messages.
+    @Entry fileprivate var coveredHeight: CGFloat = 0
 }
 
 private struct ListGeometry: Equatable {

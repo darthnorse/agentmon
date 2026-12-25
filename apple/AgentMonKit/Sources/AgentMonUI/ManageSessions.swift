@@ -26,6 +26,8 @@ import SwiftUI
     var killing: SessionRow?
     var switching: Switching?
     var failure: Failure?
+    /// Where the files come from that a terminal is sent.
+    var fileSources: [PaneRef: FileSource] = [:]
 
     var question: ViewQuestion? {
         get { if case .asking(let question) = switching { question } else { nil } }
@@ -194,32 +196,25 @@ private struct ManagesSessions: ViewModifier {
     }
 }
 
-extension View {
-    /// The menu of an open session: on its tile's header or its tab.
-    func openSessionMenu<Actions: View>(
-        _ app: AppModel, _ workspace: Workspace, _ ref: PaneRef, @ViewBuilder actions: () -> Actions
-    ) -> some View {
-        modifier(OpenSessionMenu(app: app, workspace: workspace, ref: ref, actions: actions()))
-    }
-}
-
-private struct OpenSessionMenu<Actions: View>: ViewModifier {
+/// What can be done with an open session: in the menu of its tile's header, of its tab, and
+/// of the bar.
+struct SessionMenu: View {
     let app: AppModel
     let workspace: Workspace
     let ref: PaneRef
-    let actions: Actions
-    @State private var source: FileSource?
+    /// Nil where a button beside the menu closes it.
+    var closing: String?
+    @Environment(SessionManager.self) private var manager
 
-    func body(content: Content) -> some View {
-        content
-            .contextMenu {
-                if workspace.terminal(for: ref) != nil {
-                    FileMenu { workspace.activate(ref); source = $0 } label: { Label("Send a file", systemImage: "paperclip") }
-                }
-                ViewChoices(app: app, ref: ref)
-                actions
+    var body: some View {
+        if workspace.terminal(for: ref) != nil {
+            FileMenu { workspace.activate(ref); manager.fileSources[ref] = $0 } label: {
+                Label("Send a file", systemImage: "paperclip")
             }
-            .picksFiles(from: $source) { workspace.attach($0, to: ref) }
+        }
+        ViewChoices(app: app, ref: ref)
+        if let closing { Button(closing, systemImage: "xmark") { workspace.close(ref) } }
+        if let row = app.fleet?.row(for: ref) { SessionActions(row: row) }
     }
 }
 
@@ -268,9 +263,7 @@ struct NewSessionButton: View {
     @Environment(SessionManager.self) private var manager
 
     var body: some View {
-        Button { manager.editing = .new } label: { Image(systemName: "plus") }
-            .buttonStyle(RoundButtonStyle())
-            .accessibilityLabel("New session")
+        Button("New session", systemImage: "plus") { manager.editing = .new }.barButtonStyle()
     }
 }
 

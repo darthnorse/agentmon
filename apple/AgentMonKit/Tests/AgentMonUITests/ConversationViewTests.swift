@@ -43,9 +43,11 @@ import TestSupport
 
     // MARK: What is on screen
 
-    private func open(_ items: [Item], earlier: Bool = false) async throws {
+    /// - Parameter bar: The height of one that the list goes on behind.
+    private func open(_ items: [Item], earlier: Bool = false, bar: Double = 0) async throws {
         session.role = .visible
-        screen.show(MessageList(session: session, fontSize: 15).environment(InputRouter()))
+        screen.resize(height: 600 + bar)
+        screen.show(MessageList(session: session, fontSize: 15).covered(bar).environment(InputRouter()))
         state(items: items, earlier: earlier)
         try await screen.rests()
     }
@@ -62,8 +64,8 @@ import TestSupport
         return text.prefix { $0 != "." } + "."
     }
 
-    @Test func itOpensAtTheLatest() async throws {
-        try await open(messages(0..<100))
+    @Test(arguments: [0.0, 90]) func itOpensAtTheLatest(bar: Double) async throws {
+        try await open(messages(0..<100), bar: bar)
         expectTheEnd()
         #expect(place("Message 99.") != nil)
     }
@@ -144,8 +146,8 @@ import TestSupport
         }
     }
 
-    @Test func whatIsReadStaysWhileTextComesBelow() async throws {
-        try await open(messages(0..<100))
+    @Test(arguments: [0.0, 90]) func whatIsReadStaysWhileTextComesBelow(bar: Double) async throws {
+        try await open(messages(0..<100), bar: bar)
         try await screen.scroll(up: 1200)
         let reading = try reading()
         let before = place(reading)
@@ -155,7 +157,7 @@ import TestSupport
             try await screen.rests()
         }
         #expect(place(reading) == before)
-        #expect(screen.contentHeight - screen.offset - screen.height > 1200)
+        #expect(screen.space > 1200)
     }
 
     /// Once at rest, the list would else be laid out again and again.
@@ -249,8 +251,41 @@ import TestSupport
         expectTheEnd()
     }
 
-    @Test(arguments: [100.0, 300]) func butNotOnceOneHasScrolledUp(up: Double) async throws {
-        try await open(messages(0..<30))
+    @Observable fileprivate final class Keyboard { var height: CGFloat = 0 }
+
+    private struct AboveKeyboard: View {
+        let keyboard: Keyboard, session: ConversationSession
+
+        var body: some View {
+            MessageList(session: session, fontSize: 15).covered(90).offset(y: -keyboard.height)
+        }
+    }
+
+    /// Where the list scrolls, the system hides the menu of a selected word.
+    @Test(arguments: [(3, 0.0), (100, 0), (100, 120), (100, 1200)])
+    func theKeyboardScrollsNothing(count: Int, up: Double) async throws {
+        let keyboard = Keyboard()
+        screen.resize(height: 690)
+        session.role = .visible
+        screen.show(AboveKeyboard(keyboard: keyboard, session: session).environment(InputRouter()))
+        state(items: messages(0..<count))
+        try await screen.rests()
+        try await screen.scroll(up: up)
+        let offset = screen.offset
+        var hasScrolled = false
+        for height in [336.0, 0, 336] {
+            withAnimation(.easeOut(duration: 0.25)) { keyboard.height = height }
+            let end = ContinuousClock.now + .milliseconds(400)
+            try await eventually {
+                hasScrolled = hasScrolled || self.screen.offset != offset
+                return ContinuousClock.now > end
+            }
+        }
+        #expect(!hasScrolled)
+    }
+
+    @Test(arguments: [100.0, 300], [0.0, 90]) func butNotOnceOneHasScrolledUp(up: Double, bar: Double) async throws {
+        try await open(messages(0..<30), bar: bar)
         let before = try #require(place("Message 28."))
         try await screen.hold {
             screen.move(up: up)
@@ -268,7 +303,7 @@ import TestSupport
         try await screen.hold {
             receive(.item(Item(id: "long", kind: .text, text: String(repeating: "A line.\n", count: 40))))
             try await screen.rests()
-            screen.move(up: -(screen.contentHeight - screen.height - screen.offset))
+            screen.moveToEnd()
             try await screen.rests()
             expectTheEnd()
             screen.move(up: 200)
@@ -286,7 +321,7 @@ import TestSupport
                 receive(.text(id: "m29", "\n\nMore."))
                 try await screen.rests()
                 if isPulled {
-                    screen.move(up: -(screen.contentHeight - screen.height - screen.offset))
+                    screen.moveToEnd()
                     try await screen.rests()
                 }
             }
@@ -306,8 +341,8 @@ import TestSupport
         expectTheEnd()
     }
 
-    @Test func reachingTheTopAsksForEachBatchOnce() async throws {
-        try await open(messages(300..<400), earlier: true)
+    @Test(arguments: [0.0, 90]) func reachingTheTopAsksForEachBatchOnce(bar: Double) async throws {
+        try await open(messages(300..<400), earlier: true, bar: bar)
         #expect(asked == [])
         try await screen.scrollToTop()
         #expect(asked == ["m300"])
@@ -319,7 +354,7 @@ import TestSupport
         #expect(before != nil)
         receive(.older(messages(200..<300), earlier: true))
         try await screen.rests()
-        #expect(place("Message 301.") == before)
+#expect(place("Message 301.") == before)
         #expect(asked == ["m300"])
 
         try await screen.scrollToTop()
@@ -412,8 +447,10 @@ import TestSupport
         panes = try OpenPanes(conversations: [talk], terminals: [shell], settings: app.settings)
     }
 
-    private func show(_ items: [Item]) async throws {
-        screen.show(ConversationView(app: app, workspace: workspace, session: workspace.conversation(for: talk)!).environment(InputRouter()))
+    private func show(_ items: [Item], bar: Double = 0) async throws {
+        screen.show(
+            ConversationView(app: app, workspace: workspace, session: workspace.conversation(for: talk)!)
+                .covered(bar).environment(InputRouter()))
         state(.idle, items)
         try await screen.rests()
     }
@@ -528,8 +565,8 @@ import TestSupport
     }
 
     #if os(macOS)
-        @Test func latestShowsAwayFromTheEndAndGoesThere() async throws {
-            try await show((0..<100).map { Item(id: "m\($0)", kind: .text, text: "Message \($0).") })
+        @Test(arguments: [0.0, 90]) func latestShowsAwayFromTheEndAndGoesThere(bar: Double) async throws {
+            try await show((0..<100).map { Item(id: "m\($0)", kind: .text, text: "Message \($0).") }, bar: bar)
             #expect(screen.button("Latest") == nil)
             try await screen.scroll(up: 1200)
             try await eventually { self.screen.button("Latest") != nil }
@@ -644,6 +681,8 @@ private struct AboveABox: View {
             (other ?? window).buttons(label).first
         }
 
+        var menuCount: Int { window.elements.count { $0.accessibilityRole?() == .menuButton } }
+
         func works(_ button: String) -> Bool { self.button(button)?.isAccessibilityEnabled?() == true }
         func press(_ button: String) { _ = self.button(button)?.accessibilityPerformPress?() }
 
@@ -699,6 +738,7 @@ private struct AboveABox: View {
 
         private var scrollView: NSScrollView { window.all(NSScrollView.self)[isInGrid ? 1 : 0] }
         fileprivate var offset: CGFloat { scrollView.documentVisibleRect.minY }
+        fileprivate var top: CGFloat { -scrollView.contentInsets.top }
         fileprivate var sideways: CGFloat { scrollView.documentVisibleRect.minX }
         var height: CGFloat { scrollView.frame.height }
         var contentHeight: CGFloat { scrollView.documentView!.frame.height }
@@ -714,16 +754,12 @@ private struct AboveABox: View {
             window.all(SelectableTextView.self, in: scrollView).first { $0.string.hasPrefix(start) }
         }
 
-        /// - Parameter moves: What happens before the fingers are lifted.
-        func hold(_ moves: () async throws -> Void) async throws {
-            let center = NotificationCenter.default, scrollView = scrollView
-            center.post(name: NSScrollView.willStartLiveScrollNotification, object: scrollView)
-            // SwiftUI hears of it only with the first movement, and a moment later.
-            move(up: 0)
-            try await rests()
-            try await moves()
-            center.post(name: NSScrollView.didEndLiveScrollNotification, object: scrollView)
-            try await rests()
+        fileprivate func beginHold() {
+            NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scrollView)
+        }
+
+        fileprivate func endHold() {
+            NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scrollView)
         }
 
         func move(up distance: CGFloat) {
@@ -759,6 +795,7 @@ private struct AboveABox: View {
 
         private var scrollView: UIScrollView { all(UIScrollView.self, in: window).filter { !($0 is UITextView) }[isInGrid ? 1 : 0] }
         fileprivate var offset: CGFloat { scrollView.contentOffset.y }
+        fileprivate var top: CGFloat { -scrollView.adjustedContentInset.top }
         fileprivate var sideways: CGFloat { scrollView.contentOffset.x }
         var height: CGFloat { scrollView.frame.height }
         var contentHeight: CGFloat { scrollView.contentSize.height }
@@ -775,17 +812,9 @@ private struct AboveABox: View {
             all(SelectableTextView.self, in: scrollView).first { $0.text.hasPrefix(start) }
         }
 
-        /// - Parameter moves: What happens before the finger is lifted.
-        func hold(_ moves: () async throws -> Void) async throws {
-            let scrollView = scrollView
-            scrollView.delegate?.scrollViewWillBeginDragging?(scrollView)
-            // SwiftUI hears of it only with the first movement, and a moment later.
-            move(up: 0)
-            try await rests()
-            try await moves()
-            scrollView.delegate?.scrollViewDidEndDragging?(scrollView, willDecelerate: false)
-            try await rests()
-        }
+        fileprivate func beginHold() { scrollView.delegate?.scrollViewWillBeginDragging?(scrollView) }
+
+        fileprivate func endHold() { scrollView.delegate?.scrollViewDidEndDragging?(scrollView, willDecelerate: false) }
 
         func move(up distance: CGFloat) { scrollView.contentOffset.y -= distance }
     }
@@ -813,18 +842,34 @@ extension ListScreen {
     /// Also with the working line or an activity below the last text.
     static let endOrLine = end.lowerBound..<end.upperBound + 60
 
+    /// How far the end is below what can be seen.
+    var space: CGFloat { contentHeight - height - offset }
+
+    /// - Parameter moves: What happens before the finger is lifted.
+    func hold(_ moves: () async throws -> Void) async throws {
+        beginHold()
+        // SwiftUI hears of it only with the first movement, and a moment later.
+        move(up: 0)
+        try await rests()
+        try await moves()
+        endHold()
+        try await rests()
+    }
+
+    func moveToEnd() { move(up: -space) }
+
     /// As a finger or a trackpad does.
     func scroll(up distance: CGFloat) async throws {
         try await hold {
-            for _ in 0..<Int(distance / 60) where offset > 0 {
-                move(up: min(60, offset))
+            for _ in 0..<Int(distance / 60) where offset > top {
+                move(up: min(60, offset - top))
                 try await Task.sleep(for: .milliseconds(1))
             }
         }
     }
 
     func scrollToTop() async throws {
-        while offset > 0 { try await scroll(up: 6000) }
+        while offset > top { try await scroll(up: 6000) }
     }
 
     /// Once nothing has moved for a while.

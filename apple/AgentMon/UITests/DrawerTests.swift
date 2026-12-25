@@ -41,7 +41,7 @@ import XCTest
         XCTAssertTrue(app.text("The brief now says").waitForExistence(timeout: 10))
         let box = app.messageBox(of: talk)
         box.tap()
-        XCTAssertTrue(waitUntil { app.keyboards.firstMatch.isHittable })
+        XCTAssertTrue(waitUntil { app.showsKeyboard })
         box.typeText("draft")
 
         activity("Read ").tap()

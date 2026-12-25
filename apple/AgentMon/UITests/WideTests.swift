@@ -11,16 +11,18 @@ import XCTest
         for session in [Hub.others[1], Hub.others[2], name] { app.openSession(session) }
         type("a", into: name)
 
-        app.buttons["Focus"].tap()
+        app.arrange(as: "Focus")
         type("b", into: name)
-        // The first is the one in the sidebar.
-        app.buttons.matching(identifier: "\(Hub.others[1]), Unknown, devhost").element(boundBy: 1).tap()
+        // The first can be the one in the sidebar.
+        app.buttons.matching(identifier: "\(Hub.others[1]), Unknown, devhost").allElementsBoundByIndex.last?.tap()
         type("c", into: Hub.others[1])
 
-        app.buttons["Grid"].tap()
+        app.arrange(as: "Grid")
         app.buttons["Maximize \(name)"].tap()
+        XCTAssertTrue(waitUntil { !app.buttons["Close \(name)"].exists })
         type("d", into: name)
-        app.buttons["Back to the grid"].tap()
+        app.arrange(as: "Grid")
+        XCTAssertTrue(app.buttons["Close \(name)"].waitForExistence(timeout: 5))
         let tiles = terminals.count
         app.buttons["Close \(name)"].tap()
         XCTAssertTrue(waitUntil { !app.buttons["Close \(name)"].exists })
@@ -60,11 +62,108 @@ import XCTest
         app.launchSignedIn()
         app.openConversation(talks[0])
         app.messageBox(of: talks[0]).tap()
-        let keyboard = app.keyboards.firstMatch
-        XCTAssertTrue(waitUntil { keyboard.isHittable })
+        XCTAssertTrue(waitUntil { app.showsKeyboard })
+        app.showSidebar()
         let last = app.row(talks[3])
         app.scrollToRow(talks[3])
         XCTAssertTrue(last.isAboveKeyboard(of: app), "\(last.frame)")
+    }
+
+    func testTheSidebarLiesOverTheWindowsAndLeavesThemAlone() throws {
+        continueAfterFailure = false
+        try makeWide()
+        XCUIDevice.shared.orientation = .portrait
+        app.launchSignedIn()
+        app.openSession()
+        XCTAssertTrue(waitUntil { !app.isSidebarOpen }, "a row closes it")
+        app.openConversation(talks[0])
+        app.messageBox(of: talks[0]).tap()
+        XCTAssertTrue(waitUntil { app.showsKeyboard })
+        let size = app.terminal.frame.size
+
+        app.showSidebar()
+        XCTAssertTrue(app.showsKeyboard)
+        XCTAssertEqual(app.terminal.frame.height, size.height, accuracy: 0.01)
+        XCTAssertEqual(app.terminal.frame.width, size.width, accuracy: 0.01)
+        app.scrollToRow(talks[3])
+        XCTAssertTrue(app.row(talks[3]).isAboveKeyboard(of: app))
+        app.window(of: talks[0]).coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.3)).tap()
+        XCTAssertTrue(waitUntil { !app.isSidebarOpen }, "a tap beside it closes it")
+
+        app.tapRow(talks[0])
+        XCTAssertTrue(waitUntil { !app.isSidebarOpen }, "so does the row of the active session")
+        XCTAssertEqual(app.terminal.frame.height, size.height, accuracy: 0.01)
+        XCTAssertEqual(app.terminal.frame.width, size.width, accuracy: 0.01)
+        XCTAssertTrue(app.isActive(talks[0]))
+    }
+
+    func testOnAnIPadsSideTheSidebarIsBesideTheWindows() throws {
+        continueAfterFailure = false
+        try turnToLandscape()
+        app.launchSignedIn()
+        app.showSidebar()
+        app.openSession()
+        func count(_ button: String) -> Int { app.buttons.matching(identifier: button).count }
+        XCTAssertEqual(count("Hide Sidebar"), 1, "it stays after a row was tapped, and has one button")
+        XCTAssertEqual(count("Show Sidebar"), 0)
+        let narrow = app.terminal.frame.width
+        app.buttons["Hide Sidebar"].tap()
+        XCTAssertTrue(waitUntil { app.terminal.frame.width > narrow + 200 })
+        XCTAssertEqual(count("Show Sidebar"), 1)
+        app.buttons["Show Sidebar"].tap()
+        XCTAssertTrue(waitUntil { app.terminal.frame.width == narrow })
+
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(waitUntil(timeout: 10) { count("Show Sidebar") == 1 && !app.isSidebarOpen }, "over the windows it starts closed")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(waitUntil(timeout: 10) { app.isSidebarOpen && app.terminal.frame.width == narrow }, "as it was left")
+    }
+
+    /// The other devices' sessions can ask too.
+    func testTheBarLeadsToTheSessionThatNeedsAnAnswer() throws {
+        continueAfterFailure = false
+        try makeWide()
+        app.launchSignedIn()
+        app.openSession()
+        Hub.report("blocked", for: Hub.others[4])
+        addTeardownBlock { @MainActor in Hub.report("working", for: Hub.others[4]) }
+        let jump = app.navigationBars.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Go to '")).firstMatch
+        XCTAssertTrue(jump.waitForExistence(timeout: 15))
+        let name = jump.label.dropFirst(6).prefix { $0 != "," }
+        jump.tap()
+        XCTAssertTrue(waitUntil { app.isActive(String(name)) }, "\(name)")
+        XCTAssertTrue(waitUntil { !jump.exists || !jump.label.contains(name) }, "it is open now")
+    }
+
+    func testAWindowThatIsAloneGoesToTheEdges() throws {
+        continueAfterFailure = false
+        try makeWide()
+        app.launchSignedIn()
+        app.openSession()
+        let bar = app.navigationBars.firstMatch.frame
+        for button in app.navigationBars.buttons.allElementsBoundByIndex {
+            XCTAssertFalse(button.frame.intersects(app.terminal.frame), "no row is behind \(button.label)")
+        }
+        XCTAssertFalse(app.buttons["Close \(Hub.session)"].exists)
+        app.openMenu(of: Hub.session)
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(waitUntil { !app.isOpen(Hub.session) })
+
+        let talk = talks[0]
+        app.openConversation(talk)
+        XCTAssertLessThan(app.window(of: talk).frame.minY, bar.minY + 1, "its messages go on behind the bar")
+        let box = app.messageBox(of: talk)
+        box.tap()
+        XCTAssertTrue(waitUntil { box.isAboveKeyboard(of: app) })
+        XCTAssertLessThan(app.window(of: talk).frame.minY, bar.minY + 1, "also with the keyboard")
+        box.typeText("a line")
+        app.buttons["Send to \(talk)"].tap()
+        XCTAssertTrue(app.text("You wrote: a line").waitForExistence(timeout: 10))
+        box.tap()
+        XCTAssertTrue(waitUntil { app.showsKeyboard })
+        box.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0))
+            .withOffset(CGVector(dx: 0, dy: bar.maxY + 20 - box.frame.minY)).tap()
+        XCTAssertTrue(waitUntil { !app.showsKeyboard }, "a tap on the messages closes it")
     }
 
     private var talks: [String] { ["", "b", "c", "d"].map { Hub.conversation + $0 } }
@@ -83,7 +182,7 @@ import XCTest
 @MainActor extension XCUIElement {
     fileprivate func isAboveKeyboard(of app: XCUIApplication) -> Bool {
         let keyboard = app.keyboards.firstMatch
-        return keyboard.isHittable && frame.maxY <= keyboard.frame.minY && isHittable
+        return app.showsKeyboard && frame.maxY <= keyboard.frame.minY && isHittable
     }
 }
 

@@ -5,6 +5,7 @@ struct SidebarView: View {
     let app: AppModel
     let fleet: Fleet
     let workspace: Workspace
+    var onOpen: () -> Void = {}
     @State private var query = ""
 
     var body: some View {
@@ -36,7 +37,7 @@ struct SidebarView: View {
                                     .padding(.horizontal, 10)
                                     .frame(height: listRowHeight)
                             }
-                            ForEach(group.rows) { SidebarRow(app: app, workspace: workspace, row: $0) }
+                            ForEach(group.rows) { SidebarRow(app: app, workspace: workspace, row: $0, onOpen: onOpen) }
                         }
                     }
                     .padding(.bottom, 12 + covered)
@@ -61,11 +62,15 @@ private struct SidebarRow: View {
     let app: AppModel
     let workspace: Workspace
     let row: SessionRow
+    let onOpen: () -> Void
 
     var body: some View {
         let state = app.state(row)
         let isActive = workspace.active == row.ref
-        Button { workspace.openSession(row.ref) } label: {
+        Button {
+            workspace.openSession(row.ref)
+            onOpen()
+        } label: {
             HStack(spacing: 9) {
                 StatusDot(state: state, size: 8)
                 Text(row.session.name).textSize(15).lineLimit(1)

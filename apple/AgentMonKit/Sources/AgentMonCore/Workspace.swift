@@ -156,6 +156,12 @@ extension ConversationSession: PaneSession {
     /// The active session, unless the home list is in front of it.
     public var shown: PaneRef? { presentation == .narrowHome ? nil : active }
 
+    /// Whether the active session is all there is to see of the open ones.
+    public var showsOneWindow: Bool { presentation != .wide || open.count == 1 || arrangement == .maximized }
+
+    /// Messages can run on behind the bar. A terminal's rows can't, as each of them counts.
+    public var showsOneConversation: Bool { showsOneWindow && activeSession?.conversation != nil }
+
     /// The blocked session that has waited longest.
     public var longestBlocked: SessionRow? { blocked.first }
 

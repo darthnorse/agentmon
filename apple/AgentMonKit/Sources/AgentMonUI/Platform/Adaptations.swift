@@ -27,18 +27,9 @@ import SwiftUI
     let controlLength: CGFloat = 44
     let listRowHeight: CGFloat = 44
     let titleBarHeight: CGFloat = 0
-    let trafficLightsWidth: CGFloat = 0
 #endif
 
 extension View {
-    func underTitleBar() -> some View {
-        #if os(macOS)
-            ignoresSafeArea(.container, edges: .top)
-        #else
-            self
-        #endif
-    }
-
     /// A Mac sheet is only as large as its content says.
     func sheetSize(isTall: Bool) -> some View {
         #if os(macOS)

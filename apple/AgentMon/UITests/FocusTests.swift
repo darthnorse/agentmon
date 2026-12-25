@@ -91,16 +91,18 @@ import XCTest
             XCTAssertTrue(waitUntil { !app.buttons["Sign out"].exists })
             type("e", reaches: session, "menu")
 
-            app.header(of: session).press(forDuration: 1)
+            app.openMenu(of: session)
             app.buttons["Kill"].firstMatch.tap()
             XCTAssertTrue(app.alerts.buttons["Cancel"].waitForExistence(timeout: 5))
             app.alerts.buttons["Cancel"].tap()
             XCTAssertTrue(waitUntil { app.alerts.count == 0 })
             type("f", reaches: session, "alert")
 
-            for button in ["Maximize \(session)", "Back to the grid", "Focus", "Grid"] {
-                app.buttons[button].tap()
-                type("g", reaches: session, button)
+            app.buttons["Maximize \(session)"].tap()
+            type("g", reaches: session, "maximized")
+            for arrangement in ["Grid", "Focus", "Grid"] {
+                app.arrange(as: arrangement)
+                type("h", reaches: session, arrangement)
             }
         }
     }
@@ -167,7 +169,7 @@ import XCTest
 
         // On "wrote".
         text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 40, dy: 10)).doubleTap()
-        XCTAssertTrue(waitUntil { app.row(talk).isSelected })
+        XCTAssertTrue(waitUntil { app.isActive(talk) })
         let before = Hub.received(by: shell).count
         let copy = app.descendants(matching: .any)["Copy"].firstMatch
         XCTAssertTrue(copy.waitForExistence(timeout: 5))
@@ -189,28 +191,27 @@ import XCTest
         app.openConversation(talk)
         app.goHome()
         app.openSession(shell)
-        let keyboard = app.keyboards.firstMatch
-        XCTAssertFalse(keyboard.exists && keyboard.isHittable, "opening a session opens no keyboard")
+        XCTAssertFalse(app.showsKeyboard, "opening a session opens no keyboard")
         let top = app.terminal.frame.minY
 
         app.header(of: talk).tap()
         app.messageBox(of: talk).tap()
-        XCTAssertTrue(waitUntil { keyboard.isHittable })
+        XCTAssertTrue(waitUntil { app.showsKeyboard })
         type("a", reaches: talk, "tapped")
         app.header(of: shell).tap()
         type("b", reaches: shell, "from a box to a terminal")
-        XCTAssertTrue(keyboard.isHittable)
+        XCTAssertTrue(app.showsKeyboard)
         XCTAssertTrue(waitUntil { app.terminal.frame.minY == top }, "its few lines stay in sight: \(app.terminal.frame.minY), not \(top)")
         app.header(of: talk).tap()
         type("c", reaches: talk, "from a terminal to a box")
-        XCTAssertTrue(keyboard.isHittable)
+        XCTAssertTrue(app.showsKeyboard)
 
         app.header(of: shell).tap()
         XCTAssertTrue(waitUntil { app.escapeKey.isHittable })
         app.hideKeyboard()
         app.header(of: talk).tap()
         XCTAssertTrue(app.messageBox(of: talk).waitForExistence(timeout: 5))
-        XCTAssertFalse(waitUntil(timeout: 1) { keyboard.exists && keyboard.isHittable }, "a closed one stays closed")
+        XCTAssertFalse(waitUntil(timeout: 1) { app.showsKeyboard }, "a closed one stays closed")
     }
 
     func testAnOpenOnScreenKeyboardMovesToANewWindow() throws {
@@ -219,13 +220,13 @@ import XCTest
         app.launchSignedIn()
         app.openConversation(talk)
         app.messageBox(of: talk).tap()
-        XCTAssertTrue(waitUntil { app.keyboards.firstMatch.isHittable })
+        XCTAssertTrue(waitUntil { app.showsKeyboard })
         type("a", reaches: talk, "tapped")
         app.tapRow(shell)
         type("b", reaches: shell, "a new terminal")
         app.tapRow(talk2)
         type("c", reaches: talk2, "a new box")
-        XCTAssertTrue(app.keyboards.firstMatch.isHittable)
+        XCTAssertTrue(app.showsKeyboard)
     }
 
     func testAWindowSelectedUnderASheetIsTypedIntoOnceItHasClosed() throws {
@@ -238,7 +239,7 @@ import XCTest
             connectHardwareKeyboard()
             app.buttons["Done"].tap()
             XCTAssertTrue(waitUntil { !app.buttons["Done"].exists })
-            XCTAssertTrue(app.row(session).isSelected, "\(session) was selected")
+            XCTAssertTrue(app.isActive(session), "\(session) was selected")
             type("a", reaches: session, "\(session)")
         }
     }

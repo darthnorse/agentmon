@@ -15,6 +15,8 @@ func keyboardLift(container: CGRect, keyboard: CGRect?) -> CGFloat {
 /// Tells its content how far to move up for the keyboard. The content keeps its
 /// size, so that showing the keyboard never resizes a session.
 struct KeyboardLifted<Content: View>: View {
+    /// Else the content can be seen behind the bar above it.
+    var isClipped = true
     @ViewBuilder let content: (CGFloat) -> Content
     @State private var lift: CGFloat = 0
 
@@ -22,13 +24,32 @@ struct KeyboardLifted<Content: View>: View {
         #if os(macOS)
             content(0)
         #else
-            // With a root that stays, or other content would get another reader, which
-            // knows nothing of the keyboard on screen.
             VStack(spacing: 0) { content(lift) }
                 .background { KeyboardReader(lift: $lift) }
-                .clipped()
+                .clipShape(Rectangle().inset(by: isClipped ? 0 : -1000))
                 .ignoresSafeArea(.keyboard)
         #endif
+    }
+}
+
+/// The room for windows. A single conversation goes on behind the bar, up to the screen's
+/// edge.
+struct WindowSpace<Content: View>: View {
+    let workspace: Workspace
+    /// Gets how far to move up for the keyboard, and how much of its top is behind the bar.
+    /// That stays the same with the keyboard: a list with another height or inset scrolls,
+    /// and the system then hides the menu of a word that is being selected.
+    @ViewBuilder let content: (_ lift: CGFloat, _ covered: CGFloat) -> Content
+
+    var body: some View {
+        let isBehindBar = workspace.showsOneConversation
+        KeyboardLifted(isClipped: !isBehindBar) { lift in
+            GeometryReader { space in
+                content(lift, isBehindBar ? space.safeAreaInsets.top : 0)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .ignoresSafeArea(.container, edges: isBehindBar ? .top : [])
+            }
+        }
     }
 }
 
@@ -78,7 +99,8 @@ struct LiftedForActive: ViewModifier {
 
     private final class ReaderView: UIView {
         var onChange: ((CGFloat, Animation?) -> Void)?
-        private var keyboard: CGRect?
+        /// Of all readers, as one that comes while the keyboard is up is told nothing of it.
+        private static var keyboard: CGRect?
         private var lift: CGFloat = 0
 
         init() {
@@ -98,24 +120,29 @@ struct LiftedForActive: ViewModifier {
         @objc private func changed(_ note: Notification) {
             // Turning the device just after the keyboard has gone reports it as shown
             // again, without animation. One that does come up like that is noticed once shown.
-            guard keyboard != nil || note.keyboardDuration > 0 else { return }
-            keyboard = note.keyboardFrame
+            guard Self.keyboard != nil || note.keyboardDuration > 0 else { return }
+            Self.keyboard = note.keyboardFrame
             update(note)
         }
 
         /// Once a sheet over the app has closed, the keyboard comes back with a
         /// frame that leaves out the key row on top of it.
         @objc private func shown(_ note: Notification) {
-            keyboard = note.keyboardFrame
+            Self.keyboard = note.keyboardFrame
             if let row = KeyboardBar.onScreen, let window = row.window {
-                keyboard = keyboard?.union(window.screen.coordinateSpace.convert(row.bounds, from: row))
+                Self.keyboard = Self.keyboard?.union(window.screen.coordinateSpace.convert(row.bounds, from: row))
             }
             update(note)
         }
 
         @objc private func hidden(_ note: Notification) {
-            keyboard = nil
+            Self.keyboard = nil
             update(note)
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            update(nil)
         }
 
         override func layoutSubviews() {
@@ -126,7 +153,7 @@ struct LiftedForActive: ViewModifier {
         private func update(_ note: Notification?) {
             guard let window else { return }
             let container = window.screen.coordinateSpace.convert(bounds, from: self)
-            let next = keyboardLift(container: container, keyboard: keyboard)
+            let next = keyboardLift(container: container, keyboard: Self.keyboard)
             guard next != lift else { return }
             lift = next
             let duration = note?.keyboardDuration ?? 0

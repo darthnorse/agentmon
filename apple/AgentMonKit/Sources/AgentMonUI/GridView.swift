@@ -2,34 +2,45 @@ import AgentMonCore
 import SwiftUI
 
 struct GridView: View {
+    /// Around the tiles. A window that is alone goes to the edges.
+    static let margins = EdgeInsets(top: 2, leading: 12, bottom: 10, trailing: 12)
+
     let app: AppModel
     let workspace: Workspace
     let lift: CGFloat
+    /// How much of the top of a window that is alone is behind the bar.
+    var covered: CGFloat = 0
     @State private var scrolled: CGFloat = 0
     @ScaledMetric private var scale = 1.0
 
     var body: some View {
         @Bindable var workspace = workspace
         GeometryReader { space in
+            let alone = workspace.showsOneWindow ? workspace.active.flatMap(workspace.open.firstIndex) : nil
             let layout = tileLayout(
-                count: workspace.open.count, in: space.size, maxColumns: app.settings.maxColumns,
-                minTileHeight: minTileHeight)
+                count: workspace.open.count, in: alone == nil ? space.size : tileSpace(in: space.size),
+                maxColumns: app.settings.maxColumns, minTileHeight: minTileHeight)
             // Not reported by the tile: while tiles are added its last report can be of a
             // place that it was in only for a moment.
             let index = workspace.active.flatMap(workspace.open.firstIndex)
-            let spaceBelow = index.map { space.size.height + scrolled - layout.bottom(ofTile: $0) } ?? 0
+            let spaceBelow =
+                alone == nil ? index.map { space.size.height + scrolled - layout.bottom(ofTile: $0) } ?? 0 : 0
             ScrollViewReader { grid in
                 ScrollView {
-                    TileGrid(layout: layout) {
+                    TileGrid(layout: layout, alone: alone, height: space.size.height) {
                         ForEach(workspace.open, id: \.self) { ref in
-                            SessionTile(app: app, workspace: workspace, ref: ref)
+                            let isAlone = alone != nil && ref == workspace.active
+                            SessionTile(
+                                app: app, workspace: workspace, ref: ref, isAlone: isAlone, covered: isAlone ? covered : 0
+                            )
+                            .accessibilityHidden(alone != nil && !isAlone)
                         }
                     }
                     .scrollTargetLayout()
                 }
-                .scrollDisabled(!layout.scrolls)
+                .scrollDisabled(alone != nil || !layout.scrolls)
                 .scrollPosition(id: $workspace.gridPosition, anchor: .top)
-                .scrollIndicators(layout.scrolls ? .automatic : .hidden)
+                .scrollIndicators(alone == nil && layout.scrolls ? .automatic : .hidden)
                 // `scrollPosition` is not followed before the first layout.
                 .onAppear { if let ref = workspace.gridPosition { grid.scrollTo(ref, anchor: .top) } }
                 .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { scrolled = $1 }
@@ -41,6 +52,14 @@ struct GridView: View {
             }
             .modifier(LiftedForActive(lift: lift, spaceBelow: max(0, spaceBelow), workspace: workspace))
         }
+    }
+
+    /// What the tiles would have. They keep their sizes behind a window that is alone, as a
+    /// terminal's size is that of its session.
+    private func tileSpace(in size: CGSize) -> CGSize {
+        CGSize(
+            width: size.width - Self.margins.leading - Self.margins.trailing,
+            height: size.height - covered - Self.margins.top - Self.margins.bottom)
     }
 
     /// The header and what the kinds of session that are open need.
@@ -59,13 +78,27 @@ struct GridView: View {
 /// a conversation's list can go blank from it.
 private struct TileGrid: Layout {
     let layout: TileLayout
+    /// The one that has all of the space.
+    let alone: Int?
+    let height: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        CGSize(width: proposal.width ?? 0, height: subviews.isEmpty ? 0 : layout.bottom(ofTile: subviews.count - 1))
+        CGSize(
+            width: proposal.width ?? 0,
+            height: alone != nil ? height : subviews.isEmpty ? 0 : layout.bottom(ofTile: subviews.count - 1))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         for (index, tile) in subviews.enumerated() {
+            if let alone {
+                // The others wait far beside it, out of reach of a click, and out of sight also
+                // where the space goes on behind the buttons at the side of a Duo.
+                let isAlone = index == alone
+                tile.place(
+                    at: CGPoint(x: isAlone ? bounds.minX : bounds.maxX + bounds.width, y: bounds.minY),
+                    proposal: isAlone ? ProposedViewSize(width: bounds.width, height: height) : ProposedViewSize(layout.tileSize))
+                continue
+            }
             let left = CGFloat(index % layout.columns) * (layout.tileSize.width + TileLayout.gap)
             tile.place(
                 at: CGPoint(x: bounds.minX + left, y: bounds.minY + layout.bottom(ofTile: index)), anchor: .bottomLeading,
@@ -78,11 +111,14 @@ struct FocusView: View {
     let app: AppModel
     let workspace: Workspace
     let width: CGFloat
+    /// How much of the top of a window that is alone is behind the bar.
+    var covered: CGFloat = 0
 
     var body: some View {
         HStack(spacing: TileLayout.gap) {
             if let active = workspace.active {
-                SessionTile(app: app, workspace: workspace, ref: active).id(active)
+                SessionTile(app: app, workspace: workspace, ref: active, isAlone: workspace.showsOneWindow, covered: covered)
+                    .id(active)
             }
             let others = workspace.open.filter { $0 != workspace.active }
             if !others.isEmpty {

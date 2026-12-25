@@ -146,7 +146,7 @@
             for ref in later { workspace.openSession(ref) }
             let last = later.last!
             try await window.settled()
-            workspace.show(last, as: .maximized)
+            workspace.show(last, as: .focus)
             workspace.presentation = .narrowSession
             try await window.settled()
             workspace.openSession(talk)

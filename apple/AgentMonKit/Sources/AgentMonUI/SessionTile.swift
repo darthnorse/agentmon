@@ -1,7 +1,8 @@
 import AgentMonCore
 import SwiftUI
 
-/// One open session in the wide layout: a header and what it shows.
+/// One open session in the wide layout: a header and what it shows. The only one in view is
+/// no tile but fills its place, and the bar does what its header would.
 struct SessionTile: View {
     static let headerHeight: CGFloat = 42
     /// While its menu is open, the system shows the header's title enlarged and on its own.
@@ -10,6 +11,9 @@ struct SessionTile: View {
     let app: AppModel
     let workspace: Workspace
     let ref: PaneRef
+    var isAlone = false
+    /// How much of its top is behind the bar.
+    var covered: CGFloat = 0
 
     private var row: SessionRow? { app.fleet?.row(for: ref) }
     private var name: String { app.name(of: ref) }
@@ -18,14 +22,15 @@ struct SessionTile: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
-            SessionWindow(app: app, workspace: workspace, ref: ref)
+            if !isAlone { header }
+            SessionWindow(app: app, workspace: workspace, ref: ref).covered(covered)
         }
-        .background(Palette.card)
-        .clipShape(.rect(cornerRadius: 18))
+        .background(isAlone ? Palette.background : Palette.card)
+        .clipShape(.rect(cornerRadius: isAlone ? 0 : 18))
         .overlay {
             RoundedRectangle(cornerRadius: 18)
                 .strokeBorder(isActive ? Palette.text : Palette.ring, lineWidth: isActive ? 2 : 1)
+                .opacity(isAlone ? 0 : 1)
                 .allowsHitTesting(false)
         }
         .accessibilityElement(children: .contain)
@@ -48,17 +53,11 @@ struct SessionTile: View {
             }
             .accessibilityLabel(sessionLabel(name, state, host: app.host(of: ref)))
             .draggable(ref.jsonText)
-            .openSessionMenu(app, workspace, ref) {
-                if let row { SessionActions(row: row) }
-            }
+            .contextMenu { SessionMenu(app: app, workspace: workspace, ref: ref) }
             .lifted(as: .rect(cornerRadius: 12))
             .padding(.trailing, -Self.liftedRoom)
 
-            if workspace.arrangement == .maximized {
-                icon("arrow.down.right.and.arrow.up.left", "Back to the grid") { workspace.showGrid() }
-            } else {
-                icon("arrow.up.left.and.arrow.down.right", "Maximize \(name)") { workspace.show(ref, as: .maximized) }
-            }
+            icon("arrow.up.left.and.arrow.down.right", "Maximize \(name)") { workspace.show(ref, as: .maximized) }
             icon("xmark", "Close \(name)") { workspace.close(ref) }
         }
         .buttonStyle(.plain)

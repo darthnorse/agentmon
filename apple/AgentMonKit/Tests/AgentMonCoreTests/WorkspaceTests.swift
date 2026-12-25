@@ -168,6 +168,36 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
         #expect(it.roles == [.active, .visible, .visible])
     }
 
+    @Test func oneWindowIsAllThereIsToSee() throws {
+        let it = try Fixture()
+        it.open(1)
+        #expect(it.workspace.showsOneWindow)
+        #expect(!it.workspace.showsOneConversation, "a terminal")
+        it.open(2)
+        #expect(!it.workspace.showsOneWindow)
+        it.workspace.show(ref(1), as: .maximized)
+        #expect(it.workspace.showsOneWindow)
+        it.workspace.show(ref(1), as: .focus)
+        #expect(!it.workspace.showsOneWindow, "the others are in the rail")
+        it.workspace.close(ref(2))
+        #expect(it.workspace.showsOneWindow)
+        it.open(2)
+        it.workspace.presentation = .narrowSession
+        #expect(it.workspace.showsOneWindow)
+    }
+
+    @Test func theSameSessionsStayWhileOneIsMaximizedAndAlone() throws {
+        let it = try Fixture()
+        it.open(1, 2)
+        let first = it.workspace.session(for: ref(1)).base
+        it.workspace.show(ref(1), as: .maximized)
+        it.workspace.showGrid()
+        it.workspace.close(ref(2))
+        it.open(2)
+        #expect(it.workspace.session(for: ref(1)).base === first)
+        #expect(it.roles == [.visible, .active])
+    }
+
     @Test func focusSwapsWithTheRail() throws {
         let it = try Fixture()
         it.open(1, 2, 3)

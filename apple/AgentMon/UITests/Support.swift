@@ -11,6 +11,7 @@ import XCTest
     /// With a stand-in for Claude, which plays the recording that a message names.
     static let conversation = session.replacingOccurrences(of: "device", with: "talk")
     static let conversation2 = conversation + "b"
+    static let longName = conversation + "-a-long-name-for-the-title-bar"
     /// Five more that only this device opens.
     static let others = ["a", "b", "c", "d", "e"].map {
         session.replacingOccurrences(of: "device", with: "side") + $0
@@ -112,21 +113,50 @@ import XCTest
     /// A tile of the wide layout.
     func window(of session: String) -> XCUIElement { otherElements[session].firstMatch }
 
-    /// The header of a session's window: its tab, or the top of its tile.
+    /// The header of a session's window: its tab, or the top of its tile. A window that is
+    /// alone has none but the bar's title.
     func header(of session: String) -> XCUIElement {
-        (isWide ? window(of: session) : self).buttons
+        let header = (isWide ? window(of: session) : self).buttons
             .matching(NSPredicate(format: "label BEGINSWITH %@", session + ",")).firstMatch
+        return isWide && !header.exists ? title(session) : header
+    }
+
+    /// The name of the active session in the bar of a wide layout, with the session's menu.
+    func title(_ session: String) -> XCUIElement { navigationBars.buttons[session].firstMatch }
+
+    func openMenu(of session: String) {
+        let title = title(session)
+        if isWide, !window(of: session).buttons["Close \(session)"].exists { title.tap() } else { header(of: session).press(forDuration: 1) }
+    }
+
+    func isActive(_ session: String) -> Bool { isWide ? title(session).exists : header(of: session).isSelected }
+
+    /// Grid or Focus, in a wide layout.
+    func arrange(as name: String) {
+        buttons["Layout"].tap()
+        buttons[name].firstMatch.tap()
+    }
+
+    var isSidebarOpen: Bool { buttons["Hide Sidebar"].exists }
+
+    /// Where it lies over the windows it starts closed.
+    func showSidebar() {
+        guard isWide, !isSidebarOpen else { return }
+        buttons["Show Sidebar"].firstMatch.tap()
+        XCTAssertTrue(buttons["Hide Sidebar"].waitForExistence(timeout: 5))
     }
 
     /// Whether there is a window for a session whose name starts so.
     func isOpen(_ start: String) -> Bool {
-        let windows = isWide
-            ? buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Close " + start))
-            : descendants(matching: .any)["Open sessions"].buttons.matching(NSPredicate(format: "label BEGINSWITH %@", start))
-        return windows.firstMatch.exists
+        func has(_ query: XCUIElementQuery, _ start: String) -> Bool {
+            query.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch.exists
+        }
+        return isWide
+            ? has(buttons, "Close " + start) || has(navigationBars.buttons, start)
+            : has(descendants(matching: .any)["Open sessions"].buttons, start)
     }
 
-    var isWide: Bool { buttons["Grid"].exists }
+    var isWide: Bool { buttons["Layout"].exists }
 
     func messageBox(of conversation: String) -> XCUIElement { textViews["message-" + conversation] }
 
@@ -136,23 +166,27 @@ import XCTest
     }
 
     func tapRow(_ name: String) {
+        showSidebar()
         XCTAssertTrue(buttons.matching(NSPredicate(format: "label CONTAINS ', '")).firstMatch.waitForExistence(timeout: 10))
         scrollToRow(name)
         row(name).tap()
     }
 
-    /// A row far off the screen does not exist yet, and the keyboard can cover one.
+    /// A row far off the screen does not exist yet, and the keyboard can cover one. Looks down
+    /// the list and then back up.
     func scrollToRow(_ name: String) {
         let row = row(name)
         func isShown() -> Bool { waitUntil(timeout: 1) { row.exists && row.isHittable } }
         guard isWide else {
-            for _ in 1...3 where !isShown() { swipeUp() }
+            for goesDown in [true, true, true, false, false, false] where !isShown() {
+                if goesDown { swipeUp() } else { swipeDown() }
+            }
             return
         }
-        // The sidebar, down and then back up.
+        let list = otherElements["Sessions"].firstMatch
         for (start, end) in [(0.45, 0.1), (0.45, 0.1), (0.45, 0.1), (0.2, 0.55), (0.2, 0.55), (0.2, 0.55)] where !isShown() {
-            coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: start))
-                .press(forDuration: 0, thenDragTo: coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: end)))
+            list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: start))
+                .press(forDuration: 0, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: end)))
         }
     }
 

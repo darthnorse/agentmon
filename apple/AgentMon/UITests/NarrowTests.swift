@@ -63,9 +63,13 @@ import XCTest
             app.buttons["All sessions"].tap()
         }
         app.openSession(Hub.session)
+        let bar = app.descendants(matching: .any)["Open sessions"].firstMatch.frame
+        XCTAssertTrue((0..<30).contains(app.terminal.frame.minY - bar.maxY), "\(app.terminal.frame) below \(bar)")
         // Each step brings the next tab into view.
         for (index, session) in Hub.others.enumerated() {
-            app.buttons["\(session), Unknown, devhost"].tap()
+            let tab = app.buttons["\(session), Unknown, devhost"]
+            tab.tap()
+            XCTAssertTrue(waitUntil { tab.isSelected && bar.insetBy(dx: -1, dy: -1).contains(tab.frame) }, "\(tab.frame) in \(bar)")
             app.terminal.tap()
             XCTAssertTrue(waitUntil { app.escapeKey.isHittable })
             app.typeText("\(index)")
@@ -74,6 +78,22 @@ import XCTest
         app.hideKeyboard()
         app.buttons["\(Hub.others[4]), Unknown, devhost"].swipeRight()
         XCTAssertTrue(waitUntil { app.buttons["\(Hub.others[3]), Unknown, devhost"].isSelected })
+    }
+
+    func testALongNameFitsItsTab() throws {
+        try start()
+        for session in Hub.others.prefix(3) {
+            app.openSession(session)
+            app.goHome()
+        }
+        app.openConversation(Hub.longName)
+        let bar = app.descendants(matching: .any)["Open sessions"].firstMatch.frame
+        let tab = app.header(of: Hub.longName)
+        XCTAssertTrue(waitUntil { tab.frame.minX >= bar.minX - 1 && tab.frame.maxX <= bar.maxX + 1 }, "\(tab.frame) in \(bar)")
+        XCTAssertTrue(tab.isSelected)
+        app.buttons["Session"].firstMatch.tap()
+        app.buttons["Close tab"].firstMatch.tap()
+        XCTAssertTrue(waitUntil { !app.isOpen(Hub.longName) })
     }
 
     func testFoldingKeepsTheDraftAndTheSession() throws {
@@ -87,7 +107,7 @@ import XCTest
         box.typeText("half")
         for round in 1...5 {
             hinge.angle = .pi
-            XCTAssertTrue(app.buttons["Focus"].waitForExistence(timeout: 5), "round \(round)")
+            XCTAssertTrue(app.buttons["Layout"].waitForExistence(timeout: 5), "round \(round)")
             XCTAssertEqual(box.value as? String, "half")
             hinge.angle = 0
             XCTAssertTrue(app.buttons["All sessions"].waitForExistence(timeout: 5), "round \(round)")

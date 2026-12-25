@@ -30,6 +30,7 @@ import XCTest
         app.textFields["name"].tap()
         app.textFields["name"].typeText("x")
         app.buttons["Rename"].firstMatch.tap()
+        app.showSidebar()
         XCTAssertTrue(app.row(name + "x").waitForExistence(timeout: 5))
 
         choose("Kill", for: name + "x", expecting: app.alerts["Kill \(name)x?"])
@@ -43,11 +44,16 @@ import XCTest
         app.launchSignedIn()
         app.terminate()
         app.start(alertsOnDone: true)
-        XCTAssertTrue(app.row(Hub.session).waitForExistence(timeout: 10))
+        XCTAssertTrue(app.moreButton.waitForExistence(timeout: 10))
+        for session in Hub.others {
+            app.openSession(session)
+            app.goHome()
+        }
         let working = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", Hub.session + ", Working")).firstMatch
         let alert = app.buttons.matching(NSPredicate(format: "identifier == 'alert' AND label BEGINSWITH %@", Hub.session + " ")).firstMatch
         // A session of another device's test can finish just then, and its banner takes the tap.
         for _ in 1...3 where !app.isOpen(Hub.session) {
+            app.showSidebar()
             Hub.report("working", for: Hub.session)
             XCTAssertTrue(working.waitForExistence(timeout: 10))
             Hub.report("done", for: Hub.session)
@@ -59,14 +65,16 @@ import XCTest
                 return frame != nil && frame == last
             }
             if settled { alert.tap() }
-            _ = app.terminal.waitForExistence(timeout: 3)
+            _ = waitUntil(timeout: 3) { app.isOpen(Hub.session) }
         }
-        XCTAssertTrue(app.isOpen(Hub.session))
+        XCTAssertTrue(waitUntil { app.isActive(Hub.session) })
+        XCTAssertTrue(waitUntil { app.header(of: Hub.session).isHittable }, "in view, though many are open")
     }
 
     private func choose(_ action: String, for name: String, expecting result: XCUIElement) {
         let cancel = app.buttons["Cancel"].firstMatch
         for _ in 1...3 {
+            app.showSidebar()
             XCTAssertTrue(app.row(name).waitForExistence(timeout: 5))
             app.row(name).press(forDuration: 1)
             app.buttons[action].firstMatch.tap()
