@@ -37,6 +37,21 @@ import Testing
         #expect(state.finishedTasks.map(\.id) == ["last out", "between", "first out"])
     }
 
+    @Test func aLongOutputKeepsItsEnd() {
+        let lines = (1...6000).map(String.init)
+        #expect(outputEnd(lines.joined(separator: "\n")) == lines.suffix(5000).joined(separator: "\n"))
+        let line = String(repeating: "a", count: 1000) + String(repeating: "€", count: 5000)
+        #expect(outputEnd("first\n" + line + "\nlast") == "first\n" + line.suffix(5000) + "\nlast")
+    }
+
+    @Test(arguments: [
+        ("10%\r20%\r30%", "30%"), ("10%\r20%\r", "20%"), ("get\n10%\r100%\ndone\n", "get\n100%\ndone\n"),
+        ("one\r\ntwo\r\n", "one\ntwo\n"), ("10%\r20%\r\ndone", "20%\ndone"), ("", ""), ("a\n\nb", "a\n\nb"),
+    ])
+    func aLineWrittenAgainShowsWhatItSaysLast(output: String, shown: String) {
+        #expect(outputEnd(output) == shown)
+    }
+
     @Test func howManyRun() {
         #expect([0, 1, 2].map(runningTasks) == [nil, "1 running task", "2 running tasks"])
     }

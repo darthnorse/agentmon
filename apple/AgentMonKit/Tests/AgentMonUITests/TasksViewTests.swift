@@ -102,6 +102,50 @@ import TestSupport
         #expect(screen.allTexts.contains { $0.text.hasSuffix("tick 8") })
     }
 
+    @Test func theNewestOfALongOutputIsThere() async throws {
+        let long = String(repeating: "a", count: 6000)
+        for (output, end) in [(lines(6000), "\ntick 5999"), (long + "the end", "athe end"), ("start\n10%\r100%\n", "start\n100%")] {
+            try await open(shell("a"), every: .milliseconds(10))
+            try await eventually {
+                self.answer(output)
+                return self.screen.allTexts.contains { $0.text.hasSuffix(end) }
+            }
+        }
+    }
+
+    @Test(arguments: ["", "\n", nil]) func aShellWithoutOutputSaysSo(output: String?) async throws {
+        try await open(shell("a", .done))
+        try await eventually { self.asked == 1 }
+        #expect(screen.place("No output") == nil)
+        if let output {
+            answer(output)
+        } else {
+            connection.onEvent?(.message(.refused(id: "a", reason: "There is no output to show.")))
+        }
+        try await eventually { self.screen.place("No output") != nil }
+    }
+
+    @Test func aLostConnectionDoesNotSayThatThereIsNoOutput() async throws {
+        try await open(shell("a"))
+        try await eventually { self.asked == 1 }
+        connection.onEvent?(.dropped)
+        try await screen.rests()
+        #expect(screen.place("No output") == nil)
+        say(.idle, [shell("a")])
+        try await eventually { self.asked == 2 }
+        answer("tick")
+        try await eventually { self.screen.place("tick") != nil }
+    }
+
+    @Test func aListWithoutTasksSaysSo() async throws {
+        say(.idle, [shell("a")])
+        screen.show(NavigationStack { TaskList(session: session, look: look) }.environment(InputRouter()))
+        try await screen.rests()
+        #expect(screen.place("No background tasks") == nil)
+        say(.idle, [])
+        try await eventually { self.screen.place("No background tasks") != nil }
+    }
+
     @Test func itIsNotAskedForOnceTheDetailsAreClosed() async throws {
         try await open(shell("a"), every: .milliseconds(10))
         try await eventually { self.asked == 1 }

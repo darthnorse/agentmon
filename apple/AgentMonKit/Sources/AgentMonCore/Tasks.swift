@@ -25,3 +25,15 @@ public func lasted(_ task: ConversationState.Task, now: Date) -> String {
     default: "\(seconds / 3600)h \(seconds / 60 % 60)m"
     }
 }
+
+/// As much of the end of an output as can be laid out quickly. A line that was written
+/// again and again, such as a progress bar, has only what it says last.
+public func outputEnd(_ output: String) -> String {
+    let lines = output.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false).suffix(5000)
+    return lines.map { line in
+        var line = line
+        while line.last == "\r" { line.removeLast() }
+        if let start = line.lastIndex(of: "\r") { line = line[line.index(after: start)...] }
+        return String(String.UnicodeScalarView(line.suffix(5000)))
+    }.joined(separator: "\n")
+}

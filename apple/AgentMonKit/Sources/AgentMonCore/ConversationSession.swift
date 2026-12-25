@@ -315,10 +315,12 @@ import Observation
             loadingBefore = nil
             return
         }
+        let wasOpened = asking[OutgoingMessage(.open, id: id)] != nil
         settle(OutgoingMessage(.open, id: id), with: nil)
         settle(OutgoingMessage(.output, id: id), with: nil)
         // Of a task it was only asked for the output, unless it is being stopped.
-        if stopping.remove(id) == nil, state?.tasks.contains(where: { $0.id == id }) == true { return }
+        // With Codex a step that was opened can have the same id.
+        if stopping.remove(id) == nil, !wasOpened, state?.tasks.contains(where: { $0.id == id }) == true { return }
         let outcome = index(of: id).flatMap { items[$0].request?.outcome }
         refusal = Refusal(id: id, reason: outcome == nil || outcome == "cancelled" ? reason : "Already answered")
         if id == sending { sending = nil }

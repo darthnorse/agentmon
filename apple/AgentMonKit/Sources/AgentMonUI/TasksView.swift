@@ -46,6 +46,7 @@ struct TaskList: View {
         let ids = running.map(\.id)
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                if running.isEmpty, finished.isEmpty { QuietText(text: "No background tasks", look: look) }
                 section("Running \(running.count)", running, isOpen: $showsRunning)
                 section(finishedTitle, finished, isOpen: $showsFinished)
             }
@@ -166,7 +167,8 @@ struct TaskDetails: View {
     let task: ConversationState.Task
     let look: TextLook
     var askedEvery = Duration.seconds(2)
-    @State private var output = ""
+    /// Nil until the first answer.
+    @State private var output: String?
 
     private var small: TextLook { TextLook(size: look.size - 1) }
     private var isRunning: Bool { task.state == .running }
@@ -192,8 +194,10 @@ struct TaskDetails: View {
                         if let command = task.command {
                             CodeBox(text: small.command(command), copied: command, wraps: true)
                         }
-                        if !output.isEmpty {
-                            CodeBox(text: small.code(output.withoutLastNewline, Palette.secondaryText), copied: nil, wraps: true)
+                        if let output, output.isEmpty {
+                            QuietText(text: "No output", look: look)
+                        } else if let output {
+                            CodeBox(text: small.code(output, Palette.secondaryText), copied: nil, wraps: true)
                         }
                         if let activity = task.activity {
                             if isRunning {
@@ -215,7 +219,11 @@ struct TaskDetails: View {
         .task(id: [asksForOutput, isRunning]) {
             guard asksForOutput else { return }
             repeat {
-                if let text = await session.output(of: task.id) { output = text }
+                if let text = await session.output(of: task.id) {
+                    output = outputEnd(text).withoutLastNewline
+                } else if asksForOutput {
+                    output = output ?? ""
+                }
                 try? await Task.sleep(for: askedEvery)
             } while isRunning && !Task.isCancelled
         }

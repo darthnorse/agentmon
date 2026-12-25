@@ -485,6 +485,17 @@ import TestSupport
         #expect(it.session.refusal == nil)
     }
 
+    /// With Codex a task has the id of its command's step.
+    @Test func aStepOfATaskThatCannotBeOpenedSaysWhy() async throws {
+        let it = Fixture()
+        it.receive(.state(state(tasks: [task("b1", .running)]), items: nil, earlier: false))
+        async let whole = it.session.loadWhole("b1")
+        try await eventually { it.connection.sent.count == 1 }
+        it.receive(.refused(id: "b1", reason: "This is not in the conversation."))
+        #expect(await whole == nil)
+        #expect(it.session.refusal?.reason == "This is not in the conversation.")
+    }
+
     @Test func nothingIsSentUnlessLive() async {
         let it = Fixture(nil)
         func tryAll() async {
