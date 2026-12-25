@@ -46,17 +46,22 @@ private struct UsageRing: View {
     var body: some View {
         let week = usage[0].used
         Button { showsText = true } label: {
-            ZStack {
-                Circle().stroke(Palette.secondaryText.opacity(0.3), lineWidth: 2.5)
-                Circle()
-                    .trim(from: 0, to: Double(week) / 100)
-                    .stroke(usageColor(week), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                Text(week, format: .number)
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Palette.text)
+            // The system moves only pictures to the buttons at a folded Duo's side.
+            Image(size: CGSize(width: 26, height: 26)) { context in
+                let circle = Path(ellipseIn: CGRect(x: 1.25, y: 1.25, width: 23.5, height: 23.5))
+                context.stroke(circle, with: .color(Palette.secondaryText.opacity(0.3)), lineWidth: 2.5)
+                context.rotate(by: .degrees(-90))
+                context.translateBy(x: -26, y: 0)
+                context.stroke(
+                    circle.trimmedPath(from: 0, to: Double(week) / 100), with: .color(usageColor(week)),
+                    style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                context.translateBy(x: 26, y: 0)
+                context.rotate(by: .degrees(90))
+                context.draw(
+                    Text(week, format: .number).font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.text),
+                    at: CGPoint(x: 13, y: 13))
             }
-            .frame(width: 26, height: 26)
+            .renderingMode(.original)
             .contentShape(.circle)
         }
         .plainInOurBar()
