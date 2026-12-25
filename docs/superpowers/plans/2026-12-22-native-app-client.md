@@ -31,7 +31,7 @@
 
 ## Review Focus
 
-1. A session with other viewers when Wi-Fi drops: the reconnecting device must not take the size, and must not show a Fit button merely because its own dead connection is still counted (Task 6).
+1. A session with other viewers when Wi-Fi drops: the reconnecting device must not take the size, and must not reconnect again merely because its own dead connection is still counted (Task 6).
 2. Pasted text that contains terminal escape codes, including the bracketed-paste end marker: arrives as text and cannot run anything (Task 2).
 3. A pane that asks the terminal a question (device attributes, colours) while several devices watch it: the app never types the answer into the session (Task 7).
 4. A session killed or renamed elsewhere while open here: shows "ended" or the new name; it never reconnects forever (Task 6, Task 10).
@@ -219,11 +219,14 @@ public struct SizeNegotiator: Equatable {
     public var wanted: GridSize?        // what fits this view now
     public private(set) var sent: GridSize?
     public var shown: GridSize? { get }     // the size to draw
-    public var offersFit: Bool { get }
+    public var isBorrowable: Bool { get }   // another device has it at a size that does not fit here
     public mutating func connected()        // also after a drop: forgets sent and report
     public mutating func reported(pane: GridSize?, sizedBy: Int, requestedAt: Date)
     public mutating func takeResize(now: Date) -> GridSize?   // a size to send now, if any
-    public mutating func fit()              // call before reconnecting; the next takeResize sends wanted
+    public mutating func claim()            // the owner turned to this device
+    public mutating func borrows() -> Bool  // a claim is to be met: hand over to a new connection; once that is open, takeResize sends wanted
+    public mutating func unclaim()
+    public mutating func disconnected()     // forgets that the size is ours
 }
 @MainActor public protocol TerminalSurface: AnyObject {
     func reset(); func feed(_ data: Data); func setGrid(_ size: GridSize)
@@ -231,16 +234,16 @@ public struct SizeNegotiator: Equatable {
 }
 ```
 
-  - `@MainActor @Observable final class TerminalSession(ref:, connection:, snapshot:, refresh:)` with `phase` (`connecting, live, reconnecting, tooMany, ended`), `role` (`active, visible, watching, warm, closed`), `ctrlArmed`, `shownSize`, `offersFit`, `surface`, `setWanted(_:)`, `press(_ key: TerminalKey)`, `type(_ text: String)`, `sendText(_ text: String, submit: Bool)`, `fit()`, `retryNow()`, `suspend()`, `resume()`
+  - `@MainActor @Observable final class TerminalSession(ref:, connection:, snapshot:, refresh:)` with `phase` (`connecting, live, reconnecting, tooMany, ended`), `role` (`active, visible, watching, warm, closed`), `ctrlArmed`, `shownSize`, `surface`, `setWanted(_:)`, `press(_ key: TerminalKey)`, `type(_ text: String)`, `sendText(_ text: String, submit: Bool)`, `use()`, `retryNow()`, `suspend()`, `resume()`
   - `@MainActor @Observable final class Fleet(client:)` with `servers`, `rows`, `isOffline`, `refresh() async`, `refresh(serverID:) async`, and a 5-second loop while in the foreground
 
 **Negotiation rules**, where `others = max(0, sizedBy - (sent == nil ? 0 : 1))`. A report requested before the last connect or send is ignored. After a send, the row in force stays in force until a fresh report arrives, so whoever holds the size sees its own change at once and whoever does not keeps drawing the other device's size:
 
-| Situation | Send | Draw at | Fit button |
+| Situation | Send | Draw at | A claim takes the size |
 |---|---|---|---|
 | `mayResize` is false | never | the pane's size | no |
-| No report yet since connecting | nothing | the pane's last known size | no |
-| `fit()` was called | `wanted`, once, right after opening | `wanted` | no |
+| No report yet since connecting | nothing | the pane's last known size | waits for the report |
+| `borrows()` was true | `wanted`, once, right after opening | `wanted` | no |
 | `others == 0`, or the pane has no size (old agent) | `wanted` when it differs from `sent` | `wanted` | no |
 | `others > 0`, never sent | nothing | the pane's size | if it differs from `wanted` |
 | `others > 0`, sent, and the pane equals `sent` (we hold it) | `wanted` when it differs | `wanted` | no |
@@ -248,12 +251,12 @@ public struct SizeNegotiator: Equatable {
 
 - [ ] **Step 1: Timeline tests**, each driving the struct in order:
   - `aloneFits`; `watcherNeverSends`; `splitWindowNeverSends`; `oldAgentFits`.
-  - `phoneOpensMacSession`: pane 200×50, `sizedBy` 1, wanted 50×40: nothing sent, drawn at 200×50, Fit offered.
-  - `fitBorrows`: `fit()`, `connected()`, sends 50×40; the next report (50×40, `sizedBy` 2) keeps 50×40 with no button.
-  - `macKeepsSendingWhileBorrowed`: sent 200×50, report 50×40 with `sizedBy` 2: drawn 50×40, Fit offered; the window becomes 180×50: 180×50 is sent and the drawing stays 50×40.
-  - `returnsAfterLeaving`: report 180×50, `sizedBy` 1: drawn 180×50, no button.
+  - `phoneOpensMacSession`: pane 200×50, `sizedBy` 1, wanted 50×40: nothing sent, drawn at 200×50.
+  - `fitBorrows`: `claim()`, `borrows()`, `connected()`, sends 50×40; the next report (50×40, `sizedBy` 2) keeps 50×40.
+  - `macKeepsSendingWhileBorrowed`: sent 200×50, report 50×40 with `sizedBy` 2: drawn 50×40; the window becomes 180×50: 180×50 is sent and the drawing stays 50×40.
+  - `returnsAfterLeaving`: report 180×50, `sizedBy` 1: drawn 180×50.
   - `dropDoesNotSteal`: `connected()` after a drop sends nothing until a new report, even with `wanted` set.
-  - `ownGhostIsQuiet`: after a drop, `sizedBy` 1 is our own dead connection and the pane equals `wanted`: no button.
+  - `ownGhostIsQuiet`: after a drop, `sizedBy` 1 is our own dead connection and the pane equals `wanted`: a claim does nothing.
   - `holderRotates`: holding 50×40 with `sizedBy` 2, wanted becomes 100×20: it is sent and drawn at 100×20 before any new report.
   - `staleReportIgnored`: a report requested before our send does not change the drawing.
 - [ ] **Step 2: Session tests** with a fake connection, surface and clock.
@@ -291,7 +294,7 @@ public struct SizeNegotiator: Equatable {
   - Moving the view between two containers keeps text and scrollback.
 - [ ] **Step 2: Run.** Expected: FAIL.
 - [ ] **Step 3: Implement.** The subclass overrides `send(source:data:)` and forwards only mouse reports (`ESC[<` and `ESC[M`); tmux already answers the program's queries, and several devices would each type an answer. Override `paste(_:)` to go through the paste path in Task 8. Scrollback 5000. No program can write the clipboard. Font: system monospaced.
-- [ ] **Step 4: Scaled drawing.** When `shown` is larger than the view, scale to its width and pin the bottom edge. On iPhone and iPad, pinch zooms from that scale up to 1× and dragging pans. **Fit to this iPhone / iPad / Mac** sits at the top right when `offersFit`.
+- [ ] **Step 4: Scaled drawing.** When `shown` is larger than the view, scale to its width and pin the bottom edge. On iPhone and iPad, pinch zooms from that scale up to 1× and dragging pans. Nothing on it says that another device has the size (spec §7.2).
 - [ ] **Step 5: States.** An overlay shows "Connecting…", "Reconnecting…", "Too many open terminals", or "Session ended" with a Close button. Text stays visible under "Reconnecting…".
 - [ ] **Step 6: Run** the tests and the gate. Expected: PASS.
 - [ ] **Step 7: Commit** `feat(apple): terminal view`.

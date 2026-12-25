@@ -3,8 +3,6 @@
     import AppKit
     import SwiftUI
 
-    let deviceName = "Mac"
-
     extension TerminalContainerView: NSViewRepresentable {
         func makeNSView(context: Context) -> TerminalContainer { TerminalContainer() }
         func updateNSView(_ container: TerminalContainer, context: Context) { update(container) }

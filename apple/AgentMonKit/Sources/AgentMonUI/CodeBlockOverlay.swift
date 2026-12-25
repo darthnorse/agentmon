@@ -31,8 +31,8 @@ private let buttonTouchLength: CGFloat = 44
 
 /// Where each button starts. It ends with its block's first line, or further down if
 /// something is in the way, unless the block has ended by then.
-func buttonTops(_ code: [TerminalHost.Code], height: CGFloat, from top: CGFloat, to bottom: CGFloat) -> [Int: CGFloat] {
-    var free = top
+func buttonTops(_ code: [TerminalHost.Code], height: CGFloat, to bottom: CGFloat) -> [Int: CGFloat] {
+    var free: CGFloat = 0
     var tops: [Int: CGFloat] = [:]
     for code in code {
         let place = max(code.first - height, free)
@@ -48,14 +48,12 @@ struct CodeBlockButtons: View {
     private static let size = CGSize(width: 30, height: 26)
 
     let host: TerminalHost
-    /// Kept free for another button.
-    let topMargin: CGFloat
     @State private var copied: Int?
     @State private var copies = 0
 
     var body: some View {
         GeometryReader { space in
-            let tops = buttonTops(host.code, height: Self.size.height, from: topMargin, to: space.size.height)
+            let tops = buttonTops(host.code, height: Self.size.height, to: space.size.height)
             ForEach(host.code) { code in
                 if let top = tops[code.id] {
                     button(code)

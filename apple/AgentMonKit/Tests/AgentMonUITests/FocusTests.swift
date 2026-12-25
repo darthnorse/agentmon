@@ -140,6 +140,31 @@
             #expect(panes.terminals[last]?.sent == Array("a".utf8))
         }
 
+        /// It names a place in the picture as it was, so it must not wait for the new one.
+        @Test func theProgramGetsTheClickThatTakesTheSize() async throws {
+            try await show()
+            workspace.activate(talk)
+            let session = workspace.terminal(for: shell)!, connection = panes.terminals[shell]!
+            connection.onEvent?(.open)
+            try await window.settled()
+            session.reported(row(pane: GridSize(cols: 200, rows: 50), sizedBy: 1), requestedAt: Date())
+            connection.onEvent?(.message(.output(Data("\u{1b}[?1000h\u{1b}[?1006hReady".utf8))))
+            try await eventually { session.isDrawn && session.shownSize?.cols == 200 }
+            connection.log = []
+
+            let terminal = view(shell)
+            let middle = terminal.convert(NSPoint(x: terminal.bounds.midX, y: terminal.bounds.midY), to: nil)
+            // A window that is not in front keeps the first click from its views.
+            window.press(middle) { terminal.mouseDown(with: window.event(.leftMouseDown, middle)) }
+            terminal.mouseUp(with: window.event(.leftMouseUp, middle))
+            try await eventually { connection.log.contains("hand over") }
+            #expect(workspace.active == shell)
+            try await window.settled()
+            #expect(connection.log.count { $0.hasPrefix("send") } == 2)
+            #expect(isMouseReport(connection.sent))
+            #expect(connection.log.count { $0 == "hand over" } == 1)
+        }
+
         /// Or the on-screen keyboard would fall and rise again, which the app tests can't see.
         @Test func whereOneWindowIsShownTheOldOneKeepsTheKeyboardUntilTheNextIsThere() async throws {
             try await show(size: CGSize(width: 700, height: 700))

@@ -198,6 +198,27 @@ extension AppModelTests {
             ])
         }
 
+        /// Another device shows the terminal as well. Switched there, it is that one's.
+        @Test(arguments: [true, false]) func aTerminalOpenedHereTakesItsSize(isSwitchedHere: Bool) async throws {
+            let (it, row) = try await unread()
+            it.hub.set(view, .json("{}"))
+            var shared = listing([("api", "%1")])
+            shared.body = shared.body.replacingOccurrences(of: #""windows""#, with: #""sizedBy":1,"windows""#)
+            it.hub.set("servers/s1/sessions", shared)
+            if isSwitchedHere {
+                try await it.app.show(row, as: .terminal, stop: true)
+            } else {
+                await it.app.fleet?.refresh(serverID: "s1")
+            }
+            let connection = try #require(it.connections.last)
+            connection.onEvent?(.open)
+            it.app.workspace?.terminal(for: testRef)?.setWanted(GridSize(cols: 50, rows: 40))
+            await it.app.fleet?.refresh(serverID: "s1")
+            if isSwitchedHere { try await eventually { connection.log == ["open", "hand over"] } }
+            try await Task.sleep(for: .milliseconds(200))
+            #expect(connection.log == (isSwitchedHere ? ["open", "hand over"] : ["open"]))
+        }
+
         @Test(arguments: [409, 501, 502]) func aRefusedSwitchLeavesTheWindowAndSaysWhy(status: Int) async throws {
             let (it, row) = try await unread()
             let session = it.app.workspace?.conversation(for: testRef)

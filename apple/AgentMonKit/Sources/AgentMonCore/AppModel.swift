@@ -298,6 +298,7 @@ import Observation
             workspace?.drafts[row.ref, default: Draft()].takeBack(unread)
         }
         if let failure, choice == .restart || isTerminal != (choice == .terminal) { throw failure }
+        if workspace?.active == row.ref { workspace?.useActive() }
     }
 
     /// Ends the session for every device.

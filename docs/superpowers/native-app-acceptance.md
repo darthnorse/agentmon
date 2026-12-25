@@ -10,7 +10,7 @@ simulators against a throwaway hub, agent and tmux server. "Left" needs a person
 | 1 | Keyboard and key row always appear; the keys work in Claude Code | `KeyboardTests`: the row comes with the keyboard, every key arrives as the right bytes. Folding and unfolding the Duo: `NarrowTests` | Try the keys in Claude Code on the Duo, folded and unfolded | |
 | 2 | iPad: 20 keyboard rounds never shift the layout | `KeyboardTests.testTheTerminalComesBackToWhereItWas`; a long message leaves the terminal its size | Repeat on the iPad | |
 | 3 | Hardware keyboard on iPad and Mac | iPad: ⌘., Ctrl+C, ⌘V, ⌥1 and the menu shortcuts. There is no key row with one connected (a simulated one), and Tab and ⇧Tab in the message box reach the session. ⌘C and the Mac: only the key mapping, in unit tests | A real keyboard on both: Return, Shift+Return, and Esc in the message box above all, since the simulator can't send them. iPad: connected and disconnected while typing, the key row goes and comes back | |
-| 4 | Two devices: Fit, and the size given back | Size rules in unit tests against recorded connections; the agent's part in Go tests | Mac grid and Duo on the same session | |
+| 4 | Two devices: the one in use takes the size, and gives it back | Size rules in unit tests against recorded connections; the agent's part in Go tests | Mac grid and Duo on the same session | |
 | 5 | Current within 2 seconds after 10 minutes in the background | Reconnecting in unit tests | On a device | |
 | 6 | A session that needs input shows it, with an alert | `ManageTests.testABannerOpensItsSession`; alert rules in unit tests | Notifications on the Mac | |
 | 7 | Selecting and copying on a Claude Code screen | Copying a selection, in unit tests | On a device | |
@@ -39,13 +39,13 @@ Each names what it costs if it turns out wrong.
 - **Task 4:** EventStream takes a third callback, onUnauthorized, and forgets the token itself — the plan names the behaviour but no way to report it — cost if wrong: none
 - **Task 4:** SessionStates gains reset() and alertOnDone — sign-out and the setting need them — cost if wrong: none
 - **Task 4:** the wait between attempts is one small shared type (Retry.swift) used by streams and terminals — cost if wrong: none
-- **Task 6:** no listing is requested right after open when a size was just sent (Fit) — it could be answered before tmux applies the size and flash a Fit button — the 5 s loop covers it — cost if wrong: 5 s later update
+- **Task 6:** no listing is requested right after open when a size was just sent — it could be answered before tmux applies the size and flash the old one — the 5 s loop covers it — cost if wrong: 5 s later update
 - **Task 6:** repaint from a snapshot on any size change learned from a listing, including when the other device leaves — output drawn at the old size is garbled either way — cost if wrong: one extra short connection
 - **Task 6:** an older list that arrives after a newer one is ignored — reproduced by aSlowOlderListNeverReplacesANewerOne (it would end a session just opened) — cost if wrong: none
 - **Task 6:** Fleet.track(session) links lists to open terminals; onUnauthorized added — cost if wrong: none
 - **Task 7:** links in terminal output open only when http(s) — the program picks the address — cost if wrong: other schemes don't open
 - **Task 7:** a font change repaints from a snapshot, because SwiftTerm reflows before its frame is corrected — cost if wrong: one short connection per change
-- **Task 7:** "Connecting/Reconnecting" waits 0.4 s before showing, so Fit does not flash — cost if wrong: none
+- **Task 7:** "Connecting/Reconnecting" waits 0.4 s before showing, so taking the size does not flash — cost if wrong: none
 - **Task 8:** MessageBox.swift lives in Platform/ — it wraps a UITextView, and the Mac has none — cost if wrong: move it
 - **Task 8:** appCommand takes the digit-row position and characters instead of a raw key code, which differs per platform — cost if wrong: none
 - **Task 8:** pastes and shortcuts go through one InputRouter that knows the active session — cost if wrong: none
@@ -81,7 +81,7 @@ Each names what it costs if it turns out wrong.
 - **Task 17:** where Claude may have broken a long line to fit the width (it leaves no trace), the button offers "wrapped lines joined" and "as shown" instead of being left out — cost if wrong: one more tap on those blocks
 - **Task 17:** tagged blocks with no coloured word (e.g. `git status`) are told from prose by how they read (no capitalised first word, no closing full stop, no list mark) — cost if wrong: now and then a button on a line of prose, or none on a block
 - **Task 17:** no Codex fixture — buttons are for Claude panes only, which is tested instead
-- **Task 18:** buttons stay at the pane's right edge as in the mockup, and move down or are left out rather than cover each other or "Fit to this …"
+- **Task 18:** buttons stay at the pane's right edge as in the mockup, and move down or are left out rather than cover each other
 - **Task 18:** a question from Codex starts at "Would you like to …" on the home card, because Codex 0.178.0 draws no line above it — cost if wrong: the last six lines, marked as cut
 - **Task 19:** the accessibility audit in the UI tests checks contrast, hit areas, descriptions and traits, not text sizes — bars of a fixed height (tiles, tabs, keys, message box) stop growing at the largest ordinary size, so the audit always reports them; the largest sizes were checked by eye — cost if wrong: someone using the largest accessibility sizes finds small text in the grid
 - **Task 19:** the terminal keeps catching Esc, New Line, Copy and Paste itself on iPhone and iPad, so the iPad's menu lists only the other commands — two owners of one shortcut would fight — cost if wrong: those four are missing from the iPad's shortcut list
@@ -105,7 +105,8 @@ Found in review and left as they are.
 - A file that failed to upload when the sign-in expired must be removed and added again.
 - A crafted HEIC image with huge dimensions can use gigabytes of memory when attached.
 - On the Mac, ⌘W with the New Session form open closes the tile behind it.
-- The Fit button can show for up to a minute after a connection drops without closing, if the window size changed meanwhile: the hub still counts this device's old connection.
+- For up to a minute after a connection drops without closing, a session whose window changed size meanwhile can stay scaled until it is touched: the hub still counts this device's old connection.
+- A session switched from a conversation to the terminal takes its size only with the next tap or key if the listing right after the switch is late or fails.
 - Changing between front and background while the status stream is still connecting can leave a short gap in status, and a session that appears while an older listing is on its way can lack its status for up to five seconds.
 - Output during a repaint (at most 10 seconds) stays in memory until the next one.
 - Killing a session that another device renamed at that moment closes its tab although it runs on; it stays in the list.

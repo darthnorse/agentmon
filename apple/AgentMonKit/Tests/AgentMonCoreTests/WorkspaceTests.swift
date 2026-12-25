@@ -34,7 +34,8 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
             workspace = Workspace(client: client, fleet: fleet, states: states, settings: settings) { [weak self] ref in
                 let connection = RecordingConnection()
                 self?.connections[ref] = connection
-                return TerminalSession(ref: ref, connection: connection, snapshot: { Data() }, refresh: {}, onState: { _ in })
+                return TerminalSession(
+                    ref: ref, connection: connection, settle: .zero, snapshot: { Data() }, refresh: {}, onState: { _ in })
             } makeConversation: { [weak self] ref in
                 let connection = RecordingConversation()
                 self?.conversations[ref] = connection
@@ -396,5 +397,96 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
         #expect(it.workspace.terminal(for: ref(1))?.phase == .connecting)
         #expect(it.workspace.drafts.isEmpty)
         #expect(it.connections[ref(1)]?.log == ["open"])
+    }
+
+    // MARK: Taking the size
+
+    /// Sessions that another device has sized, connected and laid out.
+    private func shared(_ presentation: Presentation = .wide, open numbers: Int...) async throws -> Fixture {
+        let it = try Fixture(presentation)
+        it.hub.set("servers/s1/sessions", .json("[" + (1...6).map {
+            #"{"name":"session\#($0)","target":"default","cwd":"/","command":"bash","state":"idle","sizedBy":1,"#
+                + #""windows":[{"panes":[{"id":"%\#($0)","command":"bash","cwd":"/","width":200,"height":50}]}]}"#
+        }.joined(separator: ",") + "]"))
+        await it.fleet.refresh()
+        for number in numbers {
+            it.open(number)
+            it.connections[ref(number)]?.onEvent?(.open)
+        }
+        // What opening claimed is not what these tests are about.
+        it.workspace.activate(ref(numbers[0]), takesSize: false)
+        await layOut(it)
+        for connection in it.connections.values { connection.log = [] }
+        return it
+    }
+
+    private func layOut(_ it: Fixture) async {
+        for open in it.workspace.open { it.workspace.terminal(for: open)?.setWanted(GridSize(cols: 50, rows: 40)) }
+        await it.fleet.refresh(serverID: "s1")
+    }
+
+    /// Those that took their size since the last call.
+    private func taken(_ it: Fixture) -> [PaneRef] {
+        defer { for connection in it.connections.values { connection.log = [] } }
+        return it.workspace.open.filter { it.connections[$0]!.log.contains("hand over") }
+    }
+
+    private func onlyTaken(_ number: Int, _ it: Fixture) async throws -> Bool {
+        try await eventually { it.connections[ref(number)]!.log.contains("hand over") }
+        return taken(it) == [ref(number)]
+    }
+
+    @Test func openingASessionTakesItsSizeOnceItIsListed() async throws {
+        let it = try await shared(open: 1)
+        #expect(taken(it) == [])
+        it.open(2)
+        it.connections[ref(2)]?.onEvent?(.open)
+        await layOut(it)
+        #expect(try await onlyTaken(2, it))
+        await it.fleet.refresh(serverID: "s1")
+        #expect(taken(it) == [])
+    }
+
+    @Test func onlyTheWindowThatBecomesActiveTakesItsSize() async throws {
+        let it = try await shared(open: 1, 2, 3)
+        it.workspace.activate(ref(2), takesSize: false)
+        #expect(taken(it) == [])
+        it.workspace.activate(ref(2))
+        #expect(try await onlyTaken(2, it))
+        it.workspace.show(ref(3), as: .focus)
+        #expect(try await onlyTaken(3, it))
+    }
+
+    @Test func comingToTheFrontTakesTheActiveSessionsSize() async throws {
+        let it = try await shared(open: 1, 2)
+        it.workspace.isInFront = false
+        it.workspace.activate(ref(2))
+        it.workspace.activate(ref(1))
+        #expect(taken(it) == [])
+        it.workspace.isInFront = true
+        #expect(try await onlyTaken(1, it))
+    }
+
+    @Test func comingBackFromTheBackgroundTakesTheSizeOnceItIsListed() async throws {
+        let it = try await shared(.narrowSession, open: 1, 2)
+        it.workspace.suspend()
+        it.workspace.resume()
+        for number in 1...2 { it.connections[ref(number)]?.onEvent?(.open) }
+        #expect(taken(it) == [])
+        await layOut(it)
+        #expect(try await onlyTaken(1, it))
+    }
+
+    @Test func aTabOutOfSightKeepsItsSizeUntilItIsShown() async throws {
+        let it = try await shared(.narrowSession, open: 1, 2)
+        it.workspace.presentation = .narrowHome
+        it.workspace.suspend()
+        it.workspace.resume()
+        for number in 1...2 { it.connections[ref(number)]?.onEvent?(.open) }
+        await layOut(it)
+        #expect(taken(it) == [])
+        it.workspace.openSession(ref(1))
+        await layOut(it)
+        #expect(try await onlyTaken(1, it))
     }
 }

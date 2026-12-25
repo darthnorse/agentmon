@@ -6,6 +6,8 @@ import TestSupport
 @MainActor @Suite struct TerminalConnectionTests {
     @MainActor final class Log {
         var events: [ConnectionEvent] = []
+        /// How many handovers left the old connection in place.
+        var kept = 0
         var output: Data {
             events.reduce(into: Data()) { if case .message(.output(let data)) = $1 { $0 += data } }
         }
@@ -138,6 +140,145 @@ import TestSupport
         try await Task.sleep(for: .milliseconds(50))
         #expect(!socket.isClosed)
         #expect(hub.requests.count == 2)
+    }
+
+    // MARK: Handing over
+
+    /// Connected, with the given answers to the connections that follow.
+    private func opened(_ answers: FakeHub.Answer..., on log: Log) async throws -> (FakeHub, TerminalConnection, FakeConnection) {
+        let hub = try await FakeHub(answers: [.accept] + answers)
+        let connection = connection(hub.client(), log)
+        connection.open()
+        let first = try await hub.nextConnection()
+        try await eventually { log.count(.open) == 1 }
+        return (hub, connection, first)
+    }
+
+    private func keys(_ text: String) -> [FakeConnection.Frame] { text.utf8.map { .binary([$0]) } }
+
+    private func type(_ text: String, _ connection: TerminalConnection) { connection.send(text.utf8.map { [$0] }) }
+
+    /// The host drops the keys it has yet to pass on when a connection ends.
+    @Test func theOldConnectionStaysUntilTheNewOneIsOpen() async throws {
+        let log = Log()
+        let (hub, connection, old) = try await opened(.ignore, on: log)
+        defer { hub.stop() }
+        type("a", connection)
+        connection.handOver { log.kept += 1 }
+        type("b", connection)
+        try await eventually { hub.requests.count == 2 }
+        old.sendBinary(Data("still drawn".utf8))
+        try await eventually { log.output == Data("still drawn".utf8) }
+        #expect(!old.isClosed && old.frames == keys("a"))
+        connection.close()
+        try await eventually { old.isClosed }
+        #expect(log.events == [.connecting, .open, .message(.output(Data("still drawn".utf8)))])
+    }
+
+    @Test func theNewConnectionGetsWhatWasTypedAfterTheSize() async throws {
+        let log = Log()
+        let (hub, connection, old) = try await opened(on: log)
+        defer { hub.stop(); connection.close() }
+        connection.onEvent = {
+            log.events.append($0)
+            if $0 == .open { connection.resize(GridSize(cols: 50, rows: 40)) }
+        }
+        connection.handOver { log.kept += 1 }
+        type("ab", connection)
+        connection.handOver { log.kept += 1 }
+        type("c", connection)
+        let new = try await hub.nextConnection()
+        try await eventually { log.count(.open) == 2 && old.isClosed }
+        type("d", connection)
+        try await eventually { new.frames.count == 5 }
+        #expect(new.frames == [.text(#"{"type":"resize","cols":50,"rows":40}"#)] + keys("abcd"))
+        #expect(old.frames == [] && log.kept == 0 && hub.requests.count == 2)
+        #expect(log.events == [.connecting, .open, .open])
+    }
+
+    @Test(arguments: [401, 429, 502]) func theOldConnectionGoesOnIfTheNewOneIsRefused(status: Int) async throws {
+        let log = Log()
+        let (hub, connection, old) = try await opened(.refuse(status), on: log)
+        defer { hub.stop(); connection.close() }
+        connection.handOver { log.kept += 1 }
+        type("ab", connection)
+        try await eventually { log.kept == 1 }
+        type("c", connection)
+        try await eventually { old.frames.count == 3 }
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(old.frames == keys("abc") && !old.isClosed)
+        #expect(hub.requests.count == 2 && log.events == [.connecting, .open])
+    }
+
+    @Test func theNewConnectionGoesOnIfTheOldOneDrops() async throws {
+        let log = Log()
+        let (hub, connection, old) = try await opened(on: log)
+        defer { hub.stop(); connection.close() }
+        old.drop()
+        connection.handOver { log.kept += 1 }
+        type("ab", connection)
+        let new = try await hub.nextConnection()
+        try await eventually { new.frames == keys("ab") }
+        #expect(log.kept == 0)
+    }
+
+    /// Old keys in an agent are worse than lost ones.
+    @Test func whatWasTypedIsLostIfNeitherConnectionLives() async throws {
+        let log = Log()
+        let (hub, connection, old) = try await opened(.hold(502), .accept, on: log)
+        defer { hub.stop(); connection.close() }
+        connection.handOver { log.kept += 1 }
+        type("ab", connection)
+        try await eventually { hub.requests.count == 2 }
+        old.drop()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(log.count(.dropped) == 0)
+        hub.releaseHeld()
+        let new = try await hub.nextConnection()
+        try await eventually { log.count(.open) == 2 }
+        type("c", connection)
+        try await eventually { !new.frames.isEmpty }
+        #expect(new.frames == keys("c") && log.kept == 0)
+        #expect(log.count(.dropped) == 1)
+    }
+
+    /// It names a place in the picture that is still there.
+    @Test func aMouseReportGoesToTheOldConnection() async throws {
+        let log = Log()
+        let (hub, connection, old) = try await opened(.ignore, on: log)
+        defer { hub.stop(); connection.close() }
+        let press = Array("\u{1b}[<0;5;5M".utf8)
+        connection.handOver { log.kept += 1 }
+        connection.send([press, [0x61]])
+        try await eventually { !old.frames.isEmpty }
+        #expect(old.frames == [.binary(press)])
+    }
+
+    /// The old one can hold the size, which goes back as soon as it ends.
+    @Test func reconnectingDuringAHandoverEndsTheOldConnectionAndKeepsTheKeys() async throws {
+        let log = Log()
+        let (hub, connection, old) = try await opened(.hold(nil), on: log)
+        defer { hub.stop(); connection.close() }
+        connection.handOver { log.kept += 1 }
+        type("a", connection)
+        try await eventually { hub.requests.count == 2 }
+        connection.reconnect()
+        try await eventually { old.isClosed }
+        #expect(log.count(.open) == 1)
+        connection.handOver { log.kept += 1 }
+        type("b", connection)
+        hub.releaseHeld()
+        let new = try await hub.nextConnection()
+        try await eventually { new.frames == keys("ab") }
+        #expect(hub.requests.count == 2)
+    }
+
+    @Test func reconnectingEndsTheOldConnectionAtOnce() async throws {
+        let log = Log()
+        let (hub, connection, old) = try await opened(.ignore, on: log)
+        defer { hub.stop(); connection.close() }
+        connection.reconnect()
+        try await eventually { hub.requests.count == 2 && old.isClosed }
     }
 
     @Test func closingStaysClosed() async throws {

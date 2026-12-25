@@ -126,7 +126,6 @@ import TestSupport
         let (_, fleet) = try await start()
         let (session, _) = track(fleet)
         #expect(session.shownSize == GridSize(cols: 200, rows: 50))
-        #expect(!session.offersFit)
     }
 
     @Test func refreshesWhileRunning() async throws {

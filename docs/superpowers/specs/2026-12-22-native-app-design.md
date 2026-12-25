@@ -164,8 +164,13 @@ Pastes over 200 characters or with line breaks into the terminal ask first. Mess
 **The rule, the same on every device:**
 
 1. **Nobody else is sizing the session**: a view that resizes (table below) fits the session to itself. This is how grid tiles resize real sessions. **[Owner]** It replaces brief §2, §6.2 and definition-of-done item 4.
-2. **Another device is sizing it**: opening it changes nothing. It is drawn at its real size, scaled to the view's width, with pinch to zoom on iPhone and iPad. A small **Fit to this iPhone / iPad / Mac** button appears on it. **[Owner: the Mac keeps its size]**
-3. **Fit** borrows the size: reconnect that terminal, then send this device's size. The other device now shows the borrowed size scaled, with its own Fit button.
+2. **Another device is sizing it**: it is drawn at its real size, scaled to the view's width, with pinch to zoom on iPhone and iPad. Nothing on it says so.
+3. **The device in use takes the size by itself**: it reconnects that terminal, then sends its size. **[Owner]** It replaces a button that did this. It happens at three moments, all acts of the owner, and only for the active session:
+   - the session is opened, switched from a conversation to the terminal here, or becomes the active one;
+   - its terminal is tapped, clicked or typed into;
+   - the app comes to the front with that session on screen.
+
+   No timer, listing or reconnect takes a size from another device, or two devices side by side would fight over it. An act that comes before it is known who holds the size, as just after opening, counts once, for the next listing. While this device has the size as far as it knows, an act does nothing: kept for later, it could take the size back after the owner has gone on to the other device. If another device has just taken the size, the next listing says so (within 5 seconds), and the act after that takes it. The device that lost the size shows it scaled, and takes it back with the next act there.
 4. **Leaving gives it back**: closing the session, switching to another tab, or putting the iPhone or iPad app in the background ends the connection that holds the size. tmux then returns to the other device's latest size.
 
 | View | Resizes the real session? |
@@ -176,9 +181,13 @@ Pastes over 200 characters or with line breaks into the terminal ask first. Mess
 
 A tab that leaves the screen therefore closes its connection if it had sent a size, and may reconnect without one to stay warm.
 
+**While the size is taken** the old connection stays, and goes on drawing, until the new one is open. What is typed meanwhile is held, as the host drops keys it has yet to pass on when a connection ends, and sent once over the new one, after the size. If the new one fails, the old one goes on and gets those keys at once; the size is then not taken before the next act. Only if both are lost are the keys dropped. A click goes out over the old connection, because it names a place in the old picture. Leaving a session ends the connection that holds its size at once.
+
+A pane that is up to one row or five columns smaller than the size sent counts as fitting, since tmux takes those for `pane-border-status` and `pane-scrollbars`. Without that, each listing would say that another device has the size.
+
 **Keeping it correct.** The app refreshes sizes (§8.1) every 5 seconds while in the foreground and applies rule 1 or 2 again. This also covers dropped connections: a reconnect sends no size until the refresh shows nobody else is sizing the session. While another device holds the size, this one still sends its own size changes; tmux ignores them until the size is given back, then uses the latest.
 
-Measured on tmux 3.8 with the hub's settings: a connection that never sent a size does not affect others; Fit wins and leaving restores the other device's latest size; an already connected device cannot win by resizing or typing, only by reconnecting; after a drop the size stays with whoever still has one. The hosts may run another version (the code notes 3.5a), so repeat this on one in phase 1.
+Measured on tmux 3.8 with the hub's settings: a connection that never sent a size does not affect others; a new connection that sends one wins, also while this device's old one is still open, and leaving restores the other device's latest size; an already connected device cannot win by resizing or typing, only by reconnecting; after a drop the size stays with whoever still has one. The hosts may run another version (the code notes 3.5a), so repeat this on one in phase 1.
 
 **The keyboard.** Resizes wait until layout has settled, and the on-screen keyboard never resizes a session. Instead the content moves up so the active terminal's last lines stay visible. That offset is computed from the current keyboard height and is zero when the keyboard is gone, so it cannot get stuck.
 
@@ -279,7 +288,7 @@ Each phase ends usable, with tests passing and both platforms building.
 1. iPhone, both orientations, and the Duo folded and unfolded: tapping a terminal or the message box always shows the keyboard with the key row. Esc, Tab, ⇧Tab, arrows, Ctrl-C and newline work in Claude Code.
 2. iPad: opening and closing the keyboard 20 times in grid and maximized views never leaves the layout shifted.
 3. iPad and Mac with a hardware keyboard: Esc interrupts Claude, Shift+Return adds a line, Ctrl-C works, Option+1–9 picks a tile, Cmd+C and Cmd+V copy and paste.
-4. With the Mac grid open, opening one of its sessions on the iPhone does not change it on the Mac. Fit to this iPhone does, and leaving the session or the app gives the Mac its size back within a few seconds. Previews, rail items, tabs off screen and network drops never change a size another device set. With only one device connected, sessions fit it.
+4. With the Mac grid open, opening one of its sessions on the iPhone fits it to the iPhone, and the Mac shows it scaled. A click or a key there takes the size back, and so does leaving the session or the app on the iPhone, within a few seconds. Two devices side by side that nobody touches leave the size alone. Previews, rail items, tabs off screen and network drops never change a size another device set. With only one device connected, sessions fit it.
 5. After 10 minutes in the background, visible terminals are current within about 2 seconds of returning.
 6. A session that starts needing input shows it within a few seconds, with an alert if it is not active.
 7. Selecting and copying text works on a Claude Code screen.

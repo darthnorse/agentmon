@@ -14,10 +14,9 @@ func terminalScale(content: CGSize, viewWidth: CGFloat) -> CGFloat {
     return min(1, viewWidth / content.width)
 }
 
-/// One session's terminal with its condition and the button that borrows its size.
+/// One session's terminal with its condition.
 struct TerminalPane: View {
     static let margin = CGSize(width: 8, height: 6)
-    private static let fitPadding: CGFloat = 8
 
     let workspace: Workspace
     let session: TerminalSession
@@ -35,7 +34,7 @@ struct TerminalPane: View {
             session: session, shownSize: session.shownSize, fontSize: settings.fontSize,
             theme: theme, router: router,
             copiesCode: !isPreview && workspace.copiesCode(in: ref))
-            .overlay { CodeBlockButtons(host: TerminalHost.host(for: session), topMargin: session.offersFit ? PillButtonStyle.minHeight + 2 * Self.fitPadding : 0) }
+            .overlay { CodeBlockButtons(host: TerminalHost.host(for: session)) }
             .padding(.horizontal, Self.margin.width)
             .padding(.vertical, Self.margin.height)
             .background(theme.background.color)
@@ -49,13 +48,6 @@ struct TerminalPane: View {
                 .padding(8)
             }
             .onFileDrop { workspace.attach($0, to: ref) }
-            .overlay(alignment: .topTrailing) {
-                if session.offersFit {
-                    Button("Fit to this \(deviceName)") { session.fit() }
-                        .buttonStyle(PillButtonStyle())
-                        .padding(Self.fitPadding)
-                }
-            }
     }
 }
 
@@ -113,14 +105,12 @@ private struct Condition: View {
 }
 
 struct PillButtonStyle: ButtonStyle {
-    static let minHeight: CGFloat = 32
-
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.subheadline.weight(.medium))
             .foregroundStyle(Palette.text)
             .padding(.horizontal, 14)
-            .frame(minHeight: Self.minHeight)
+            .frame(minHeight: 32)
             .raised(in: .capsule, fill: configuration.isPressed ? Palette.selected : Palette.raised)
             .contentShape(.capsule)
     }

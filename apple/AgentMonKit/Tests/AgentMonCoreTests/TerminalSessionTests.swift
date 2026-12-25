@@ -44,6 +44,18 @@ private let small = GridSize(cols: 50, rows: 40)
             surface.log = []
             refreshes = 0
         }
+
+        /// Drawn at `big`, which another device has set.
+        func openShared() async throws {
+            session.setWanted(small)
+            try await eventually { self.session.shownSize == small }
+            emit(.open)
+            session.reported(row(pane: big, sizedBy: 1), requestedAt: Date())
+            output("old")
+            connection.log = []
+            surface.log = []
+            refreshes = 0
+        }
     }
 
     @Test func outputDuringARepaintIsKept() async throws {
@@ -133,7 +145,9 @@ private let small = GridSize(cols: 50, rows: 40)
         it.session.reported(row(pane: big, panes: 2), requestedAt: Date())
         #expect(it.connection.log == ["open"])
         #expect(it.session.shownSize == big)
-        #expect(!it.session.offersFit)
+        it.session.use()
+        it.session.reported(row(pane: big, sizedBy: 1, panes: 2), requestedAt: Date())
+        #expect(it.connection.log == ["open"])
     }
 
     @Test func anotherDeviceTakingTheSizeRepaintsOnce() async throws {
@@ -143,22 +157,166 @@ private let small = GridSize(cols: 50, rows: 40)
         try await eventually { it.surface.log.count == 3 }
         #expect(it.surface.log == ["grid 200x50", "reset", "snapshot"])
         #expect(it.connection.log == [])
-        #expect(it.session.offersFit)
         it.session.reported(row(pane: big, sizedBy: 2), requestedAt: Date())
         try await Task.sleep(for: .milliseconds(30))
         #expect(it.snapshots == 1)
     }
 
-    @Test func fittingReconnectsAndSendsTheSizeFirst() async throws {
+    @Test func usingItTakesTheSizeOverANewConnection() async throws {
+        let it = Fixture()
+        try await it.openShared()
+        it.session.use()
+        it.session.use()
+        #expect(it.connection.log == ["hand over"])
+        #expect(it.session.phase == .live)
+        it.emit(.open)
+        #expect(it.connection.log == ["hand over", "resize 50x40"])
+        #expect(it.refreshes == 0)
+    }
+
+    @Test func theOldPictureGoesOnUntilTheNewOneIsThere() async throws {
+        let it = Fixture()
+        try await it.openShared()
+        it.session.use()
+        it.output("more")
+        it.emit(.open)
+        #expect(it.surface.log == ["more"])
+        #expect(it.session.shownSize == big)
+        it.output("new")
+        #expect(it.surface.log == ["more", "reset", "grid 50x40", "new"])
+        #expect(it.session.shownSize == small)
+    }
+
+    /// The connection keeps what comes after the handover for the new one.
+    @Test func theFirstKeyFollowsTheHandover() async throws {
+        let it = Fixture()
+        try await it.openShared()
+        it.session.type("a")
+        #expect(it.session.typePath("b"))
+        #expect(it.connection.log == ["hand over", "send [97]", "send [98, 32]"])
+    }
+
+    @Test func aFailedHandoverIsNotRepeatedWithoutTheOwner() async throws {
+        let it = Fixture()
+        try await it.openShared()
+        it.session.use()
+        it.connection.keepOld?()
+        #expect(it.session.phase == .live && it.session.shownSize == big)
+        it.session.reported(row(pane: big, sizedBy: 1), requestedAt: Date())
+        it.emit(.dropped)
+        it.emit(.open)
+        it.session.reported(row(pane: big, sizedBy: 1), requestedAt: Date())
+        #expect(it.connection.log == ["hand over"])
+        it.session.use()
+        #expect(it.connection.log == ["hand over", "hand over"])
+    }
+
+    @Test func anUnattendedRetryDoesNotTakeTheSize() async throws {
+        let it = Fixture()
+        try await it.openShared()
+        it.session.use()
+        for failure in [ConnectionEvent.dropped, .tooMany] { it.emit(failure) }
+        it.emit(.open)
+        #expect(it.connection.log == ["hand over"])
+    }
+
+    @Test func anActWhileItsOwnConnectionReopensCounts() async throws {
+        func losesIt(_ it: Fixture) { it.emit(.dropped) }
+        func leaves(_ it: Fixture) {
+            it.session.role = .warm
+            it.session.role = .active
+            it.session.setWanted(small)
+        }
+        for away in [losesIt, leaves] {
+            let it = Fixture()
+            try await it.openAlone()
+            away(it)
+            it.session.use()
+            it.emit(.connecting)
+            it.emit(.open)
+            it.session.reported(row(pane: big, sizedBy: 1), requestedAt: Date())
+            try await eventually { it.connection.log.last == "hand over" }
+        }
+    }
+
+    /// As with tmux's `pane-border-status` and `pane-scrollbars`.
+    @Test(arguments: [(50, 39), (49, 40), (45, 39)]) func aPaneThatNeverFitsIsTakenOnce(cols: Int, rows: Int) async throws {
+        let it = Fixture()
+        try await it.openShared()
+        it.session.use()
+        it.emit(.open)
+        for _ in 1...3 {
+            it.session.reported(row(pane: GridSize(cols: cols, rows: rows), sizedBy: 2), requestedAt: Date())
+            it.session.type("a")
+        }
+        #expect(it.connection.log.count { $0 == "hand over" } == 1)
+        it.session.reported(row(pane: big, sizedBy: 2), requestedAt: Date())
+        it.session.type("a")
+        #expect(it.connection.log.count { $0 == "hand over" } == 2)
+    }
+
+    @Test func aMouseReportDoesNotTakeTheSize() async throws {
+        let it = Fixture()
+        try await it.openShared()
+        let press = Array("\u{1b}[<0;5;5M".utf8)
+        it.session.write(press)
+        #expect(it.connection.log == ["send \(press)"])
+    }
+
+    @Test func onlyTheActiveSessionTakesTheSize() async throws {
+        for role in [TerminalSession.Role.visible, .watching, .warm, .closed] {
+            let it = Fixture()
+            try await it.openShared()
+            it.session.role = role
+            it.connection.log = []
+            it.session.use()
+            #expect(it.connection.log == [])
+        }
+        let it = Fixture()
+        it.emit(.open)
+        it.session.setWanted(small)
+        it.session.use()
+        it.session.role = .visible
+        try await eventually { it.session.shownSize == small }
+        it.session.reported(row(pane: big, sizedBy: 1), requestedAt: Date())
+        #expect(it.connection.log == ["open"])
+    }
+
+    @Test func anOldActDoesNotTakeTheSizeBackFromTheDeviceInUse() async throws {
         let it = Fixture()
         try await it.openAlone()
-        it.session.reported(row(pane: big, sizedBy: 2), requestedAt: Date())
-        it.session.fit()
-        it.emit(.connecting)
-        it.emit(.open)
-        #expect(it.connection.log == ["reconnect", "resize 50x40"])
+        it.session.type("a")
+        it.session.use()
         #expect(it.refreshes == 0)
-        #expect(it.session.shownSize == small)
+        for _ in 1...2 { it.session.reported(row(pane: big, sizedBy: 2), requestedAt: Date()) }
+        #expect(it.connection.log == ["send [97]"])
+        it.session.type("b")
+        #expect(it.connection.log == ["send [97]", "hand over", "send [98]"])
+    }
+
+    @Test func comingBackTakesASizeThatWasGivenUp() async throws {
+        let it = Fixture()
+        try await it.openAlone()
+        it.session.suspend()
+        it.session.resume()
+        it.session.use()
+        it.emit(.open)
+        it.session.reported(row(pane: big, sizedBy: 1), requestedAt: Date())
+        #expect(it.connection.log == ["close", "open", "hand over"])
+    }
+
+    @Test func nothingButTheOwnerTakesTheSize() async throws {
+        let it = Fixture()
+        try await it.openShared()
+        for _ in 1...3 {
+            it.session.reported(row(pane: big, sizedBy: 1), requestedAt: Date())
+            it.emit(.dropped)
+            it.session.retryNow()
+            it.emit(.open)
+            it.output("screen")
+        }
+        it.session.reported(row(pane: big, sizedBy: 1), requestedAt: Date())
+        #expect(it.connection.log == ["retry", "retry", "retry"])
     }
 
     @Test func leavingTheScreenGivesTheSizeBack() async throws {
@@ -259,7 +417,7 @@ private let small = GridSize(cols: 50, rows: 40)
         it.session.role = .active
         it.session.suspend()
         it.session.resume()
-        it.session.fit()
+        it.session.use()
         it.session.retryNow()
         #expect(it.connection.log == ["open", "close"])
         #expect(it.session.phase == .ended)

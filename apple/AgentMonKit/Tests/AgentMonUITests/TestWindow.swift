@@ -49,12 +49,13 @@
             }
         }
 
-        private func send(_ type: NSEvent.EventType, _ point: NSPoint) {
-            NSApplication.shared.sendEvent(
-                NSEvent.mouseEvent(
-                    with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                    windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
+        func event(_ type: NSEvent.EventType, _ point: NSPoint) -> NSEvent {
+            NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
         }
+
+        private func send(_ type: NSEvent.EventType, _ point: NSPoint) { NSApplication.shared.sendEvent(event(type, point)) }
 
         func press(_ path: NSPoint..., meanwhile: () -> Void = {}) {
             send(.leftMouseDown, path[0])

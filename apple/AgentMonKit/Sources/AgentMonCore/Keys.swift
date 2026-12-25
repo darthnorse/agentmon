@@ -46,3 +46,7 @@ public func controlBytes(for text: String) -> [UInt8] {
     }
     return bytes
 }
+
+public func isMouseReport(_ bytes: some Collection<UInt8>) -> Bool {
+    bytes.starts(with: "\u{1b}[<".utf8) || bytes.starts(with: "\u{1b}[M".utf8)
+}

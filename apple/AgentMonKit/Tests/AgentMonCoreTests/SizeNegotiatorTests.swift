@@ -28,6 +28,15 @@ private let phone = GridSize(cols: 50, rows: 40)
             sizes.reported(pane: pane, sizedBy: sizedBy, requestedAt: now)
         }
 
+        mutating func claim() { sizes.claim() }
+        mutating func borrows() -> Bool { sizes.borrows() }
+
+        mutating func borrow() {
+            claim()
+            _ = borrows()
+            connect()
+        }
+
         mutating func send() -> GridSize? {
             now += 1
             return sizes.takeResize(now: now)
@@ -43,7 +52,7 @@ private let phone = GridSize(cols: 50, rows: 40)
         #expect(line.send() == nil)
         line.report(phone, sizedBy: 1)
         #expect(line.sizes.shown == phone)
-        #expect(!line.sizes.offersFit)
+        #expect(!line.sizes.isBorrowable)
     }
 
     @Test func watcherNeverSends() {
@@ -53,8 +62,9 @@ private let phone = GridSize(cols: 50, rows: 40)
         #expect(line.send() == nil)
         #expect(line.sizes.shown == mac)
         line.report(mac, sizedBy: 1)
-        #expect(!line.sizes.offersFit)
-        line.sizes.fit()
+        #expect(!line.sizes.isBorrowable)
+        line.claim()
+        #expect(line.borrows() == false)
         line.connect()
         #expect(line.send() == nil)
     }
@@ -64,7 +74,7 @@ private let phone = GridSize(cols: 50, rows: 40)
         line.report(nil, sizedBy: 0)
         #expect(line.send() == phone)
         #expect(line.sizes.shown == phone)
-        #expect(!line.sizes.offersFit)
+        #expect(!line.sizes.isBorrowable)
     }
 
     @Test func phoneOpensMacSession() {
@@ -72,19 +82,18 @@ private let phone = GridSize(cols: 50, rows: 40)
         line.report(mac, sizedBy: 1)
         #expect(line.send() == nil)
         #expect(line.sizes.shown == mac)
-        #expect(line.sizes.offersFit)
+        #expect(line.sizes.isBorrowable)
     }
 
     @Test func fitBorrows() {
         var line = Timeline(wanted: phone)
         line.report(mac, sizedBy: 1)
-        line.sizes.fit()
-        line.connect()
+        line.borrow()
         #expect(line.send() == phone)
         #expect(line.sizes.shown == phone)
         line.report(phone, sizedBy: 2)
         #expect(line.sizes.shown == phone)
-        #expect(!line.sizes.offersFit)
+        #expect(!line.sizes.isBorrowable)
         #expect(line.send() == nil)
     }
 
@@ -94,7 +103,7 @@ private let phone = GridSize(cols: 50, rows: 40)
         #expect(line.send() == mac)
         line.report(phone, sizedBy: 2)
         #expect(line.sizes.shown == phone)
-        #expect(line.sizes.offersFit)
+        #expect(line.sizes.isBorrowable)
 
         let narrower = GridSize(cols: 180, rows: 50)
         line.sizes.wanted = narrower
@@ -103,21 +112,34 @@ private let phone = GridSize(cols: 50, rows: 40)
 
         line.report(narrower, sizedBy: 1)
         #expect(line.sizes.shown == narrower)
-        #expect(!line.sizes.offersFit)
+        #expect(!line.sizes.isBorrowable)
+    }
+
+    /// A new connection asked for before, and the one for the size, are not the same.
+    @Test func onlyAClaimThatWasMetTakesTheSizeAtOnce() {
+        var line = Timeline(wanted: phone)
+        line.report(mac, sizedBy: 1)
+        line.claim()
+        line.connect()
+        #expect(line.send() == nil)
+        line.report(mac, sizedBy: 1)
+        #expect(line.borrows() == true)
+        line.sizes.disconnected()
+        line.connect()
+        #expect(line.send() == nil)
     }
 
     @Test func dropDoesNotSteal() {
         var line = Timeline(wanted: phone)
         line.report(mac, sizedBy: 1)
-        line.sizes.fit()
-        line.connect()
+        line.borrow()
         #expect(line.send() == phone)
         line.connect()
         #expect(line.send() == nil)
         #expect(line.sizes.shown == phone)
         line.report(mac, sizedBy: 1)
         #expect(line.send() == nil)
-        #expect(line.sizes.offersFit)
+        #expect(line.sizes.isBorrowable)
     }
 
     @Test func ownGhostIsQuiet() {
@@ -127,22 +149,22 @@ private let phone = GridSize(cols: 50, rows: 40)
         line.connect()
         line.report(phone, sizedBy: 1)
         #expect(line.sizes.shown == phone)
-        #expect(!line.sizes.offersFit)
+        #expect(!line.sizes.isBorrowable)
         line.report(phone, sizedBy: 0)
         #expect(line.send() == phone)
     }
 
     @Test func holderRotates() {
         var line = Timeline(wanted: phone)
-        line.sizes.fit()
-        line.connect()
+        line.report(mac, sizedBy: 1)
+        line.borrow()
         #expect(line.send() == phone)
         line.report(phone, sizedBy: 2)
         let sideways = GridSize(cols: 100, rows: 20)
         line.sizes.wanted = sideways
         #expect(line.send() == sideways)
         #expect(line.sizes.shown == sideways)
-        #expect(!line.sizes.offersFit)
+        #expect(!line.sizes.isBorrowable)
     }
 
     @Test func staleReportIgnored() {
@@ -162,5 +184,72 @@ private let phone = GridSize(cols: 50, rows: 40)
         line.report(mac, sizedBy: 0)
         #expect(line.send() == nil)
         #expect(line.sizes.shown == mac)
+    }
+
+    @Test func aClaimWaitsForTheNextListingAndCountsOnce() {
+        var line = Timeline(wanted: phone)
+        line.claim()
+        #expect(line.borrows() == false)
+        line.report(mac, sizedBy: 1)
+        #expect(line.borrows() == true)
+        #expect(line.borrows() == false)
+        line.connect()
+        #expect(line.send() == phone)
+        line.report(mac, sizedBy: 2)
+        #expect(line.sizes.isBorrowable)
+        #expect(line.borrows() == false)
+    }
+
+    @Test func aClaimEndsWithAListingThatNamesNobodyElse() {
+        var line = Timeline(wanted: phone)
+        line.claim()
+        line.report(mac, sizedBy: 0)
+        #expect(line.send() == phone)
+        line.report(mac, sizedBy: 2)
+        #expect(line.borrows() == false)
+    }
+
+    @Test func aClaimWaitsForTheViewToHaveASize() {
+        var line = Timeline(wanted: nil)
+        line.report(mac, sizedBy: 1)
+        line.claim()
+        #expect(line.borrows() == false)
+        line.sizes.wanted = phone
+        #expect(line.borrows() == true)
+    }
+
+    /// Or it would take the size back after the owner has gone on to the other device.
+    @Test func aClaimOnItsOwnSizeIsNotKept() {
+        var line = Timeline(wanted: phone)
+        line.report(mac, sizedBy: 0)
+        #expect(line.send() == phone)
+        line.claim()
+        line.report(mac, sizedBy: 2)
+        #expect(line.borrows() == false)
+        line.claim()
+        #expect(line.borrows() == true)
+    }
+
+    @Test func aClaimEndsOnceTheSizeIsSent() {
+        var line = Timeline(wanted: nil)
+        line.report(mac, sizedBy: 0)
+        line.claim()
+        line.sizes.wanted = phone
+        #expect(line.send() == phone)
+        line.report(mac, sizedBy: 2)
+        #expect(line.borrows() == false)
+    }
+
+    @Test func aClaimIsGivenUp() {
+        var line = Timeline(wanted: phone)
+        line.claim()
+        line.sizes.unclaim()
+        line.report(mac, sizedBy: 1)
+        #expect(line.borrows() == false)
+        line.claim()
+        #expect(line.borrows() == true)
+        line.sizes.unclaim()
+        line.connect()
+        #expect(line.send() == nil)
     }
 }
