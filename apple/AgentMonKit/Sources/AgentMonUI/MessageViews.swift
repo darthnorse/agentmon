@@ -101,7 +101,6 @@ private struct AnsweredRequest: View {
     }
 }
 
-/// What the owner decided.
 private struct Answer: View {
     let text: String
     let look: TextLook

@@ -23,7 +23,6 @@ import Foundation
         self.text = text
     }
 
-    /// Whether there is nothing in the box.
     public var isEmpty: Bool { text.isEmpty && attachments.isEmpty }
     private var isBlank: Bool { text.allSatisfy(\.isWhitespace) && attachments.isEmpty }
 

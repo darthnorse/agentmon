@@ -38,7 +38,6 @@ struct AttachmentList: View {
     }
 }
 
-/// A file that goes with the message being written.
 private struct AttachmentRow: View {
     let file: Attachment
     let host: String
