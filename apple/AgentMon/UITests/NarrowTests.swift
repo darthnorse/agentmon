@@ -58,8 +58,11 @@ import XCTest
 
     func testTheNextSessionIsNotLiftedForAKeyboardThatHasGone() throws {
         try start()
-        app.openConversation(Hub.conversation)
         let box = app.messageBox(of: Hub.conversation), next = app.messageBox(of: Hub.conversation2)
+        app.openConversation(Hub.conversation2)
+        let nextPlace = next.frame.maxY
+        app.goHome()
+        app.openConversation(Hub.conversation)
         XCTAssertTrue(waitUntil { !app.showsKeyboard })
         let place = box.frame.maxY
         for round in 1...3 {
@@ -69,7 +72,7 @@ import XCTest
             XCTAssertTrue(waitUntil { !app.showsKeyboard })
             app.openConversation(Hub.conversation2)
             XCTAssertFalse(app.showsKeyboard)
-            XCTAssertTrue(waitUntil { abs(next.frame.maxY - place) < 1 }, "round \(round): \(next.frame), not \(place)")
+            XCTAssertTrue(waitUntil { abs(next.frame.maxY - nextPlace) < 1 }, "round \(round): \(next.frame), not \(nextPlace)")
             app.goHome()
             app.openConversation(Hub.conversation)
         }
