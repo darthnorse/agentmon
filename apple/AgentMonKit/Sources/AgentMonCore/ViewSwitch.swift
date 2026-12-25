@@ -61,6 +61,13 @@ public func viewQuestion(
                 ? "A message was not read yet. It goes back to the message box."
                 : "\(unread) messages were not read yet. They go back to the message box.")
     }
+    // The host only refuses while there is a program to stop.
+    if choice == .restart, unread > 0, conversation?.status != .ended {
+        sentences.append(
+            unread == 1
+                ? "A message was not read yet. It is sent after the restart."
+                : "\(unread) messages were not read yet. They are sent after the restart.")
+    }
     guard !sentences.isEmpty else { return nil }
     if choice == .terminal, conversation?.id == "" {
         sentences.append("This starts a new conversation, as there is none to continue yet.")

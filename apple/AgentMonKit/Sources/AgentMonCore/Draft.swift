@@ -25,12 +25,12 @@ import Foundation
 
     /// Whether there is nothing in the box.
     public var isEmpty: Bool { text.isEmpty && attachments.isEmpty }
-    var isBlank: Bool { text.allSatisfy(\.isWhitespace) && attachments.isEmpty }
+    private var isBlank: Bool { text.allSatisfy(\.isWhitespace) && attachments.isEmpty }
 
-    /// What to send. Nil when there is nothing, or a file is not on the server yet.
+    /// What to send. Nil when there is nothing but space, or a file is not on the server yet.
     public var message: String? {
         let paths = attachments.compactMap(\.path)
-        return isEmpty || paths.count < attachments.count ? nil : messageText(text, paths: paths)
+        return isBlank || paths.count < attachments.count ? nil : messageText(text, paths: paths)
     }
 
     /// Returns the id to send the message with. The host may have it already when the
@@ -58,6 +58,12 @@ import Foundation
         putBack(sent.remove(at: index))
     }
 
+    /// The host did not take the message, which is still in the box unless that was changed.
+    mutating func refused(_ id: String) {
+        guard let index = sent.firstIndex(where: { $0.id == id }) else { return }
+        if !rest(before: index).hasPrefix(sent[index].text) { putBack(sent.remove(at: index)) }
+    }
+
     /// The agent will not read these. Some can be from another device.
     mutating func takeBack(_ items: [Item]) {
         for item in items.reversed() {
@@ -71,17 +77,21 @@ import Foundation
 
     /// Text that was changed since, rather than added to, is all kept.
     private mutating func takeAway(_ index: Int) {
-        var rest = text[...]
-        for earlier in sent[..<index] where !earlier.isListed { rest = without(earlier.text, rest) ?? rest }
+        let rest = rest(before: index)
         if let after = without(sent[index].text, rest) { text = String(text[..<rest.startIndex] + after) }
         attachments.removeAll { file in sent[index].attachments.contains { $0 === file } }
+    }
+
+    /// The text from where the message at this index would start.
+    private func rest(before index: Int) -> Substring {
+        sent[..<index].filter { !$0.isListed }.reduce(text[...]) { without($1.text, $0) ?? $0 }
     }
 
     /// The box starts with what `sent` holds that is not listed, in its order.
     private mutating func putBack(_ message: Sent) {
         let joinsOn = text.isEmpty || message.text.isEmpty || text.first?.isWhitespace == true
         text = message.text + (joinsOn ? "" : "\n") + text
-        attachments = message.attachments + attachments
+        attachments = message.attachments + attachments.filter { file in !message.attachments.contains { $0 === file } }
         sent.insert(message, at: 0)
         sent[0].isListed = false
     }

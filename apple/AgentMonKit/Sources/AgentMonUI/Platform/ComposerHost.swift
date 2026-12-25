@@ -108,27 +108,27 @@ struct TextChange {
 /// What a list above the box is used with, beside Return and Esc.
 enum ListKey { case up, down, tab }
 
+struct ComposerActions {
+    var onFocus: () -> Void = {}
+    var onSend: () -> Void = {}
+    var onEscape: () -> Void = {}
+    /// False if the key is left to the text view.
+    var onListKey: (ListKey) -> Bool = { _ in false }
+    var onFiles: ([IncomingFile]) -> Void = { _ in }
+}
+
 struct ComposerField {
     let host: ComposerHost
     let draft: Binding<String>
     let label: String
     let identifier: String
     let fontSize: CGFloat
-    let onFocus: () -> Void
-    let onSend: () -> Void
-    let onEscape: () -> Void
-    /// False if the key is left to the text view.
-    let onListKey: (ListKey) -> Bool
-    let onFiles: ([IncomingFile]) -> Void
+    let actions: ComposerActions
     @Environment(InputRouter.self) private var router
 
     @MainActor private func update(_ container: ComposerContainer) {
         let view = host.textView
-        view.onFocus = onFocus
-        view.onSend = onSend
-        view.onEscape = onEscape
-        view.onListKey = onListKey
-        view.onFiles = onFiles
+        view.actions = actions
         view.use(.systemFont(ofSize: fontSize))
         view.name(label, identifier: identifier)
         host.draft = draft
@@ -224,11 +224,7 @@ extension MessageTextView {
 
     final class MessageTextView: NSTextView {
         var onChange: (() -> Void)?
-        var onSend: (() -> Void)?
-        var onEscape: (() -> Void)?
-        var onListKey: ((ListKey) -> Bool)?
-        var onFiles: (([IncomingFile]) -> Void)?
-        var onFocus: (() -> Void)?
+        var actions = ComposerActions()
         /// The window's own would undo what was typed into another box.
         private let edits = UndoManager()
         private var isFinishingWord = false
@@ -315,7 +311,7 @@ extension MessageTextView {
 
         override func becomeFirstResponder() -> Bool {
             guard super.becomeFirstResponder() else { return false }
-            onFocus?()
+            actions.onFocus()
             return true
         }
 
@@ -327,10 +323,10 @@ extension MessageTextView {
                 super.keyDown(with: event)
                 isFinishingWord = false
             } else if isReturn, isPlain {
-                onSend?()
+                actions.onSend()
             } else if event.charactersIgnoringModifiers == "\u{1b}", isPlain {
-                onEscape?()
-            } else if isPlain, let key = event.listKey, onListKey?(key) == true {
+                actions.onEscape()
+            } else if isPlain, let key = event.listKey, actions.onListKey(key) {
                 return
             } else {
                 super.keyDown(with: event)
@@ -351,7 +347,7 @@ extension MessageTextView {
         override func readSelection(from board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
             let files = Clipboard.files(on: board)
             guard !files.isEmpty else { return super.readSelection(from: board, type: .string) }
-            onFiles?(files)
+            actions.onFiles(files)
             return true
         }
     }
@@ -381,11 +377,7 @@ extension MessageTextView {
 
     final class MessageTextView: UITextView, UITextViewDelegate {
         var onChange: (() -> Void)?
-        var onSend: (() -> Void)?
-        var onEscape: (() -> Void)?
-        var onListKey: ((ListKey) -> Bool)?
-        var onFiles: (([IncomingFile]) -> Void)?
-        var onFocus: (() -> Void)?
+        var actions = ComposerActions()
 
         init() {
             super.init(frame: .zero, textContainer: nil)
@@ -436,7 +428,7 @@ extension MessageTextView {
 
         override func becomeFirstResponder() -> Bool {
             guard super.becomeFirstResponder() else { return false }
-            onFocus?()
+            actions.onFocus()
             return true
         }
 
@@ -448,8 +440,8 @@ extension MessageTextView {
         }
 
         override func paste(_ sender: Any?) {
-            if hasFiles, let onFiles {
-                Clipboard.read(onFiles: onFiles, onText: { _ in })
+            if hasFiles {
+                Clipboard.read(onFiles: actions.onFiles, onText: { _ in })
             } else {
                 super.paste(sender)
             }
@@ -459,10 +451,10 @@ extension MessageTextView {
             guard let key = presses.first?.key, !isComposing else { return super.pressesBegan(presses, with: event) }
             let isPlain = key.modifierFlags.isDisjoint(with: [.control, .alternate, .command])
             switch key.appCommand {
-            case .esc: onEscape?()
-            case nil where key.keyCode == .keyboardEscape: onEscape?()
-            case nil where key.charactersIgnoringModifiers == "\r" && isPlain: onSend?()
-            case nil where key.listKey.map { onListKey?($0) == true } == true: break
+            case .esc: actions.onEscape()
+            case nil where key.keyCode == .keyboardEscape: actions.onEscape()
+            case nil where key.charactersIgnoringModifiers == "\r" && isPlain: actions.onSend()
+            case nil where key.listKey.map(actions.onListKey) == true: break
             default: super.pressesBegan(presses, with: event)
             }
         }

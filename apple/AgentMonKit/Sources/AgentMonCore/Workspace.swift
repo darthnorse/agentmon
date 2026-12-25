@@ -281,8 +281,7 @@ extension ConversationSession: PaneSession {
 
     /// Whether `sendDraft` would send anything.
     public func canSend(_ ref: PaneRef) -> Bool {
-        guard let draft = drafts[ref], draft.message != nil, !draft.isBlank else { return false }
-        return conversation(for: ref)?.takesText == true
+        drafts[ref]?.message != nil && conversation(for: ref)?.takesText == true
     }
 
     /// Sends the message being written, which stays until the host has it.
@@ -295,9 +294,9 @@ extension ConversationSession: PaneSession {
     /// again when `drafts` is written, so that is only done if one of them changed.
     private func editDraft(_ ref: PaneRef, _ change: (inout Draft) -> Void) {
         guard var draft = drafts[ref] else { return }
-        let before = draft.sent.map(\.isListed)
+        let before = (draft.sent.map(\.isListed), draft.text)
         change(&draft)
-        if draft.sent.map(\.isListed) != before { drafts[ref] = draft.isEmpty && draft.sent.isEmpty ? nil : draft }
+        if (draft.sent.map(\.isListed), draft.text) != before { drafts[ref] = draft.isEmpty && draft.sent.isEmpty ? nil : draft }
     }
 
     // MARK: Layout
@@ -358,6 +357,10 @@ extension ConversationSession: PaneSession {
             ref.serverID == serverID && !session.base.isEnded && (session.conversation != nil) != isConversation(ref)
         }
         for ref in switched.keys { discard(ref) }
+        // With its window closed, no session is left to drop the draft.
+        for ref in drafts.keys where ref.serverID == serverID && !open.contains(ref) && fleet.row(for: ref) == nil {
+            dropDraft(ref)
+        }
         // Status goes by session name, so a rename moves the focus along.
         guard !switched.isEmpty else { return updateFocus() }
         let old = activeSession

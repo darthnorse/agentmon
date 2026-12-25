@@ -108,6 +108,16 @@ import TestSupport
             == "2 messages were not read yet. They go back to the message box.")
         #expect(ask(.terminal, row, .idle, conversation(.working), unread: 1)?.text
             == "Claude is still working. It stops. A message was not read yet. It goes back to the message box.")
-        #expect(ask(.restart, row, .idle, ended, unread: 1) == nil, "a restart sends it")
+    }
+
+    @Test func aRestartSendsAnUnreadMessage() throws {
+        let row = row(conversation: .claude)
+        let one = try #require(ask(.restart, row, .idle, conversation(.idle), unread: 1))
+        #expect(one.text == "A message was not read yet. It is sent after the restart.")
+        #expect(one.button == "Restart")
+        #expect(one.stop, "the host refuses otherwise")
+        #expect(ask(.restart, row, .idle, conversation(.working), unread: 2)?.text
+            == "Claude is still working. It stops. 2 messages were not read yet. They are sent after the restart.")
+        #expect(ask(.restart, row, .idle, conversation(.ended), unread: 1) == nil, "nothing is left to stop")
     }
 }

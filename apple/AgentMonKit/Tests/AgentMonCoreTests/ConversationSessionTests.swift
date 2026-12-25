@@ -193,18 +193,15 @@ import TestSupport
         it.emit(.dropped)
         it.connect([text("z")], earlier: true)
         #expect(it.connection.sent.last == OutgoingMessage(.open, id: id))
-        it.send("hi")
-        #expect(it.connection.sent.last == OutgoingMessage(.send, id: id, text: "hi"))
+        #expect(!it.session.takesText)
         if arrived {
             it.receive(.full(message(id, "hi")))
         } else {
             it.receive(.refused(id: id, reason: "This is not in the conversation."))
-            #expect(it.session.isSending)
             #expect(it.session.refusal == nil)
-            it.receive(.item(message(id, "hi")))
         }
-        #expect(!it.session.isSending)
-        #expect(it.draft.text == "")
+        #expect(it.session.takesText)
+        #expect(it.draft.text == (arrived ? "" : "hi"))
     }
 
     @Test func aMessageIsLookedForOnceAtATime() {
@@ -214,12 +211,6 @@ import TestSupport
         it.connect([text("y")], earlier: true)
         it.receive(.state(conversationState(), items: [text("z")], earlier: true))
         #expect(it.connection.sent.count { $0 == OutgoingMessage(.open, id: id) } == 1)
-        it.send("hi")
-        for _ in it.connection.sent.filter({ $0.t == .open }) {
-            it.receive(.refused(id: id, reason: "This is not in the conversation."))
-        }
-        #expect(it.session.refusal == nil)
-        #expect(it.session.isSending)
     }
 
     @Test func aMessageThatWasFoundCanStillBeRefused() {

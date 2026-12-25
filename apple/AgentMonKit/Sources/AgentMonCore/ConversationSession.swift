@@ -21,7 +21,7 @@ import Observation
     /// A request that is listed is declined in its card or with a message instead.
     public var canStop: Bool { isWorking || isWaiting && waiting.isEmpty }
     /// Whether `send` would send anything.
-    public var takesText: Bool { phase == .live && !isSending }
+    public var takesText: Bool { phase == .live && !isSending && lookedFor.isEmpty }
     /// The requests without an outcome, oldest first.
     public var waiting: [Item] { items.filter(\.isWaiting) }
     /// Requests whose answer the host has neither taken nor refused yet.
@@ -71,7 +71,7 @@ import Observation
     @ObservationIgnored var editDraft: ((inout Draft) -> Void) -> Void = { _ in }
     /// The ids of messages that the host was asked for, as they can be among the earlier
     /// items.
-    @ObservationIgnored private var lookedFor: Set<String> = []
+    private var lookedFor: Set<String> = []
     /// The first item when earlier ones were asked for.
     @ObservationIgnored private var loadingBefore: String?
     @ObservationIgnored private var asking: [OutgoingMessage: [CheckedContinuation<IncomingMessage?, Never>]] = [:]
@@ -236,8 +236,10 @@ import Observation
             let isFirst = phase != .live
             phase = .live
             if let items {
+                // Of what was there, all that the new list would still have.
+                let known = Set(self.items.drop { $0.id != items.first?.id }.map(\.id))
                 replaceItems(items, earlier: earlier)
-                settleSent(isFirst: isFirst)
+                settleSent(isFirst: isFirst, known: known)
             }
         case .item(let item):
             whole[item.id] = nil
@@ -285,14 +287,14 @@ import Observation
 
     /// - Parameter isFirst: Later, a message is not looked for: if the host refuses it just
     ///   then, that has the same id as a look-up in vain, and its reason would be lost.
-    private func settleSent(isFirst: Bool) {
+    private func settleSent(isFirst: Bool, known: Set<Item.ID>) {
         editDraft { draft in
             // What comes back goes before what is there.
             for id in draft.sent.map(\.id).reversed() {
                 if let index = index(of: id) {
                     if id == sending { sending = nil }
                     draft.listed(items[index])
-                } else if !hasEarlier {
+                } else if !hasEarlier || known.contains(id) {
                     draft.missing(id)
                 } else if isFirst {
                     lookedFor.insert(id)
@@ -325,8 +327,9 @@ import Observation
         if stopping.remove(id) == nil, !wasOpened, state?.tasks.contains(where: { $0.id == id }) == true { return }
         let outcome = index(of: id).flatMap { items[$0].request?.outcome }
         refusal = Refusal(id: id, reason: outcome == nil || outcome == "cancelled" ? reason : "Already answered")
-        if id == sending { sending = nil }
-        editDraft { $0.missing(id) }
+        guard id == sending else { return editDraft { $0.missing(id) } }
+        sending = nil
+        editDraft { $0.refused(id) }
     }
 }
 

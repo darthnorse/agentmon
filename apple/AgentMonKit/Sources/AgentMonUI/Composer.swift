@@ -16,6 +16,7 @@ struct Composer: View {
     private static let margins = EdgeInsets(top: 0, leading: 10, bottom: 10, trailing: 10)
     @Environment(InputRouter.self) private var router
     @ScaledMetric private var scale = 1.0
+    @State private var armed: [Bool]?
 
     private var ref: PaneRef { session.ref }
     private var name: String { app.name(of: ref) }
@@ -50,17 +51,18 @@ struct Composer: View {
                 workspace.drafts[ref, default: Draft()].text = $0
             },
             label: placeholder, identifier: "message-\(name)", fontSize: size,
-            onFocus: { [router, ref] in router.entered(ref) },
-            onSend: { [workspace, ref, commands, isSwitching] in
-                if let command = commands.completion {
-                    commands.choose(command)
-                } else if !isSwitching {
-                    workspace.sendDraft(ref)
-                }
-            },
-            onEscape: { [commands, weak session] in if !commands.close(), session?.canStop == true { session?.stop() } },
-            onListKey: commands.take,
-            onFiles: { [workspace, ref] in workspace.attach($0, to: ref) }
+            actions: ComposerActions(
+                onFocus: { [router, ref] in router.entered(ref) },
+                onSend: { [workspace, ref, commands, isSwitching] in
+                    if let command = commands.completion {
+                        commands.choose(command)
+                    } else if !isSwitching {
+                        workspace.sendDraft(ref)
+                    }
+                },
+                onEscape: { [commands, weak session] in if !commands.close(), session?.canStop == true { session?.stop() } },
+                onListKey: commands.take,
+                onFiles: { [workspace, ref] in workspace.attach($0, to: ref) })
         )
         .placeholder(draft.text.isEmpty ? placeholder : nil, font: .system(size: size))
     }
@@ -70,7 +72,9 @@ struct Composer: View {
             symbol: stops ? "stop.fill" : "arrow.up", label: stops ? "Stop \(name)" : "Send to \(name)", isLight: !stops,
             action: press
         )
-        .disabled(!canPress)
+        .disabled(!canPress || stops && armed != [true])
+        // The second click of a double click on Send would stop the agent.
+        .arms($armed, with: [stops], after: .seconds(0.5))
     }
 
     /// What the button does: stop, or send.
