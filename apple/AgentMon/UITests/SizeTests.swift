@@ -27,7 +27,9 @@ import XCTest
         XCTAssertTrue(waitUntil(timeout: 10) { other.size == own }, "typing")
         XCTAssertTrue(waitUntil { Hub.received == before + Array("abc".utf8) }, "\(Hub.received.dropFirst(before.count))")
 
-        XCUIDevice.shared.press(.home)
+        // Not with the Home button: on the Duo's simulator a press of it does nothing.
+        XCUIApplication(bundleIdentifier: "com.apple.Preferences").activate()
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10))
         XCTAssertTrue(waitUntil(timeout: 10) { other.size == "200x50" }, "leaving gives it back")
         app.activate()
         XCTAssertTrue(waitUntil(timeout: 10) { other.size == own }, "coming back")
