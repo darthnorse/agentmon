@@ -45,9 +45,16 @@ private struct OwnMessage: View {
                 SelectableText(text: look.plain(text))
                     .padding(.horizontal, 14)
                     .padding(.vertical, 9)
-                    .background(Palette.selected, in: .rect(cornerRadius: 18))
+                    .opacity(isUnread ? 0.55 : 1)
+                    .background {
+                        let bubble = RoundedRectangle(cornerRadius: 18)
+                        if isUnread {
+                            bubble.strokeBorder(Palette.secondaryText.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                        } else {
+                            bubble.fill(Palette.selected)
+                        }
+                    }
             }
-            .opacity(isUnread ? 0.55 : 1)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("You: \(text)")
             .accessibilityAddTraits(.isStaticText)
