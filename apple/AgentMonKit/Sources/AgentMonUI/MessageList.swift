@@ -51,21 +51,15 @@ struct MessageList: View {
 
     private var list: some View {
         ScrollView {
-            VStack(spacing: Self.spacing) {
-                let entries = rows.entries(session.items, from: first, newest: newest)
-                if entries.count > 1 {
-                    EarlierRows(
-                        session: session, entries: entries.dropLast(), look: look, openInTerminal: openInTerminal
-                    )
-                    .equatable()
-                }
-                if let last = entries.last {
+            RowStack(spacing: Self.spacing, tops: rows.tops) {
+                ForEach(rows.entries(session.items, from: first, newest: newest)) { entry in
                     EntryRow(
-                        session: session, entry: last,
-                        isBeingWritten: session.isWorking && last.id == session.items.last?.id, look: look,
+                        session: session, entry: entry,
+                        isBeingWritten: session.isWorking && entry.id == session.items.last?.id, look: look,
                         openInTerminal: openInTerminal
                     )
-                    .id(last.id)
+                    .equatable()
+                    .layoutValue(key: RowStack.RowID.self, value: entry.id)
                 }
                 if let line {
                     Row { WorkingLine(text: line, isWorking: session.isWorking, look: look, onPress: showTasks) }
@@ -87,7 +81,7 @@ struct MessageList: View {
         .onScrollGeometryChange(for: ListGeometry.self) {
             ListGeometry(
                 offset: $0.visibleRect.minY, content: $0.contentSize.height, height: $0.containerSize.height,
-                rows: rows.shown, earliest: session.items.first?.id, isLive: session.phase == .live,
+                first: rows.shown, earliest: session.items.first?.id, isLive: session.phase == .live,
                 opened: [session.opened, Set(session.whole.keys)])
         } action: { old, new in
             geometryChanged(from: old, to: new)
@@ -103,16 +97,29 @@ struct MessageList: View {
         position.scrollTo(edge: .bottom)
     }
 
+    /// What is read stays where it is, whatever changes around it.
     private func geometryChanged(from old: ListGeometry, to new: ListGeometry) {
         geometry = new
-        if new.rows.run != old.rows.run {
+        let hasOpened = new.opened != old.opened
+        if isTied, !hasOpened {
+            read(at: new.content - new.height)
+        } else if let reading = rows.reading, let top = rows.tops[reading.id] {
+            if hasOpened || top != reading.top {
+                rows.reading?.top = top
+                position.scrollTo(y: top - reading.place)
+            } else if new.offset != old.offset {
+                read(at: new.offset)
+            }
+        } else {
             goToEnd()
-        } else if new.opened != old.opened {
-            position.scrollTo(y: old.offset)
-        } else if !isTied, new.rows.first != old.rows.first {
-            position.scrollTo(y: old.offset + new.content - old.content)
         }
         keepPlace()
+    }
+
+    private func read(at offset: CGFloat) {
+        rows.reading = rows.tops.last(from: offset + Self.spacing - Self.margins.top).map {
+            Rows.Reading(id: $0.id, top: $0.top, place: $0.top - offset)
+        }
     }
 
     /// Later, for two reasons. SwiftUI says that the reader scrolls only after the first
@@ -127,7 +134,7 @@ struct MessageList: View {
             } else {
                 position.scrollTo(edge: .bottom)
             }
-            first = isAtEnd ? nil : rows.shown.first
+            first = isAtEnd ? nil : rows.shown
             showEarlier(geometry)
         }
     }
@@ -136,7 +143,7 @@ struct MessageList: View {
         // One that is tied to its end is on its way there.
         let offset = isTied ? geometry.content - geometry.height : geometry.offset
         // Rows that just came are not laid out yet, and then the list is short.
-        guard geometry.rows == rows.shown, offset < geometry.height else { return }
+        guard geometry.first == rows.shown, offset < geometry.height else { return }
         guard let earlier = rows.earlier else { return session.loadEarlier() }
         // Can run twice before the rows are there.
         if isAtEnd { newest = rows.count + Rows.page } else { first = earlier }
@@ -164,7 +171,7 @@ struct MessageList: View {
 
 private struct ListGeometry: Equatable {
     let offset, content, height: CGFloat
-    let rows: Rows.Shown
+    let first: Entry.ID?
     let earliest: Item.ID?
     let isLive: Bool
     /// Its change and that of the height come together only here.
@@ -174,30 +181,17 @@ private struct ListGeometry: Equatable {
     var space: CGFloat { content - offset - height }
 }
 
-/// In a view of their own, SwiftUI skips them while the last one grows.
-private struct EarlierRows: View, Equatable {
-    let session: ConversationSession
-    let entries: ArraySlice<Entry>
-    let look: TextLook
-    let openInTerminal: OpenInTerminal?
-
-    nonisolated static func == (one: Self, other: Self) -> Bool { one.entries == other.entries && one.look == other.look }
-
-    var body: some View {
-        VStack(spacing: MessageList.spacing) {
-            ForEach(entries) { entry in
-                EntryRow(session: session, entry: entry, isBeingWritten: false, look: look, openInTerminal: openInTerminal)
-            }
-        }
-    }
-}
-
-private struct EntryRow: View {
+/// SwiftUI skips those that are the same, while the last one grows.
+private struct EntryRow: View, Equatable {
     let session: ConversationSession
     let entry: Entry
     let isBeingWritten: Bool
     let look: TextLook
     let openInTerminal: OpenInTerminal?
+
+    nonisolated static func == (one: Self, other: Self) -> Bool {
+        one.entry == other.entry && one.isBeingWritten == other.isBeingWritten && one.look == other.look
+    }
 
     var body: some View {
         Row {

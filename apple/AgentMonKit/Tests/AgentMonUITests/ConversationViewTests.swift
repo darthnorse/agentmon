@@ -64,7 +64,8 @@ import TestSupport
     private func place(_ start: String) -> CGFloat? { screen.place(start) }
 
     private func reading() throws -> String {
-        try #require((0..<600).map { "Message \($0)." }.first { place($0).map { $0 >= 0 && $0 < 500 } ?? false })
+        let text = try #require(screen.allTexts.first { $0.text.hasPrefix("Message ") && (0..<500).contains($0.top) }?.text)
+        return text.prefix { $0 != "." } + "."
     }
 
     @Test func itOpensAtTheLatest() async throws {
@@ -215,6 +216,60 @@ import TestSupport
         }
         #expect(place(reading) == before)
         #expect(screen.contentHeight - screen.offset - screen.height > 1200)
+    }
+
+    /// Once at rest, the list would else be laid out again and again.
+    @Test func anEmptyConversationComesToRest() {
+        let rows = Rows()
+        _ = rows.entries([])
+        let shown = rows.shown
+        for _ in 0..<3 { #expect(rows.entries([]).isEmpty && rows.shown == shown) }
+    }
+
+    /// The row at the top is wrapped anew, which moves the next one by a few lines.
+    @Test(arguments: [350.0, 700]) func whatIsReadStaysWhenTheWidthChanges(width: Double) async throws {
+        try await open(messages(0..<100))
+        try await screen.scroll(up: 2400)
+        let reading = try reading()
+        let before = try #require(place(reading))
+        screen.resize(width: width, height: 600)
+        try await screen.rests()
+        #expect(place(reading).map { abs($0 - before) < 60 } == true)
+    }
+
+    @Test(arguments: 0..<4) func whatIsReadStaysWhenOlderAndNewMessagesComeTogether(delay: Int) async throws {
+        try await open(messages(300..<400), earlier: true)
+        try await screen.scrollToTop()
+        let before = try #require(place("Message 301."))
+        receive(.older(messages(200..<300), earlier: true))
+        for _ in 0..<delay { await Task.yield() }
+        for number in 0..<60 {
+            receive(.item(Item(id: "new\(number)", kind: .text, text: String(repeating: "A line.\n", count: 5))))
+            await Task.yield()
+        }
+        try await screen.rests()
+        #expect(place("Message 301.").map { abs($0 - before) < 1 } == true)
+    }
+
+    /// The host lists the latest, and what is older goes if a step in it still ran.
+    @Test(arguments: [0, 22, 60]) func whatIsReadStaysWhenAReconnectDropsTheFirstShown(listed: Int) async throws {
+        try await open([step("r", "sleep", .running)] + messages(0..<100))
+        try await screen.scroll(up: 2400)
+        let reading = try reading()
+        let before = try #require(place(reading))
+        connection.onEvent?(.dropped)
+        try state(items: messages(listed..<105))
+        try await screen.rests()
+        #expect(place(reading).map { abs($0 - before) < 1 } == true)
+    }
+
+    @Test func aSelectionOutlivesTheNextMessage() async throws {
+        try await open(messages(0..<30))
+        let view = try #require(screen.textView("Message 29."))
+        view.selectedRange = NSRange(location: 0, length: 7)
+        receive(.item(message(30)))
+        try await screen.rests()
+        #expect(screen.textView("Message 29.")?.selectedRange.length == 7)
     }
 
     @Test func reachingTheTopAsksForEachBatchOnce() async throws {
@@ -672,6 +727,10 @@ private struct AboveABox: View {
             }
         }
 
+        func textView(_ start: String) -> SelectableTextView? {
+            all(SelectableTextView.self, in: scrollView).first { $0.string.hasPrefix(start) }
+        }
+
         /// As a trackpad does.
         func scroll(up distance: CGFloat) async throws {
             let center = NotificationCenter.default
@@ -722,6 +781,10 @@ private struct AboveABox: View {
                 let top = frame.minY - scrollView.convert(scrollView.bounds, to: window).minY
                 return Shown(text: $0.text, top: top, bottom: top + frame.height, right: frame.maxX)
             }
+        }
+
+        func textView(_ start: String) -> SelectableTextView? {
+            all(SelectableTextView.self, in: scrollView).first { $0.text.hasPrefix(start) }
         }
 
         /// As a finger does.

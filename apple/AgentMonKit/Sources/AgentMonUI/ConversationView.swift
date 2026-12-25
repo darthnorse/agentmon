@@ -1,5 +1,6 @@
 import AgentMonCore
 import SwiftUI
+import Synchronization
 
 /// One conversation: its messages, and the box to write in.
 struct ConversationView: View {
@@ -38,19 +39,23 @@ final class Rows {
     /// ones many come at once, as a list that glides stops when they do.
     static let newest = 20, page = 90
 
-    struct Shown: Equatable {
-        var first: Entry.ID?
-        /// Another one when nothing is left of the rows before.
-        var run = 0
+    /// The first row in view: its top in the list, and in the window.
+    struct Reading {
+        let id: Entry.ID
+        var top: CGFloat
+        let place: CGFloat
     }
 
+    let tops = RowTops()
+    var reading: Reading?
     private var known: Set<Entry.ID> = []
-    private(set) var shown = Shown()
+    /// The first one, and how many there are.
+    private(set) var shown: Entry.ID?
     private(set) var count = 0
     /// A page before the first one shown, and nil if there are none.
     private(set) var earlier: Entry.ID?
 
-    /// From this one on, or else the newest.
+    /// From this one on, or if it is gone, from a page before what is read. Else the newest.
     func entries(_ items: [Item], from first: Entry.ID? = nil, newest: Int = .max) -> ArraySlice<Entry> {
         let entries = AgentMonCore.entries(items).map { entry in
             guard case .activity(_, let steps) = entry, let old = steps.first(where: { known.contains($0.id) }) else {
@@ -58,14 +63,55 @@ final class Rows {
             }
             return .activity(id: old.id, steps)
         }
-        let ids = Set(entries.map(\.id))
-        if known.isDisjoint(with: ids) { shown.run += 1 }
-        known = ids
-        let start = first.flatMap { first in entries.firstIndex { $0.id == first } } ?? max(0, entries.count - newest)
-        shown.first = entries.dropFirst(start).first?.id
+        known = Set(entries.map(\.id))
+        func index(_ id: Entry.ID?) -> Int? { entries.firstIndex { $0.id == id } }
+        let start = first.flatMap { index($0) ?? index(reading?.id).map { max(0, $0 - Self.page) } }
+            ?? max(0, entries.count - newest)
+        shown = entries.dropFirst(start).first?.id
         count = entries.count - start
         earlier = start > 0 ? entries[max(0, start - Self.page)].id : nil
         return entries[start...]
+    }
+}
+
+/// Where the rows are in their stack. A `Layout` may be asked on any thread.
+final class RowTops: Sendable {
+    private let tops = Mutex<[(id: Entry.ID, top: CGFloat)]>([])
+
+    func set(_ new: [(id: Entry.ID, top: CGFloat)]) { tops.withLock { $0 = new } }
+
+    subscript(id: Entry.ID) -> CGFloat? { tops.withLock { $0.first { $0.id == id }?.top } }
+
+    /// The last that begins there or above, or else the first.
+    func last(from top: CGFloat) -> (id: Entry.ID, top: CGFloat)? {
+        tops.withLock { tops in tops.last { $0.top <= top } ?? tops.first }
+    }
+}
+
+/// A `VStack` that tells where its rows are.
+struct RowStack: Layout {
+    struct RowID: LayoutValueKey { static let defaultValue: Entry.ID? = nil }
+
+    let spacing: CGFloat
+    let tops: RowTops
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let row = ProposedViewSize(width: proposal.width, height: nil)
+        let heights = subviews.map { $0.sizeThatFits(row).height }
+        return CGSize(
+            width: proposal.width ?? 0, height: heights.reduce(0, +) + spacing * CGFloat(max(0, subviews.count - 1)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let row = ProposedViewSize(width: bounds.width, height: nil)
+        var top: CGFloat = 0
+        var rows: [(id: Entry.ID, top: CGFloat)] = []
+        for subview in subviews {
+            subview.place(at: CGPoint(x: bounds.minX, y: bounds.minY + top), proposal: row)
+            if let id = subview[RowID.self] { rows.append((id, top)) }
+            top += subview.sizeThatFits(row).height + spacing
+        }
+        tops.set(rows)
     }
 }
 
