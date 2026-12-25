@@ -459,6 +459,21 @@ func TestTheModeSurvivesAVisitToTheTerminal(t *testing.T) {
 	}
 }
 
+func TestWhatWasChosenForCodexSurvivesAVisitWithoutAMessage(t *testing.T) {
+	t.Parallel()
+	h := newViewHost(t)
+	id := talked(h.converse("codex", conversation.Start{Model: "codex-small"})).Now().ID
+	a := h.connect()
+	a.Tell(conversation.FromApp{T: "effort", Value: "low"})
+	a.Until("the effort", func() bool { return a.State.Effort == "low" })
+	h.switched(toTerminal)
+	h.untilShown("resume " + id)
+	h.switched(stopForAConversation)
+	if now := h.connect().Now(); now.ID != id || now.Model != "codex-small" || now.Effort != "low" {
+		t.Errorf("started %+v", now.Start)
+	}
+}
+
 func TestAnotherClaudeInTheTerminalIsLeftAlone(t *testing.T) {
 	t.Parallel()
 	h := newViewHost(t)

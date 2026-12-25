@@ -3,7 +3,9 @@ package claude
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -37,6 +39,16 @@ func (a app) asked(efforts int) int {
 	a.Told("get_settings", efforts)
 	time.Sleep(100 * time.Millisecond)
 	return len(a.Told("get_usage", 0))
+}
+
+// askedAgain is how often a script that keeps this in a file was asked for the usage,
+// once it was asked for the effort after a turn.
+func (a app) askedAgain() int {
+	a.T.Helper()
+	path := filepath.Join(a.Folder, "asked")
+	conversationtest.Eventually(a.T, "the effort", func() bool { return strings.Contains(conversationtest.Contents(a.T, path), "get_settings") })
+	time.Sleep(100 * time.Millisecond)
+	return strings.Count(conversationtest.Contents(a.T, path), "get_usage")
 }
 
 func windows(limits []conversation.Limit) (out []string) {
@@ -109,6 +121,9 @@ exec cat >>asked`), conversation.Start{ID: conversation.NewID()})
 		a.Until("the next message", func() bool { return a.State.Model == "large-1" })
 		a.Say("hello")
 		a.UntilStatus("idle", "working", "done")
+		if n := a.askedAgain(); n != 1 {
+			t.Errorf("%s: asked %d times", answer, n)
+		}
 		if got, _ := json.Marshal(a.Now().Limits); string(got) != want {
 			t.Errorf("%s: limits %s, want %s", answer, got, want)
 		}
