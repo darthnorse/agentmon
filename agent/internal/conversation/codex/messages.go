@@ -224,19 +224,20 @@ func (r *run) clear(m *said, patience time.Duration) error {
 func (r *run) begin(m *said, patience time.Duration) error {
 	message := map[string]any{"threadId": r.thread, "clientUserMessageId": m.id, "input": r.input(m.text)}
 	r.mu.Lock()
-	chosen, plans := r.chosen, r.plans
+	chosen, planned := r.chosen, r.planning
 	r.chosen = chosenSettings{}
 	r.override(message, chosen)
+	r.planning = r.plans
 	r.mu.Unlock()
 	err := r.call(patience, noLimit, "turn/start", message, func(result json.RawMessage) {
 		var p params
 		json.Unmarshal(result, &p)
 		m.turn, m.steered = p.Turn.ID, false
 		r.turn = p.Turn.ID
-		r.planning = plans
 	})
 	if err != nil {
 		r.mu.Lock()
+		r.planning = planned
 		r.chosen.mode = cmp.Or(r.chosen.mode, chosen.mode)
 		r.chosen.model = cmp.Or(r.chosen.model, chosen.model)
 		r.chosen.effort = cmp.Or(r.chosen.effort, chosen.effort)

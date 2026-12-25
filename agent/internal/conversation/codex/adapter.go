@@ -51,6 +51,7 @@ func (a *adapter) Start(ctx context.Context, s conversation.Start) error {
 	a.c.Update(func(state *conversation.State) {
 		state.Start = s
 		state.Modes = offered(s.Mode)
+		state.AppliesLater = false
 	})
 	resumed := s.ID != "" && s.ID != a.empty
 	process, err := conversation.StartProcess("Codex", s.Folder, nil, a.command, "app-server")
@@ -223,6 +224,7 @@ func (r *run) reports(method string, p params) {
 	switch method {
 	case "turn/started":
 		r.turn = p.Turn.ID
+		r.tellLater()
 		r.asked.Turn(conversation.StatusWorking)
 	case "turn/completed":
 		r.turnEnded(p.Turn)
@@ -272,6 +274,7 @@ func (r *run) turnEnded(t turn) {
 	r.listTasks(func(c command) bool { return c.turn == t.ID })
 	r.endTurn(t, t.ID == r.stopped)
 	r.turn = ""
+	r.tellLater()
 	status := conversation.StatusDone
 	if t.Status == "interrupted" {
 		r.notice(noticeID(t), "Stopped", "")

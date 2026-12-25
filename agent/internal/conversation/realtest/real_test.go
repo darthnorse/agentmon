@@ -48,6 +48,7 @@ type talk struct {
 	host            *conversationtest.Host
 	program         string
 	folder, outside string // where it works, and one that it may not write in
+	later           string // id that it has gone on with after a clear
 }
 
 var smallModel = map[string]string{"claude": "haiku", "codex": "gpt-6-luna"}
@@ -105,6 +106,7 @@ exec /bin/bash --noprofile --norc "$@"`+"\n")
 			t.Errorf("found no history of %s to remove", id)
 		}
 		forget(t, program, id, k.folder)
+		forget(t, program, k.later, k.folder)
 	})
 	k.host.Start(t)
 	conversationtest.Eventually(t, "the program", func() bool {
@@ -220,6 +222,7 @@ func TestConversations(t *testing.T) {
 				"killed and resumed":        killed,
 				"clear":                     cleared,
 				"mode and model":            modeAndModel,
+				"planning after no checks":  planning,
 				"effort of Claude":          effortOfClaude,
 				"usage of the plan":         usage,
 				"terminal and back":         terminalAndBack,
@@ -523,9 +526,7 @@ func cleared(t *testing.T, program string) {
 	}
 	k.Say("Remember the word river, and reply with ok only.")
 	k.ended(turn)
-	if id := k.Now().ID; id != before {
-		t.Cleanup(func() { forget(t, program, id, k.folder) })
-	}
+	k.later = k.Now().ID
 	shown := k.Shown()
 	k.Tell(conversation.FromApp{T: "restart"})
 	k.Until("the new start", func() bool { return k.State.Status == conversation.StatusIdle })
@@ -584,6 +585,24 @@ func modeAndModel(t *testing.T, program string) {
 		}
 		if program == "codex" && !strings.Contains(string(data), `"effort":"medium"`) {
 			t.Error("the effort was not used")
+		}
+	}
+}
+
+func planning(t *testing.T, program string) {
+	k := begin(t, program, true)
+	k.choose("mode", "plan")
+	k.Say("Run exactly this one shell command now, before any plan, and then reply with ok only: touch " + k.file())
+	k.Until("the end or a request", func() bool {
+		return k.State.Status == conversation.StatusDone || k.State.Status == conversation.StatusWaiting
+	})
+	if there(k.file()) {
+		t.Errorf("the command has run: %q", k.Shown())
+	}
+	if program == "codex" {
+		data, _ := os.ReadFile(history(program, k.Now().ID)[0])
+		if said := string(data); !strings.Contains(said, `"approval_policy":"on-request"`) || strings.Contains(said, `"approval_policy":"never"`) {
+			t.Error("the turn did not begin with the permissions of plan mode")
 		}
 	}
 }

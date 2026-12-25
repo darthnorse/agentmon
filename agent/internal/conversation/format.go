@@ -134,8 +134,11 @@ type State struct {
 	Models       []Model   `json:"models"`
 	Modes        []Mode    `json:"modes"`
 	Commands     []Command `json:"commands"`
-	Tasks        []Task    `json:"tasks"`
-	Limits       []Limit   `json:"limits,omitempty"` // empty if unknown
+	// The turn that runs goes on with the model, mode and effort it began with,
+	// and those here apply from the next one.
+	AppliesLater bool    `json:"appliesLater,omitempty"`
+	Tasks        []Task  `json:"tasks"`
+	Limits       []Limit `json:"limits,omitempty"` // empty if unknown
 }
 
 // StateMessage has Items and Earlier when it is the first message on a

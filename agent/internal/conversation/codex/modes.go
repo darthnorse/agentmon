@@ -33,10 +33,12 @@ func offered(used ...string) []conversation.Mode {
 		}
 	}
 	for i := range modes {
-		modes[i].Unsafe = strings.HasSuffix(modes[i].ID, "/danger-full-access")
+		modes[i].Unsafe = unsafe(modes[i].ID)
 	}
 	return modes
 }
+
+func unsafe(mode string) bool { return strings.HasSuffix(mode, "/danger-full-access") }
 
 func offers(modes []conversation.Mode, id string) bool {
 	return slices.ContainsFunc(modes, func(m conversation.Mode) bool { return m.ID == id })
@@ -126,7 +128,7 @@ type reported struct {
 }
 
 // chosenSettings are the user's, for the next turn. Empty is no choice. The mode
-// is never plan, which leaves the permissions as they were.
+// is never plan, which leaves the permissions as they were, unless those are unsafe.
 type chosenSettings struct{ mode, model, effort string }
 
 type settings struct {
@@ -152,7 +154,7 @@ func (r *run) settled(s reported) {
 	mode := now.mode()
 	if mode != "" {
 		r.modes[mode] = now
-		if r.chosen.mode == "" {
+		if r.chosen.mode == "" && !r.plansSafely() {
 			r.unplanned = mode
 		}
 	}
@@ -171,6 +173,7 @@ func (r *run) setModel(id string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.chosen.model = id
+	r.tellLater()
 	r.c.Update(func(state *conversation.State) { state.Model = id })
 }
 
@@ -182,6 +185,7 @@ func (r *run) setEffort(value string) error {
 		return conversation.ErrNoChoice
 	}
 	r.chosen.effort = value
+	r.tellLater()
 	r.c.Update(func(state *conversation.State) { state.Effort = value })
 	return nil
 }
@@ -204,7 +208,20 @@ func (r *run) choose(mode string) {
 	r.showMode()
 }
 
+// plansSafely is true while plan mode has other permissions than the mode to go
+// back to: planning must not skip the checks.
+func (r *run) plansSafely() bool { return r.plans && unsafe(r.unplanned) }
+
+// tellLater says whether the turn that runs goes on without what was chosen.
+func (r *run) tellLater() {
+	later := r.turn != "" && (r.chosen != chosenSettings{} || r.plans != r.planning)
+	if later != r.c.State().AppliesLater {
+		r.c.Update(func(state *conversation.State) { state.AppliesLater = later })
+	}
+}
+
 func (r *run) showMode() {
+	r.tellLater()
 	mode := r.unplanned
 	if r.plans {
 		mode = plansOnly
@@ -223,10 +240,14 @@ func (r *run) override(turn map[string]any, chosen chosenSettings) {
 	if chosen.effort != "" {
 		turn["effort"] = chosen.effort
 	}
-	if chosen.mode != "" {
-		now, known := r.modes[chosen.mode]
+	permits := chosen.mode
+	if r.plansSafely() {
+		permits = usualModes[0].ID
+	}
+	if permits != "" {
+		now, known := r.modes[permits]
 		if !known {
-			now = usual(chosen.mode)
+			now = usual(permits)
 		}
 		turn["approvalPolicy"], turn["sandboxPolicy"] = now.Policy, now.Sandbox
 	}

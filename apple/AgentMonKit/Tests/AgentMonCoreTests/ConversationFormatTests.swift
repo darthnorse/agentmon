@@ -105,13 +105,15 @@ import Testing
 
     @Test func theEffortAndWhatThereIsToChoose() throws {
         let text = Sample.firstState
-            .replacing(#""mode":"default","status""#, with: #""mode":"default","effort":"xhigh","status""#)
+            .replacing(#""mode":"default","status""#, with: #""mode":"default","effort":"xhigh","appliesLater":true,"status""#)
             .replacing(#""detail":"For hard work"}"#, with: #""detail":"For hard work","efforts":["low","xhigh"]}"#)
         guard case .state(let state, _, _) = IncomingMessage(text) else { throw NotUnderstood() }
         #expect(state.effort == "xhigh")
+        #expect(state.appliesLater == true)
         #expect(state.models.map(\.efforts) == [nil, ["low", "xhigh"], nil])
         guard case .state(let older, _, _) = IncomingMessage(Sample.firstState) else { throw NotUnderstood() }
         #expect(older.effort == nil)
+        #expect(older.appliesLater == nil)
     }
 
     @Test func theUsageOfThePlan() throws {

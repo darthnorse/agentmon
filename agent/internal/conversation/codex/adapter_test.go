@@ -720,6 +720,77 @@ func TestPlanningKeepsThePermissionsChosenLast(t *testing.T) {
 	}
 }
 
+func TestPlanningDoesNotSkipTheChecks(t *testing.T) {
+	const careful, careless = `"approvalPolicy":"on-request"`, `"approvalPolicy":"never"`
+	for _, earlier := range []bool{false, true} {
+		for _, restart := range []bool{false, true} {
+			t.Run(fmt.Sprintf("earlier turn %v, restart %v", earlier, restart), func(t *testing.T) {
+				a := standinWithLog(t, conversation.Start{Mode: SkipsChecks})
+				turns := 0
+				if earlier {
+					a.said("hello")
+					turns++
+				}
+				a.Tell(conversation.FromApp{T: "mode", Value: "plan"})
+				a.said("hello")
+				if restart {
+					a.Tell(conversation.FromApp{T: "restart"})
+					a.Until("the restart", func() bool { return a.State.Status == "idle" })
+				}
+				a.Say("plan")
+				id, _ := a.Request()
+				if now := a.Now(); now.Mode != "plan" || len(now.Modes) != 3 {
+					t.Errorf("mode %s of %+v", now.Mode, now.Modes)
+				}
+				a.Answer(id, "yes")
+				a.UntilOutcome(id, "yes")
+				a.Until("the end", func() bool { return a.State.Status == "done" })
+				for i, want := range [][]string{{careful, `"type":"workspaceWrite"`}, {careful, `"type":"workspaceWrite"`}, {careless, `"type":"dangerFullAccess"`}} {
+					if got := a.overrides(turns + 3)[turns+i]; !strings.Contains(got, want[0]) || !strings.Contains(got, want[1]) {
+						t.Errorf("turn %d started with %s", i, got)
+					}
+				}
+				if mode := a.Now().Mode; mode != SkipsChecks {
+					t.Errorf("mode %s after the plan", mode)
+				}
+			})
+		}
+	}
+}
+
+func TestWhatIsChosenInATurnAppliesLater(t *testing.T) {
+	for kind, value := range map[string]string{"mode": SkipsChecks, "model": "codex-small", "effort": "high", "mode ": "plan"} {
+		t.Run(kind+" "+value, func(t *testing.T) {
+			a := standinWithLog(t, conversation.Start{Model: "codex-big"})
+			a.Until("the models", func() bool { return len(a.State.Models) > 0 })
+			a.Say("runs")
+			a.UntilStatus("idle", "working")
+			if a.Now().AppliesLater {
+				t.Error("something applies later already")
+			}
+			a.Tell(conversation.FromApp{T: strings.TrimSpace(kind), Value: value})
+			a.Until("the choice", func() bool {
+				chosen := a.State.Mode == value || a.State.Model == value || a.State.Effort == value
+				if chosen && !a.State.AppliesLater {
+					t.Error("it is said to apply at once")
+				}
+				return chosen
+			})
+			a.Tell(conversation.FromApp{T: "stop"})
+			a.UntilStatus("idle", "working", "idle")
+			if a.Now().AppliesLater {
+				t.Error("it still applies later")
+			}
+			a.said("hello")
+			a.Lock()
+			defer a.Unlock()
+			if got := a.Received.String(); strings.Contains(got[strings.LastIndex(got, "Stopped"):], `"appliesLater":true`) {
+				t.Error("it applies later in the turn that began with it")
+			}
+		})
+	}
+}
+
 func TestALeftPlanModeStaysLeftAfterARestart(t *testing.T) {
 	const chosen = "on-request/read-only"
 	a := standinWithLog(t, conversation.Start{Mode: chosen})

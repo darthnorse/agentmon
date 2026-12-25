@@ -96,6 +96,9 @@ public struct ConversationState: Decodable, Hashable, Sendable {
     public let mode: String
     /// How hard the model thinks, in the program's own word. Nil if unknown.
     public var effort: String?
+    /// The turn that runs goes on with the model, mode and effort that it began with,
+    /// and these apply from the next one. Nil if not, and from an older host.
+    public var appliesLater: Bool?
     public let status: Status
     public let endedBecause: String
     public let models: [Model]
