@@ -23,6 +23,12 @@ public struct TileLayout: Equatable, Sendable {
     public let tileSize: CGSize
     /// The tiles need more height than there is.
     public let scrolls: Bool
+
+    /// From the top of the first row.
+    public func bottom(ofTile index: Int) -> CGFloat {
+        let row = CGFloat(index / columns)
+        return (row + 1) * tileSize.height + row * Self.gap
+    }
 }
 
 public func tileLayout(count: Int, in size: CGSize, maxColumns: Int, minTileHeight: CGFloat) -> TileLayout {

@@ -6,7 +6,6 @@ struct WideLayout: View {
     let fleet: Fleet
     let workspace: Workspace
     let size: CGSize
-    @State private var spaceBelowActive: CGFloat = 0
 
     var body: some View {
         HStack(spacing: 0) {
@@ -17,9 +16,7 @@ struct WideLayout: View {
             }
             VStack(spacing: 0) {
                 header.zIndex(1)
-                KeyboardLifted { lift in
-                    stage.modifier(LiftedForActive(lift: lift, spaceBelow: spaceBelow, workspace: workspace))
-                }
+                KeyboardLifted { stage(lift: $0) }
             }
         }
         .foregroundStyle(Palette.text)
@@ -31,9 +28,8 @@ struct WideLayout: View {
     }
 
     private var isSidebarVisible: Bool { app.settings.sidebarVisible ?? (size.width >= 700) }
-    private var spaceBelow: CGFloat { workspace.arrangement == .grid ? max(0, spaceBelowActive) : 0 }
 
-    @ViewBuilder private var stage: some View {
+    private func stage(lift: CGFloat) -> some View {
         Group {
             if workspace.open.isEmpty {
                 ContentUnavailableView(
@@ -41,11 +37,14 @@ struct WideLayout: View {
                     description: Text("Pick one in the sidebar."))
             } else {
                 switch workspace.arrangement {
-                case .grid: GridView(app: app, workspace: workspace, spaceBelowActive: $spaceBelowActive)
-                case .focus: FocusView(app: app, workspace: workspace, width: size.width)
+                case .grid: GridView(app: app, workspace: workspace, lift: lift)
+                case .focus:
+                    FocusView(app: app, workspace: workspace, width: size.width)
+                        .modifier(LiftedForActive(lift: lift, workspace: workspace))
                 case .maximized:
                     if let active = workspace.active {
                         SessionTile(app: app, workspace: workspace, ref: active).id(active)
+                            .modifier(LiftedForActive(lift: lift, workspace: workspace))
                     }
                 }
             }

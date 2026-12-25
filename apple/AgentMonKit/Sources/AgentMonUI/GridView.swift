@@ -4,8 +4,8 @@ import SwiftUI
 struct GridView: View {
     let app: AppModel
     let workspace: Workspace
-    /// How far the active tile's bottom is from the bottom of the grid.
-    @Binding var spaceBelowActive: CGFloat
+    let lift: CGFloat
+    @State private var scrolled: CGFloat = 0
     @ScaledMetric private var scale = 1.0
 
     var body: some View {
@@ -14,25 +14,36 @@ struct GridView: View {
             let layout = tileLayout(
                 count: workspace.open.count, in: space.size, maxColumns: app.settings.maxColumns,
                 minTileHeight: minTileHeight)
-            ScrollView {
-                LazyVGrid(
-                    columns: Array(
-                        repeating: GridItem(.fixed(layout.tileSize.width), spacing: TileLayout.gap),
-                        count: layout.columns),
-                    alignment: .leading, spacing: TileLayout.gap
-                ) {
-                    ForEach(workspace.open, id: \.self) { ref in
-                        SessionTile(app: app, workspace: workspace, ref: ref)
-                            .frame(height: layout.tileSize.height)
-                            .reportsBottom(when: workspace.active == ref, in: space.size.height, to: $spaceBelowActive)
+            // Not reported by the tile: while tiles are added its last report can be of a
+            // place that it was in only for a moment.
+            let index = workspace.active.flatMap(workspace.open.firstIndex)
+            let spaceBelow = index.map { space.size.height + scrolled - layout.bottom(ofTile: $0) } ?? 0
+            ScrollViewReader { grid in
+                ScrollView {
+                    LazyVGrid(
+                        columns: Array(
+                            repeating: GridItem(.fixed(layout.tileSize.width), spacing: TileLayout.gap),
+                            count: layout.columns),
+                        alignment: .leading, spacing: TileLayout.gap
+                    ) {
+                        ForEach(workspace.open, id: \.self) { ref in
+                            SessionTile(app: app, workspace: workspace, ref: ref)
+                                .frame(height: layout.tileSize.height)
+                        }
                     }
+                    .scrollTargetLayout()
                 }
-                .scrollTargetLayout()
+                .scrollDisabled(!layout.scrolls)
+                .scrollPosition(id: $workspace.gridPosition, anchor: .top)
+                .scrollIndicators(layout.scrolls ? .automatic : .hidden)
+                .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { scrolled = $1 }
+                // Moving the grid up doesn't show what its lower edge cuts off.
+                .onChange(of: lift > 0 ? workspace.active : nil) { _, ref in
+                    // `gridPosition` can still name this tile after a drag, and would scroll nothing.
+                    if let ref, spaceBelow < 0 { grid.scrollTo(ref) }
+                }
             }
-            .scrollDisabled(!layout.scrolls)
-            .scrollPosition(id: $workspace.gridPosition, anchor: .top)
-            .scrollIndicators(layout.scrolls ? .automatic : .hidden)
-            .coordinateSpace(.named(tileSpace))
+            .modifier(LiftedForActive(lift: lift, spaceBelow: max(0, spaceBelow), workspace: workspace))
         }
     }
 
@@ -118,17 +129,5 @@ private struct RailItem: View {
         .accessibilityLabel(sessionLabel(name, state, host: app.host(of: ref)))
         .accessibilityValue(text ?? "")
         .accessibilityAddTraits(.isButton)
-    }
-}
-
-private let tileSpace = "tiles"
-
-extension View {
-    fileprivate func reportsBottom(when isActive: Bool, in height: CGFloat, to space: Binding<CGFloat>) -> some View {
-        onGeometryChange(for: CGFloat?.self) {
-            isActive ? height - $0.frame(in: .named(tileSpace)).maxY : nil
-        } action: { below in
-            if let below { space.wrappedValue = below }
-        }
     }
 }

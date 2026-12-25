@@ -27,6 +27,35 @@ import XCTest
         XCTAssertEqual(terminals.count, tiles - 1)
     }
 
+    func testTheLastOfFourWindowsRisesAboveTheKeyboardAtOnce() throws {
+        continueAfterFailure = false
+        try turnToLandscape()
+        app.launchSignedIn()
+        for talk in talks { app.openConversation(talk) }
+        let box = app.messageBox(of: talks[3])
+        box.tap()
+        XCTAssertTrue(waitUntil { box.isAboveKeyboard(of: app) }, "\(box.frame)")
+    }
+
+    func testAWindowThatIsPartlyBelowTheGridRisesAboveTheKeyboard() throws {
+        continueAfterFailure = false
+        try turnToLandscape()
+        app.launchSignedIn()
+        for session in Hub.others.prefix(4) { app.openSession(session) }
+        for talk in talks { app.openConversation(talk) }
+        let box = app.messageBox(of: talks[3])
+        let send = app.buttons["Send to \(talks[3])"]
+        let header = app.header(of: talks[3]).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        header.press(
+            forDuration: 0, thenDragTo: header.withOffset(CGVector(dx: 0, dy: 75)), withVelocity: .slow,
+            thenHoldForDuration: 0.2)
+        XCTAssertTrue(waitUntil { box.isHittable && !send.isHittable }, "\(box.frame) \(send.frame)")
+        box.tap()
+        XCTAssertTrue(waitUntil { send.isAboveKeyboard(of: app) }, "\(send.frame)")
+    }
+
+    private var talks: [String] { ["", "b", "c", "d"].map { Hub.conversation + $0 } }
+
     private var terminals: XCUIElementQuery { app.descendants(matching: .any).matching(identifier: "terminal") }
 
     private func type(_ text: String, into session: String) {
@@ -38,7 +67,21 @@ import XCTest
     }
 }
 
+@MainActor extension XCUIElement {
+    fileprivate func isAboveKeyboard(of app: XCUIApplication) -> Bool {
+        let keyboard = app.keyboards.firstMatch
+        return keyboard.isHittable && frame.maxY <= keyboard.frame.minY && isHittable
+    }
+}
+
 @MainActor extension XCTestCase {
+    /// Where the keyboard covers half of an iPad.
+    fileprivate func turnToLandscape() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+    }
+
     /// Unfolds a Duo until the test ends, and skips on an iPhone.
     func makeWide() throws {
         if let hinge = XCUIDevice.shared.hinge {

@@ -38,4 +38,10 @@ import Testing
         #expect(it.tileSize.height == 230)
         #expect(!layout(6, 1194, 834).scrolls)
     }
+
+    @Test func theBottomOfATile() {
+        let layout = tileLayout(count: 5, in: CGSize(width: 950, height: 708), maxColumns: 3, minTileHeight: 100)
+        #expect(layout.tileSize.height == 349)
+        #expect((0..<5).map(layout.bottom) == [349, 349, 349, 708, 708])
+    }
 }

@@ -374,7 +374,7 @@ import TestSupport
         func height(_ open: [PaneRef]) -> CGFloat {
             for ref in [talk, shell] where !open.contains(ref) { workspace.close(ref) }
             for ref in open { workspace.openSession(ref) }
-            return GridView(app: app, workspace: workspace, spaceBelowActive: .constant(0)).minTileHeight
+            return GridView(app: app, workspace: workspace, lift: 0).minTileHeight
         }
         for (terminal, conversation) in [(8.0, 24.0), (24.0, 11.0)] {
             app.settings.fontSize = terminal
