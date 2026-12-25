@@ -10,7 +10,13 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version: "1.26" }
       - name: Unit tests (all modules)
-        run: go test ./shared/... ./agent/... ./hubd/...
+        shell: bash
+        # An annotation can be read without logging in, the log can not.
+        run: |
+          go test ./shared/... ./agent/... ./hubd/... 2>&1 | tee test.log || {
+            echo "::error title=Failed tests::$(grep -E -A12 '^ *--- FAIL|^panic:|^FAIL' test.log | head -c 3500 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+            exit 1
+          }
       - name: Static build check (CGO_ENABLED=0)
         run: |
           CGO_ENABLED=0 go build ./agent/... ./hubd/...
