@@ -22,7 +22,7 @@ public struct AgentMonScene: Scene {
             .windowStyle(.hiddenTitleBar)
             .defaultSize(width: 1440, height: 900)
             .commands { MenuCommands() }
-            SwiftUI.Settings { SettingsForm(app: app).frame(width: 440) }
+            SwiftUI.Settings { NavigationStack { SettingsForm(app: app) }.frame(width: 440) }
         #else
             WindowGroup { RootView() }
                 .commands { MenuCommands() }

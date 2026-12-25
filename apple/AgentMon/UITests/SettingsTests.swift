@@ -29,6 +29,15 @@ import XCTest
         XCTAssertTrue(waitUntil { size.label == before })
     }
 
+    func testLicences() {
+        app.launchSignedIn()
+        openSettings()
+        let row = app.buttons["Licences"]
+        for _ in 1...3 where !row.exists || !row.isHittable { app.swipeUp() }
+        row.tap()
+        XCTAssertTrue(app.text("# Third-party notices").waitForExistence(timeout: 5))
+    }
+
     func testMenuShortcuts() throws {
         app.launchSignedIn()
         // An iPhone simulator takes no letters from a hardware keyboard.

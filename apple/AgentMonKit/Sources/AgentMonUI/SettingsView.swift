@@ -31,9 +31,33 @@ struct SettingsForm: View {
                     Button("Sign out", role: .destructive) { Task { await app.signOut() } }
                 }
             }
+            Section { NavigationLink("Licences") { LicencesPage(text: notices) } }
         }
         .formStyle(.grouped)
         .preferredColorScheme(.dark)
+    }
+}
+
+private let notices: String = {
+    guard let file = Bundle.main.url(forResource: "THIRD_PARTY_NOTICES", withExtension: "md"),
+        let text = try? String(contentsOf: file, encoding: .utf8)
+    else { return "The licences are missing from this copy of the app." }
+    return text
+}()
+
+struct LicencesPage: View {
+    let text: String
+    /// `SelectableText` needs one, and the Mac's settings window has none.
+    @State private var links = InputRouter()
+
+    var body: some View {
+        ScrollView {
+            SelectableText(text: TextLook(size: 13).plain(text), fills: true)
+                .padding(16)
+        }
+        .navigationTitle("Licences")
+        .preferredColorScheme(.dark)
+        .environment(links)
     }
 }
 
