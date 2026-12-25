@@ -167,6 +167,18 @@ private let phone = GridSize(cols: 50, rows: 40)
         #expect(!line.sizes.isBorrowable)
     }
 
+    @Test func aPaneThatLosesARowToABorderIsStillHeldAfterTurning() {
+        var line = Timeline(wanted: phone, pane: mac)
+        line.report(mac, sizedBy: 1)
+        line.borrow()
+        #expect(line.send() == phone)
+        line.report(GridSize(cols: phone.cols, rows: phone.rows - 1), sizedBy: 2)
+        line.sizes.wanted = GridSize(cols: 100, rows: 20)
+        #expect(line.send() == GridSize(cols: 100, rows: 20))
+        line.claim()
+        #expect(line.borrows() == false)
+    }
+
     @Test func staleReportIgnored() {
         var line = Timeline(wanted: phone)
         line.report(mac, sizedBy: 0)

@@ -49,11 +49,12 @@ import XCTest
         for (session, (name, tap)) in zip(sessions, ways) {
             let other = try OtherDevice(session: session)
             let terminal = app.terminal(of: session)
-            let fitting = terminal.frame.size
+            let own = other.size, fitting = terminal.frame.size
+            XCTAssertNotNil(own, name)
             try other.take("200x50")
             XCTAssertTrue(waitUntil(timeout: 12) { terminal.frame.size != fitting }, name)
             tap(terminal)
-            XCTAssertTrue(waitUntil(timeout: 10) { other.size != "200x50" }, name)
+            XCTAssertTrue(waitUntil(timeout: 10) { other.size == own }, name)
         }
     }
 }

@@ -42,11 +42,6 @@ public struct SizeNegotiator: Equatable, Sendable {
     /// Another device has made it a size that does not fit here.
     public var isBorrowable: Bool {
         guard mayResize, standing == .theirs, let pane, let wanted else { return false }
-        // tmux takes a row for `pane-border-status` and some columns for `pane-scrollbars`.
-        // Such a pane never has the size sent, however often that is sent again.
-        if wanted == sent, (0...5).contains(wanted.cols - pane.cols), (0...1).contains(wanted.rows - pane.rows) {
-            return false
-        }
         // Also covers this device's own dropped connection, which the hub counts
         // for up to a minute: its size is still the one wanted here.
         return pane != wanted
@@ -73,7 +68,11 @@ public struct SizeNegotiator: Equatable, Sendable {
     public mutating func reported(pane: GridSize?, sizedBy: Int, requestedAt: Date) {
         guard requestedAt >= changedAt else { return }
         let others = sizedBy - (sent == nil ? 0 : 1)
-        let isHeldHere = sent != nil && pane == sent
+        // tmux takes a row for `pane-border-status` and some columns for `pane-scrollbars`.
+        let isHeldHere =
+            if let sent, let pane {
+                (0...5).contains(sent.cols - pane.cols) && (0...1).contains(sent.rows - pane.rows)
+            } else { false }
         self.pane = pane
         standing = pane == nil || others <= 0 || isHeldHere ? .ours : .theirs
         if standing == .ours, claimed == .waiting { claimed = .none }

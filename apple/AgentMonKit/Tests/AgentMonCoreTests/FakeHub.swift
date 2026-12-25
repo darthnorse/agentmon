@@ -68,8 +68,7 @@ final class FakeHub: Sendable {
         self.connections = connections
         let journal = Journal(answers)
         self.journal = journal
-        let hold: @Sendable (@escaping @Sendable () -> Void) -> Void = { [held] answer in held.add(answer) }
-        listener.newConnectionHandler = { connection in
+        listener.newConnectionHandler = { [held] connection in
             connection.start(queue: queue)
             FakeConnection.readHead(connection) { request in
                 @Sendable func refuse(_ status: Int) {
@@ -81,7 +80,7 @@ final class FakeHub: Sendable {
                 case .refuse(let status): refuse(status)
                 case .ignore: break
                 case .accept: accept()
-                case .hold(let status): hold { if let status { refuse(status) } else { accept() } }
+                case .hold(let status): held.add { if let status { refuse(status) } else { accept() } }
                 }
             }
         }
