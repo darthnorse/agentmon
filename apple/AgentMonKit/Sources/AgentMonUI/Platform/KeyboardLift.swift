@@ -45,9 +45,12 @@ struct WindowSpace<Content: View>: View {
         let isBehindBar = workspace.showsOneConversation
         KeyboardLifted(isClipped: !isBehindBar) { lift in
             GeometryReader { space in
-                content(lift, isBehindBar ? space.safeAreaInsets.top : 0)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .ignoresSafeArea(.container, edges: isBehindBar ? .top : [])
+                // A split view gives no room at first, and tiles laid out in that stay narrow.
+                if space.size.width > 0 {
+                    content(lift, isBehindBar ? space.safeAreaInsets.top : 0)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .ignoresSafeArea(.container, edges: isBehindBar ? .top : [])
+                }
             }
         }
     }

@@ -29,6 +29,23 @@ import XCTest
         XCTAssertEqual(terminals.count, tiles - 1)
     }
 
+    func testWindowsThatWereOpenHaveTheirPlacesAfterARestart() throws {
+        continueAfterFailure = false
+        try makeWide()
+        app.launchSignedIn()
+        let open = talks.prefix(2)
+        for talk in open { app.openConversation(talk) }
+        func places() -> [CGRect] { open.map { app.window(of: $0).exists ? app.window(of: $0).frame : .zero } }
+        XCTAssertTrue(waitUntil { places().allSatisfy { $0.width > 300 } }, "\(places())")
+        let before = places()
+
+        let panes = try XCTUnwrap(app.launchArguments.firstIndex(of: "-openPanes"))
+        app.launchArguments.removeSubrange(panes...panes + 1)
+        app.launch()
+        XCTAssertTrue(app.window(of: talks[0]).waitForExistence(timeout: 10))
+        XCTAssertTrue(waitUntil { places() == before }, "\(places()) \(before)")
+    }
+
     func testTheLastOfFourWindowsRisesAboveTheKeyboardAtOnce() throws {
         continueAfterFailure = false
         try turnToLandscape()
