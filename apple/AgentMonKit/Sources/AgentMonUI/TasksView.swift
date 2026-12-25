@@ -172,7 +172,8 @@ struct TaskDetails: View {
 
     private var small: TextLook { TextLook(size: look.size - 1) }
     private var isRunning: Bool { task.state == .running }
-    /// While a task is being stopped, a refusal with its id is about that.
+    /// Not while the task is being stopped: the refusal of that would count as one of the
+    /// output.
     private var asksForOutput: Bool {
         task.kind == .shell && session.phase == .live && !session.stopping.contains(task.id)
     }

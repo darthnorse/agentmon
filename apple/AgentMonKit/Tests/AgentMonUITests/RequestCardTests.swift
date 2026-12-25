@@ -360,6 +360,47 @@ import TestSupport
             #expect(choices == ["one allow"], "the next one has to be read first")
         }
 
+        private func showConversation(_ status: ConversationState.Status, _ items: [Item]) async throws {
+            screen.show(MessageList(session: session, fontSize: 15).environment(router))
+            screen.orderBack()
+            tell(status, items)
+            try await screen.rests()
+        }
+
+        private func tell(_ status: ConversationState.Status, _ items: [Item]?) {
+            session.role = .active
+            let task = ConversationState.Task(id: "t", kind: .shell, title: "Serve", started: 0, state: .running)
+            connection.onEvent?(
+                .message(
+                    .state(
+                        ConversationState(
+                            agent: "claude", id: "a", model: "m", mode: "plan", status: status, endedBecause: "", models: [],
+                            modes: [], commands: [], tasks: [task]), items: items, earlier: false)))
+        }
+
+        @Test func theListOfTasksClosesForANewRequest() async throws {
+            defer { screen.close() }
+            try await showConversation(.working, [Item(id: "m", kind: .text, text: "Hello")])
+            press("Working · 1 running task")
+            try await eventually { self.screen.popover != nil }
+            connection.onEvent?(.message(.item(command("r"))))
+            tell(.waiting, nil)
+            try await eventually { self.screen.popover == nil }
+        }
+
+        @Test func commandReturnAllowsNothingUnderTheListOfTasks() async throws {
+            let workspace = try serve()
+            defer { withExtendedLifetime(workspace) { screen.close() } }
+            try await showConversation(.waiting, [command("r")])
+            try await eventually { self.works("Allow r") }
+            press("1 running task")
+            try await eventually { self.screen.popover != nil }
+            try await screen.rests()
+            _ = screen.pressCommandReturn()
+            #expect(choices == [])
+            #expect(screen.popover != nil)
+        }
+
         @Test func commandReturnAllowsNothingDangerousOrInAnotherWindow() async throws {
             let workspace = try serve()
             try await show([dangerous])

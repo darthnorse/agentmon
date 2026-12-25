@@ -485,6 +485,32 @@ import TestSupport
         #expect(it.session.refusal == nil)
     }
 
+    @Test func anOutputRefusedAfterStopWasPressedIsNoRefusedStop() async throws {
+        let it = Fixture()
+        it.receive(.state(state(tasks: [task("b1", .running)]), items: nil, earlier: false))
+        async let output = it.session.output(of: "b1")
+        try await eventually { it.connection.sent.count == 1 }
+        it.session.stopTask("b1")
+        it.receive(.refused(id: "b1", reason: "There is no output to show."))
+        #expect(await output == nil)
+        #expect(it.session.stopping == ["b1"])
+        #expect(it.session.refusal == nil)
+        it.receive(.refused(id: "b1", reason: "Broken pipe"))
+        #expect(it.session.stopping == [])
+        #expect(it.session.refusal?.reason == "Broken pipe")
+    }
+
+    @Test func anOutputRefusedAfterARestartIsNoRefusalToShow() async throws {
+        let it = Fixture()
+        it.receive(.state(state(tasks: [task("b1", .running)]), items: nil, earlier: false))
+        async let output = it.session.output(of: "b1")
+        try await eventually { it.connection.sent.count == 1 }
+        it.receive(.state(state(), items: nil, earlier: false))
+        it.receive(.refused(id: "b1", reason: "There is no output to show."))
+        #expect(await output == nil)
+        #expect(it.session.refusal == nil)
+    }
+
     /// With Codex a task has the id of its command's step.
     @Test func aStepOfATaskThatCannotBeOpenedSaysWhy() async throws {
         let it = Fixture()
@@ -611,7 +637,8 @@ import TestSupport
         async let whole = it.session.loadWhole("a")
         async let output = it.session.output(of: "a")
         try await eventually { it.connection.sent.count == 2 }
-        it.emit(event)
+        // The host refuses each of the two.
+        for _ in 1...2 { it.emit(event) }
         #expect(await whole == nil)
         #expect(await output == nil)
         #expect(ContinuousClock.now - start < .seconds(5))

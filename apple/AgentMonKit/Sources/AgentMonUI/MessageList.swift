@@ -45,6 +45,8 @@ struct MessageList: View {
                         TasksView(session: session, look: look).onDisappear { router.focusActive() }
                     }
             }
+            .environment(\.isListCovered, showsTasks)
+            .onChange(of: session.waiting.last?.id) { if $1 != nil { showsTasks = false } }
     }
 
     private var list: some View {

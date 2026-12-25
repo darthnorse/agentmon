@@ -315,11 +315,13 @@ import Observation
             loadingBefore = nil
             return
         }
+        // The host answers in turn, and nobody asks for the output of a task after stopping it.
+        let output = OutgoingMessage(.output, id: id)
+        if asking[output] != nil { return settle(output, with: nil) }
         let wasOpened = asking[OutgoingMessage(.open, id: id)] != nil
         settle(OutgoingMessage(.open, id: id), with: nil)
-        settle(OutgoingMessage(.output, id: id), with: nil)
-        // Of a task it was only asked for the output, unless it is being stopped.
-        // With Codex a step that was opened can have the same id.
+        // Of a task that ended before it could be stopped, or an answer nobody waits for any
+        // more. With Codex a step that was opened can have the id of a task.
         if stopping.remove(id) == nil, !wasOpened, state?.tasks.contains(where: { $0.id == id }) == true { return }
         let outcome = index(of: id).flatMap { items[$0].request?.outcome }
         refusal = Refusal(id: id, reason: outcome == nil || outcome == "cancelled" ? reason : "Already answered")
