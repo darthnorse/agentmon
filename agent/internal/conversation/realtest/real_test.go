@@ -251,7 +251,7 @@ func (k *talk) asked() bool {
 
 func reply(t *testing.T, program string) {
 	k := begin(t, program, false)
-	k.Say("Write the numbers from 1 to 80 as English words, one on each line, and nothing else.")
+	k.Say("Without any tool or command, reply with the numbers from 1 to 80 as English words, one on each line, and nothing else.")
 	var part string
 	k.Until("a part of the reply", func() bool {
 		for _, item := range k.Items {
