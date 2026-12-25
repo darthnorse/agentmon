@@ -103,7 +103,9 @@ import XCTest
         XCTAssertEqual(app.terminal.frame.height, size.height, accuracy: 0.01)
         XCTAssertEqual(app.terminal.frame.width, size.width, accuracy: 0.01)
         app.scrollToRow(talks[3])
-        XCTAssertTrue(app.row(talks[3]).isAboveKeyboard(of: app))
+        XCTAssertTrue(
+            app.row(talks[3]).isAboveKeyboard(of: app),
+            "\(app.row(talks[3]).frame) \(app.keyboards.firstMatch.frame) \(app.otherElements["Sessions"].firstMatch.frame)")
         app.window(of: talks[0]).coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.3)).tap()
         XCTAssertTrue(waitUntil { !app.isSidebarOpen }, "a tap beside it closes it")
 

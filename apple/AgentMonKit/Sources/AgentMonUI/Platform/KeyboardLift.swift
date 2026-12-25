@@ -155,7 +155,10 @@ struct LiftedForActive: ViewModifier {
 
         private func update(_ note: Notification?) {
             guard let window else { return }
-            let container = window.screen.coordinateSpace.convert(bounds, from: self)
+            // As wide as the window: a sidebar that slides in is still beside the screen here.
+            let inWindow = convert(bounds, to: window)
+            let container = window.screen.coordinateSpace.convert(
+                CGRect(x: 0, y: inWindow.minY, width: window.bounds.width, height: inWindow.height), from: window)
             let next = keyboardLift(container: container, keyboard: Self.keyboard)
             guard next != lift else { return }
             lift = next

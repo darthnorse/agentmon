@@ -77,5 +77,19 @@
             root.view.addSubview(sidebar.view)
             try await eventually { self.lifts.sidebar == 300 }
         }
+
+        @Test func aSidebarThatSlidesInFromBesideTheScreenKnowsTheKeyboard() async throws {
+            lifts.hasSidebar = true
+            let sidebar = UIHostingController(rootView: Screen(lifts: lifts))
+            let root = UIViewController()
+            window.rootViewController = root
+            window.isHidden = false
+            sidebar.view.frame = CGRect(x: -320, y: 0, width: 320, height: 800)
+            root.view.addSubview(sidebar.view)
+            try await eventually { self.lifts.sidebar == 0 }
+            showKeyboard(height: 300)
+            sidebar.view.frame.origin.x = 0
+            try await eventually { self.lifts.sidebar == 300 }
+        }
     }
 #endif
