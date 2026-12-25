@@ -102,6 +102,8 @@ public struct ConversationState: Decodable, Hashable, Sendable {
     public let modes: [Mode]
     public let commands: [Command]
     public let tasks: [Task]
+    /// How much of the plan is used. Nil if unknown.
+    public var limits: [Limit]?
 
     public struct Model: Decodable, Hashable, Sendable, Identifiable {
         public let id, name, detail: String
@@ -112,6 +114,20 @@ public struct ConversationState: Decodable, Hashable, Sendable {
     public struct Mode: Decodable, Hashable, Sendable, Identifiable {
         public let id, name: String
         public let unsafe: Bool
+    }
+
+    public struct Limit: Decodable, Hashable, Sendable {
+        public enum Window: String, Word {
+            case week, unknown
+            case fiveHours = "five_hour"
+            static let other = unknown
+        }
+
+        public let window: Window
+        /// In percent.
+        public let used: Int
+        /// In unix seconds.
+        public let resets: Int
     }
 
     /// A command or a helper that runs in the background.

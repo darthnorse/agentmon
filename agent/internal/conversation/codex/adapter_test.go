@@ -39,10 +39,10 @@ func standinWithLog(t *testing.T, s conversation.Start) app {
 }
 
 // begins is a program up to where it waits for the user, with thread t1. Our
-// requests are numbered, so the first turn/start has id 5.
+// requests are numbered, so the first turn/start has id 6.
 var begins = `read initialize; echo '{"id":1,"result":{}}'; read initialized
 read thread; echo '{"id":2,"result":{"thread":{"id":"t1"},"model":"big","cwd":"/work","approvalPolicy":"on-request","sandbox":{"type":"workspaceWrite"},"reasoningEffort":"high"}}'
-read models; read skills
+read models; read skills; read limits
 ` + conversationtest.WhenConnected
 
 const turnBegins = `{"method":"turn/started","params":{"threadId":"t1","turn":{"id":"u1"}}}`
@@ -209,20 +209,20 @@ func TestAMessageWhileCodexWorksSteersTheTurn(t *testing.T) {
 func steering(t *testing.T, answer string, after string) app {
 	t.Helper()
 	return open(t, conversationtest.Script(t, begins+says(turnBegins)+`read message; echo "$message" >log
-echo '{"id":5,`+answer+`}'
+echo '{"id":6,`+answer+`}'
 `+after+`exec cat >>log`), conversation.Start{})
 }
 
 func TestAMessageForATurnThatHasJustEnded(t *testing.T) {
 	for _, why := range []string{"no active turn to steer", "expected active turn id `u1` but found `u2`"} {
 		a := steering(t, `"error":{"code":-32600,"message":"`+why+`"}`,
-			`read message; echo "$message" >>log; echo '{"id":6,"result":{"turn":{"id":"u2"}}}'`+"\n")
+			`read message; echo "$message" >>log; echo '{"id":7,"result":{"turn":{"id":"u2"}}}'`+"\n")
 		a.UntilStatus("idle", "working")
 		id := a.Say("hello")
 		message := `"clientUserMessageId":"` + id + `","input":[{"text":"hello","text_elements":[],"type":"text"}],"threadId":"t1"}}`
 		a.checkTold("clientUserMessageId",
-			`{"id":5,"method":"turn/steer","params":{"clientUserMessageId":"`+id+`","expectedTurnId":"u1","input":[{"text":"hello","text_elements":[],"type":"text"}],"threadId":"t1"}}`,
-			`{"id":6,"method":"turn/start","params":{`+message)
+			`{"id":6,"method":"turn/steer","params":{"clientUserMessageId":"`+id+`","expectedTurnId":"u1","input":[{"text":"hello","text_elements":[],"type":"text"}],"threadId":"t1"}}`,
+			`{"id":7,"method":"turn/start","params":{`+message)
 		a.Check("user (unread) hello")
 	}
 }
@@ -249,7 +249,7 @@ func TestAMessageThatTheEndOfTheTurnCutOff(t *testing.T) {
 	a.Check("user (unread) hello", "notice Stopped")
 
 	a = open(t, conversationtest.Script(t, begins+`read message
-echo '{"id":5,"result":{"turn":{"id":"u1"}}}'
+echo '{"id":6,"result":{"turn":{"id":"u1"}}}'
 `+says(turnBegins, turnEnds("interrupted"))+"exec cat >log"), conversation.Start{})
 	a.Say("hello")
 	a.UntilStatus("idle", "working", "idle")
@@ -263,7 +263,7 @@ echo '{"id":5,"result":{"turn":{"id":"u1"}}}'
 
 func TestAStoppedMessageCanBeRefusedLater(t *testing.T) {
 	a := steering(t, `"result":{"turnId":"u1"}`, says(turnEnds("interrupted"))+
-		`read message; echo '{"id":6,"error":{"code":-32600,"message":"The limit is reached"}}'`+"\n")
+		`read message; echo '{"id":7,"error":{"code":-32600,"message":"The limit is reached"}}'`+"\n")
 	a.UntilStatus("idle", "working")
 	a.Say("hello")
 	a.Until("the notice", func() bool {
@@ -284,7 +284,7 @@ func TestStopEndsTheCommandsOfThisTurnOnly(t *testing.T) {
 		strings.ReplaceAll(itemIs("completed", strings.Replace(serving("c3", `"103"`), "inProgress", "completed", 1)), "u1", "u2"),
 		strings.ReplaceAll(itemIs("started", serving("c4", "null")), "u1", "u2"),
 	)+`read stop; echo "$stop" >log
-read list; echo '{"id":6,"result":{"data":[{"itemId":"c0","processId":"100"},{"itemId":"c1","processId":"101"},{"itemId":"c4","processId":"104"}],"nextCursor":null}}'
+read list; echo '{"id":7,"result":{"data":[{"itemId":"c0","processId":"100"},{"itemId":"c1","processId":"101"},{"itemId":"c4","processId":"104"}],"nextCursor":null}}'
 `+says(
 		strings.ReplaceAll(itemIs("started", serving("c5", `"105"`)), "u1", "u2"),
 		strings.ReplaceAll(turnEnds("interrupted"), "u1", "u2"),
@@ -445,7 +445,7 @@ echo '{"method":"item/started","params":{"threadId":"t1","turnId":"u2","item":{"
 `
 	}
 	a := open(t, conversationtest.Script(t, begins+before+`read message; echo "$message" >log
-`+conversationtest.WaitFor("go")+`echo '{"id":5,`+answer+`}'
+`+conversationtest.WaitFor("go")+`echo '{"id":6,`+answer+`}'
 `+took+`exec cat >>log`), conversation.Start{Mode: "plan"})
 	a.adapter.patience = 50 * time.Millisecond
 	return a
@@ -749,7 +749,7 @@ func TestAChangeWhileCodexWorks(t *testing.T) {
 }
 
 func TestARefusedTurnKeepsTheChange(t *testing.T) {
-	a := open(t, conversationtest.Script(t, begins+`read message; echo '{"id":5,"error":{"code":-32600,"message":"not now"}}'; exec cat >log`), conversation.Start{})
+	a := open(t, conversationtest.Script(t, begins+`read message; echo '{"id":6,"error":{"code":-32600,"message":"not now"}}'; exec cat >log`), conversation.Start{})
 	a.adapter.c.Update(func(s *conversation.State) { s.Models = []conversation.Model{{ID: "big", Efforts: []string{"low"}}} })
 	a.Tell(conversation.FromApp{T: "effort", Value: "low"})
 	a.Tell(conversation.FromApp{T: "mode", Value: "never/danger-full-access"})

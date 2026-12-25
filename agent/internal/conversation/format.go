@@ -99,6 +99,18 @@ type Task struct {
 	State    string `json:"state"` // running, done, failed, stopped
 }
 
+const (
+	FiveHours = "five_hour"
+	Week      = "week"
+)
+
+// Limit is how much of the plan is used in one window of time.
+type Limit struct {
+	Window string `json:"window"`
+	Used   int    `json:"used"`   // percent
+	Resets int64  `json:"resets"` // unix seconds
+}
+
 // Start is what a program is started with, and again after it has ended.
 type Start struct {
 	ID     string `json:"id"`
@@ -123,6 +135,7 @@ type State struct {
 	Modes        []Mode    `json:"modes"`
 	Commands     []Command `json:"commands"`
 	Tasks        []Task    `json:"tasks"`
+	Limits       []Limit   `json:"limits,omitempty"` // empty if unknown
 }
 
 // StateMessage has Items and Earlier when it is the first message on a

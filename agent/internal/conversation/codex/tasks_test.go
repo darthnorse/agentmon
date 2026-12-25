@@ -54,8 +54,8 @@ func TestACommandIsATaskOnceCodexGoesOn(t *testing.T) {
 		itemIs("started", serving("c1", `"101"`)), itemIs("started", serving("c2", "null")), itemIs("started", serving("c3", "null")),
 	)+"sleep 1.1\n"+says(itemIs("started", serving("c4", `"104"`)), itemIs("started", serving("c5", `"105"`)))+
 		`answer() { echo '{"id":'$1',"result":{"data":[{"itemId":"c1","processId":"101"},{"itemId":"c2","processId":"102"},{"itemId":"c4","processId":"104"}],"nextCursor":null}}'; }
-read list; answer 5; read list; answer 6
-read stop; read list; answer 8
+read list; answer 6; read list; answer 7
+read stop; read list; answer 9
 `+says(turnEnds("interrupted"))+"exec cat >log"), conversation.Start{})
 	running := func() (titles []string) {
 		for _, task := range a.State.Tasks {
@@ -78,7 +78,7 @@ read stop; read list; answer 8
 
 func TestACommandThatNeverRanIsNotAskedAbout(t *testing.T) {
 	a := open(t, conversationtest.Script(t, begins+says(turnBegins, itemIs("started", serving("c1", "null")))+
-		`read stop; read list; echo '{"id":6,"result":{"data":[]}}'
+		`read stop; read list; echo '{"id":7,"result":{"data":[]}}'
 `+says(turnEnds("interrupted"))+"sleep 1.1\n"+says(inU2(turnBegins), inU2(itemIs("started", serving("c2", `"102"`))))+"exec cat >log"), conversation.Start{})
 	a.Until("the command", func() bool { return len(a.Items) == 1 })
 	a.Tell(conversation.FromApp{T: "stop"})
@@ -91,8 +91,8 @@ func TestACommandThatNeverRanIsNotAskedAbout(t *testing.T) {
 
 func TestATaskThatCodexDoesNotStop(t *testing.T) {
 	for _, c := range []struct{ answer, refused, state string }{
-		{`echo '{"id":5,"result":{"terminated":false}}'`, "Codex could not stop this task.", "failed"},
-		{`echo '{"id":5,"error":{"code":-32600,"message":"not now"}}'`, "not now", "failed"},
+		{`echo '{"id":6,"result":{"terminated":false}}'`, "Codex could not stop this task.", "failed"},
+		{`echo '{"id":6,"error":{"code":-32600,"message":"not now"}}'`, "not now", "failed"},
 		{"", errNoAnswer.Error(), "stopped"},
 	} {
 		a := open(t, conversationtest.Script(t, begins+says(turnBegins, itemIs("started", serving("c1", `"101"`)), turnEnds("completed"))+
@@ -112,7 +112,7 @@ func TestATaskThatCodexDoesNotStop(t *testing.T) {
 func TestAStoppedTaskThatEndsBeforeTheAnswer(t *testing.T) {
 	a := open(t, conversationtest.Script(t, begins+says(turnBegins, itemIs("started", serving("c1", `"101"`)), turnEnds("completed"))+
 		"read terminate\n"+says(itemIs("completed", strings.Replace(serving("c1", `"101"`), "inProgress", "failed", 1)))+
-		`echo '{"id":5,"result":{"terminated":true}}'; exec cat >/dev/null`), conversation.Start{})
+		`echo '{"id":6,"result":{"terminated":true}}'; exec cat >/dev/null`), conversation.Start{})
 	a.UntilTask("serve c1", "running")
 	a.Tell(conversation.FromApp{T: "stopTask", ID: "c1"})
 	a.UntilTask("serve c1", "running", "stopped")

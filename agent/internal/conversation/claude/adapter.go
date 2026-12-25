@@ -406,5 +406,5 @@ func (r *run) turnEnded(m message) {
 		r.asked.Turn(conversation.StatusDone)
 	}
 	r.writing, r.failed = "", false
-	go r.readEffort(time.Second)
+	go r.readWhatChanges(time.Second)
 }

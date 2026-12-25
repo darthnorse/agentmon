@@ -153,7 +153,9 @@ func (k *talk) connect(t *testing.T) {
 func (k *talk) choose(what, value string) {
 	k.T.Helper()
 	k.Tell(conversation.FromApp{T: what, Value: value})
-	k.Until("the "+what, func() bool { return map[string]string{"model": k.State.Model, "mode": k.State.Mode, "effort": k.State.Effort}[what] == value })
+	k.Until("the "+what, func() bool {
+		return map[string]string{"model": k.State.Model, "mode": k.State.Mode, "effort": k.State.Effort}[what] == value
+	})
 }
 
 // history are the files in which a program keeps a conversation.
@@ -196,6 +198,10 @@ func TestConversations(t *testing.T) {
 	if _, err := os.Stat(ours); os.IsNotExist(err) {
 		t.Cleanup(func() {
 			os.Remove(filepath.Join(ours, "conversations"))
+			files, _ := filepath.Glob(filepath.Join(ours, "claude-usage*.json"))
+			for _, file := range files {
+				os.Remove(file)
+			}
 			os.Remove(ours)
 		})
 	}
@@ -215,6 +221,7 @@ func TestConversations(t *testing.T) {
 				"clear":                     cleared,
 				"mode and model":            modeAndModel,
 				"effort of Claude":          effortOfClaude,
+				"usage of the plan":         usage,
 				"terminal and back":         terminalAndBack,
 			} {
 				t.Run(name, func(t *testing.T) { check(t, program) })
@@ -584,6 +591,19 @@ func effortOfClaude(t *testing.T, program string) {
 	k.choose("model", "opus")
 	k.Until("an effort", func() bool { return k.State.Effort != "" })
 	t.Logf("effort of opus: %s", k.Now().Effort)
+}
+
+// usage has a turn first, as another check may be the one that asks for it.
+func usage(t *testing.T, program string) {
+	k := begin(t, program, false)
+	k.Say("Reply with ok only.")
+	k.ended(1)
+	k.Until("the usage of the week", func() bool {
+		return slices.ContainsFunc(k.State.Limits, func(l conversation.Limit) bool {
+			return l.Window == conversation.Week && l.Resets > time.Now().Unix()
+		})
+	})
+	t.Logf("limits: %+v", k.Now().Limits)
 }
 
 // screen waits until the terminal shows this pattern.

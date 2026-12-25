@@ -161,6 +161,15 @@ func (r *run) askWhatCanBeChosen(folder string, patience time.Duration) {
 	})
 }
 
+// readLimits gets no answer with an API key.
+func (r *run) readLimits(patience time.Duration) {
+	r.post(patience, "account/rateLimits/read", map[string]any{}, func(result json.RawMessage, _ error) {
+		var p params
+		json.Unmarshal(result, &p)
+		r.limited(p.Limits)
+	})
+}
+
 type pastTurn struct {
 	turn
 	Items []item `json:"items"`

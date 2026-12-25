@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -128,6 +129,14 @@ func (c *codex) request(method string, p message) (any, error) {
 			message{"id": "big", "model": "codex-big", "displayName": "Big", "description": "For hard work", "hidden": false, "isDefault": true, "supportedReasoningEfforts": efforts("low", "medium", "high", "ultra", "persistent")},
 			message{"id": "small", "model": "codex-small", "displayName": "Small", "description": "For quick answers", "hidden": false, "isDefault": false, "supportedReasoningEfforts": efforts("low", "medium")},
 			message{"id": "old", "model": "codex-old", "displayName": "Old", "description": "Not offered", "hidden": true, "isDefault": false},
+		}}, nil
+	case "account/rateLimits/read":
+		if os.Getenv("STANDIN_NO_PLAN") != "" {
+			return nil, errors.New("chatgpt authentication required to read rate limits")
+		}
+		return message{"rateLimits": message{"limitId": "codex", "planType": "standin-plan",
+			"primary":   message{"usedPercent": 61, "windowDurationMins": 10080, "resetsAt": resets(76 * time.Hour).Unix()},
+			"secondary": message{"usedPercent": 12, "windowDurationMins": 300, "resetsAt": resets(3 * time.Hour).Unix()},
 		}}, nil
 	case "skills/list":
 		return message{"data": []any{message{"cwd": c.folder, "errors": []any{}, "skills": []any{

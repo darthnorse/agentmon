@@ -107,7 +107,7 @@ func TestARestartKeepsTheRepliesOfAThreadThatIsNotKeptInPages(t *testing.T) {
 read thread; echo '{"id":2,"result":{"thread":{"id":"t1","historyMode":"legacy"},"model":"big"}}'
 [ -e history ] && read turns && cat history && exec cat >/dev/null
 case "$thread" in *thread/resume*) read turns; echo '`+answer(before...)+`'; esac
-read models; read skills; read message
+read models; read skills; read limits; read message
 id=$(echo "$message" | sed 's/.*"clientUserMessageId":"\([^"]*\)".*/\1/')
 user='{"type":"userMessage","id":"item-3","clientId":"'$id'","content":[{"type":"text","text":"hello"}]}'
 echo '`+answer(after...)+`' >history

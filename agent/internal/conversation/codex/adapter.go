@@ -81,6 +81,7 @@ func (a *adapter) Start(ctx context.Context, s conversation.Start) error {
 	}
 	a.run, a.shown = r, true
 	r.askWhatCanBeChosen(a.c.State().Folder, a.patience)
+	r.readLimits(a.patience)
 	return nil
 }
 
@@ -145,6 +146,7 @@ type run struct {
 	tasks
 	settings
 	items
+	limits rateLimits
 }
 
 func (r *run) ended() {
@@ -175,6 +177,7 @@ type params struct {
 	Message   string          `json:"message"`
 	RequestID json.RawMessage `json:"requestId"`
 	Settings  reported        `json:"threadSettings"`
+	Limits    json.RawMessage `json:"rateLimits"`
 }
 
 func (r *run) handle(m message) {
@@ -201,6 +204,8 @@ func (r *run) reports(method string, p params) {
 		r.files[[2]string{p.Thread, p.Item.ID}] = p.Item.Changes
 	case method == "item/fileChange/patchUpdated":
 		r.files[[2]string{p.Thread, p.ItemID}] = p.Changes
+	case method == "account/rateLimits/updated":
+		r.limited(p.Limits)
 	case method == "item/completed":
 		delete(r.files, [2]string{p.Thread, p.Item.ID})
 	case (method == "warning" || method == "guardianWarning") && (p.Thread == "" || p.Thread == r.thread):

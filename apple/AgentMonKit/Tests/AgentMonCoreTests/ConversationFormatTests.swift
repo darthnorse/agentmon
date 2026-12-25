@@ -114,6 +114,18 @@ import Testing
         #expect(older.effort == nil)
     }
 
+    @Test func theUsageOfThePlan() throws {
+        let limits = #""limits":[{"window":"five_hour","used":12,"resets":1000},{"window":"week","used":61,"resets":2000},{"window":"month","used":1,"resets":3000}]"#
+        let text = Sample.firstState.replacing(#""tasks":[]"#, with: #""tasks":[],"# + limits)
+        guard case .state(let state, _, _) = IncomingMessage(text) else { throw NotUnderstood() }
+        #expect(state.limits == [
+            .init(window: .fiveHours, used: 12, resets: 1000), .init(window: .week, used: 61, resets: 2000),
+            .init(window: .unknown, used: 1, resets: 3000),
+        ])
+        guard case .state(let older, _, _) = IncomingMessage(Sample.firstState) else { throw NotUnderstood() }
+        #expect(older.limits == nil)
+    }
+
     @Test func anUnknownOfferIsNone() throws {
         #expect(try item(#"{"t":"item","item":{"id":"1","kind":"notice","text":"a","offer":"restart"}}"#).offer == .restart)
         #expect(try item(#"{"t":"item","item":{"id":"1","kind":"notice","text":"a","offer":"new"}}"#)

@@ -193,6 +193,11 @@ func (r *run) setModel(id string, patience time.Duration) error {
 	return nil
 }
 
+func (r *run) readWhatChanges(patience time.Duration) {
+	r.readEffort(patience)
+	r.readUsage(patience)
+}
+
 // readEffort asks for the effort that Claude applies, which it does not tell by
 // itself. An older Claude refuses, and then it stays as it is.
 func (r *run) readEffort(patience time.Duration) {
@@ -260,7 +265,7 @@ func (r *run) initialize(patience time.Duration) {
 			}
 		})
 		r.inMode(can.Mode)
-		go r.readEffort(patience)
+		go r.readWhatChanges(patience)
 	})
 }
 

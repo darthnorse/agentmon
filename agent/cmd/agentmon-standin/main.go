@@ -355,6 +355,9 @@ func (c *claude) exit(code int) {
 	os.Exit(code)
 }
 
+// resets is the same for a while, as with the real programs.
+func resets(in time.Duration) time.Time { return time.Now().UTC().Add(in).Truncate(time.Hour) }
+
 func value(args []string, name string) string {
 	if i := slices.Index(args, name); i >= 0 && i+1 < len(args) {
 		return args[i+1]
@@ -522,6 +525,15 @@ func (c *claude) control(id string, request message) {
 			effort = nil // it has none
 		}
 		response["response"] = message{"effective": message{}, "sources": []any{}, "applied": message{"model": c.model, "effort": effort}}
+	case "get_usage":
+		if os.Getenv("STANDIN_NO_PLAN") != "" {
+			response["response"] = message{"rate_limits_available": false, "rate_limits": nil}
+			break
+		}
+		response["response"] = message{"rate_limits_available": true, "rate_limits": message{
+			"five_hour": message{"utilization": 12.4, "resets_at": resets(3 * time.Hour).Format(time.RFC3339Nano)},
+			"seven_day": message{"utilization": 61, "resets_at": resets(76 * time.Hour).Format(time.RFC3339Nano)},
+		}}
 	case "stop_task":
 		i := slices.IndexFunc(c.tasks, func(t task) bool { return t.ID == request["task_id"] })
 		if i < 0 {

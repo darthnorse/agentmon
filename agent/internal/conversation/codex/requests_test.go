@@ -473,7 +473,7 @@ func TestATurnThatEndsBeforeTheCardThatBeganItIsSettled(t *testing.T) {
 		{"message instead of a question's answer", why, "refused", func(a app, _ string) { a.Say("No") }},
 	} {
 		a := open(t, conversationtest.Script(t, begins+says(turnBegins, itemIs("completed", c.item), turnEnds("completed"))+
-			"read message\n"+says(inU2(turnBegins), inU2(turnEnds("completed")), `{"id":5,"result":{"turn":{"id":"u2"}}}`)+
+			"read message\n"+says(inU2(turnBegins), inU2(turnEnds("completed")), `{"id":6,"result":{"turn":{"id":"u2"}}}`)+
 			"exec cat >log"), conversation.Start{})
 		id, _ := a.Request()
 		a.untilTurnEnds()
@@ -490,7 +490,7 @@ func TestATurnThatEndsBeforeTheCardThatBeganItIsSettled(t *testing.T) {
 func TestATurnThatEndsWhileARefusedAnswerWaitsAgain(t *testing.T) {
 	for _, late := range []bool{false, true} {
 		a := open(t, conversationtest.Script(t, begins+says(turnBegins, itemIs("completed", aPlan), turnEnds("completed"))+
-			"read message\n"+conversationtest.WaitFor("go")+says(`{"id":5,"error":{"code":-32600,"message":"not now"}}`)+
+			"read message\n"+conversationtest.WaitFor("go")+says(`{"id":6,"error":{"code":-32600,"message":"not now"}}`)+
 			conversationtest.WaitFor("refused")+says(inU2(turnBegins), inU2(turnEnds("completed")), `{"method":"warning","params":{"threadId":"t1","message":"After it"}}`)+
 			"exec cat >log"), conversation.Start{})
 		id, _ := a.Request()
@@ -554,7 +554,7 @@ func TestAPlanOfAStoppedTurnIsNotOffered(t *testing.T) {
 
 func TestAPlanThatCodexDoesNotStartOn(t *testing.T) {
 	a := open(t, conversationtest.Script(t, begins+says(turnBegins, itemIs("completed", `{"type":"plan","id":"u1-plan","text":"Do it"}`), turnEnds("completed"))+
-		`read message; echo '{"id":5,"error":{"code":-32600,"message":"not now"}}'; exec cat >log`), conversation.Start{Mode: "plan"})
+		`read message; echo '{"id":6,"error":{"code":-32600,"message":"not now"}}'; exec cat >log`), conversation.Start{Mode: "plan"})
 	id, _ := a.Request()
 	a.Answer(id, "yes")
 	a.UntilRefused("not now")
