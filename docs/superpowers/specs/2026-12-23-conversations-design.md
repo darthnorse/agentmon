@@ -80,17 +80,17 @@ The mockups show the look. The rules that matter:
 
 From top to bottom:
 
-- **Header**: as today's tile header.
+- **Header**: as today's tile header. A window that fills the space has none: no border or margin either, and the bar at the top names the conversation instead. **[Owner]**
 - **Messages**, newest at the bottom, at most about 720 points wide:
   - the owner's messages, set apart on the right;
   - the agent's text, formatted: headings, lists, tables, links, inline code, and code blocks with a copy button;
-  - **activity**: consecutive steps fold into one quiet line, such as "Read 3 files, edited brief.md". Tapping it opens the steps, with commands, output and changed lines;
+  - **activity**: consecutive steps fold into one quiet line, such as "Read 3 files, edited brief.md". Tapping it opens the steps, with commands, output and changed lines, in a drawer on the right, over the windows; on a narrow screen in a sheet. The messages stay as they are. **[Owner]**
   - helpers the agent starts are one activity line with a count, not a stream of their messages; **[Call]**
   - an **approval** or **question** card, when one is waiting;
-  - "Working", with what it is doing now, and how many background tasks run. Pressing it lists them: commands and helpers, how long each has run, a stop button for each, and details with the command and its latest output. Finished ones are listed below. Added at the owner's request on 2026-12-23. Terminal sessions have no such list, as nothing reports their tasks.
-- **Message box**: +, the text, the permission mode and model, and one button that sends, or stops when the agent is working and the box is empty.
+  - "Working", with what it is doing now, and how many background tasks run. Pressing it lists them: commands and helpers, how long each has run, a stop button for each, and details with the command and its latest output. Finished ones are listed below. The list and the details use the same drawer. Added at the owner's request on 2026-12-23. Terminal sessions have no such list, as nothing reports their tasks.
+- **Message box**: +, the text, the permission mode, model and effort, a ring with how much of the week's usage is gone, and one button that sends, or stops when the agent is working and the box is empty.
 
-Opening a window shows the latest messages. New text keeps the view at the bottom only if it was already there; otherwise a small "Latest" button appears. Scrolling up loads older messages.
+Opening a window shows the latest messages. A message sent from here closes the on-screen keyboard, and so does a tap on the messages. **[Owner]** New text keeps the view at the bottom only if it was already there; otherwise a small "Latest" button appears. Scrolling up loads older messages.
 
 Text in messages can be selected and copied. Text size follows its own setting. Every device lays out text to its own width, so none of the size sharing in the app design's §7.2 applies to conversations.
 
@@ -152,7 +152,7 @@ The window's menu has **Open in terminal**, or **Open as conversation** when it 
 - **Mode and model carry over both ways.** If the terminal's mode is unknown, the conversation starts in the mode that asks first. Switching never loosens what the agent may do by itself.
 - **Terminal view ends in a shell**: quitting Claude or Codex there leaves a shell in the same folder, as when they are started by hand.
 - "Open as conversation" needs the host's hooks, which tell AgentMon which conversation the terminal is running. Without that the menu item is absent.
-- Text typed but not sent in a terminal's own prompt is lost, and so is anything else running in the shell around Claude or Codex. Switching from a terminal therefore asks first. **[Call]**
+- Text typed but not sent in a terminal's own prompt is lost, and so are commands and helpers still running in the background. Switching from a terminal therefore asks first, and says so. **[Call]**
 - If Claude or Codex sends something this version of AgentMon does not understand and cannot safely skip, the conversation says so and offers **Open in terminal**. This is the safety net for changes in those programs. It works in every state: after a confirmation it stops the agent's current step first, and starts a new conversation if there is none to resume yet.
 - **Restart conversation** is in the same menu, under the same rule. It moves a long-running conversation to the newest AgentMon and Claude or Codex after an update.
 

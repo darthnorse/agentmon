@@ -226,7 +226,7 @@ public enum ConversationEvent { case connecting, open, message(IncomingMessage),
 - [ ] **Step 1: Tests.**
   - The rule for following as a pure function `follows(wasAtBottom: Bool, isDragging: Bool) -> Bool`: new text keeps the bottom only when it was there. Otherwise `Latest` appears, and pressing it goes there.
   - Reaching the top asks for older ones once per batch, and the message being read does not move.
-  - The working line names the running step, `Running go test ./...`, or says `Working`. It is gone when the status is anything else.
+  - The working line says `Working` and how many tasks run in the background, `Working · 1 running task`. The step itself is in the activity line above it. With neither it is gone.
   - Phases: `Reconnecting…` after the present 400 ms delay, with messages kept and buttons off. `ended` status: the reason and `Start again`. A notice that offers `terminal`: its text, and from Task 10 the button. `tooMany`: the text that terminals show.
   - Minimum height of a conversation tile: header + message box + 8 lines at the chosen text size.
 - [ ] **Step 2: Run.** Expected: FAIL.
@@ -359,7 +359,7 @@ Added at the owner's request, after two screenshots of the Claude app.
 | Terminal without `canConverse`, or an older hub | neither |
 
 - [ ] **Step 2: Tests for asking.**
-  - Open as conversation: `Open <name> as a conversation?`, `Text typed but not sent in the terminal is lost, and so is anything else running in it.` then for Claude `It starts in the mode “<mode>”.` with the listing's `mode`, or without one `It starts in the mode that asks first.`, and for Codex `It keeps the mode it last used.`
+  - Open as conversation: `Open <name> as a conversation?`, `Text typed but not sent in the terminal is lost.`, `Commands and helpers still running in the background stop.`, then for Claude `It starts in the mode “<mode>”.` with the listing's `mode`, or without one `It starts in the mode that asks first.`, and for Codex `It keeps the mode it last used.`
   - Open in terminal from a notice while working or waiting: `This stops what <agent> is doing.` with `Stop and open` and `Cancel`, sent with `stop: true`. Without a conversation id: `This starts a new conversation, as there is none to continue yet.`
   - From the menu while idle: no question, unless background tasks run. Then, for Open in terminal, Restart conversation and Start again: `This also stops <n> background tasks.` with their titles, at most three and `and <n> more`; `Stop and open` or `Stop and restart`, and `Cancel`. Sent with `stop: true`.
   - 409, 501 and 502 show the hub's message; the window stays as it was.

@@ -108,7 +108,8 @@ There is one entry per tmux pane, identified by server, target and pane, as in t
 
 ### 6.3 Wide layout: iPad, Mac, unfolded Duo
 
-- **Sidebar**: sessions grouped by host, with search, status and Claude/Codex tags. One button shows or hides it, and the choice is remembered. Shown by default on iPad and Mac, hidden by default on the unfolded Duo. **[Owner: must be able to stay visible]**
+- **Sidebar**: sessions grouped by host, with search, status and Claude/Codex tags. One button shows or hides it. On the Mac and an iPad on its side it stands beside the windows, and the choice is remembered. On the unfolded Duo and an upright iPad it slides over them, which keep their sizes, and closes once a session is chosen. **[Owner]**
+- **Bar**: the system's, on the line of the clock, with the content running up behind it. It always names the active session, and that name is its menu. One button holds Grid and Focus. On the Mac the same things stand in a bar of our own, in the title bar's place. **[Owner]**
 - **Grid**: balanced, using `rows = ceil(n / maxCols)` and `cols = ceil(n / rows)`, with 3 columns at most by default. Four sessions make 2×2. The unfolded Duo uses 1 column for two sessions, so they stack.
 - **Many sessions**: tiles never get shorter than 12 terminal rows. Past that the grid scrolls vertically instead of squeezing the real sessions. Tiles scrolled out of view stay connected, and Option+1–9 scrolls to its tile. **[Call]**
 - **Maximize**: any tile can fill the grid area. **Grid** returns to the grid exactly as it was. **[Owner]**
