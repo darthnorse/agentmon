@@ -160,6 +160,7 @@ import XCTest
         continueAfterFailure = false
         app.launchSignedIn()
         app.ask("background", in: talk)
+        app.openConversation(talk)
         func button(_ format: String, _ text: String) -> XCUIElement {
             app.buttons.matching(NSPredicate(format: "label \(format) %@", text)).firstMatch
         }
