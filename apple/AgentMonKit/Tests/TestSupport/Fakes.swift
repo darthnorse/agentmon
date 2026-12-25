@@ -116,11 +116,11 @@ extension Workspace {
 
     public init(
         conversations: [PaneRef] = [], terminals: [PaneRef] = [], settings: Settings = newSettings(),
-        presentation: Presentation = .wide
+        presentation: Presentation = .wide, client: HubClient? = nil
     ) throws {
         settings.openPanes = conversations + terminals
         settings.conversationPanes = conversations
-        let client = try unreachableClient()
+        let client = try client ?? unreachableClient()
         fleet = Fleet(client: client)
         workspace = Workspace(client: client, fleet: fleet, states: SessionStates(), settings: settings) { [weak self] ref in
             let connection = RecordingConnection()

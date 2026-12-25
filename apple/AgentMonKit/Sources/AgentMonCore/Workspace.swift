@@ -323,6 +323,11 @@ extension ConversationSession: PaneSession {
         activate(ref)
     }
 
+    /// For the active session, if there is one to be shown.
+    public func arrange(as arrangement: Arrangement) {
+        if arrangement == .grid { showGrid() } else if let shown { show(shown, as: arrangement) }
+    }
+
     /// Back to the grid as it was, with the active tile in sight.
     public func showGrid() {
         guard arrangement != .grid else { return }

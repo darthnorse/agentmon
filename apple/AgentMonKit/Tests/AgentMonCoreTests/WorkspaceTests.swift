@@ -168,6 +168,23 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
         #expect(it.roles == [.active, .visible, .visible])
     }
 
+    @Test func theLayoutIsChosenForTheActiveSession() throws {
+        let it = try Fixture()
+        for arrangement in [Arrangement.focus, .maximized] {
+            it.workspace.arrange(as: arrangement)
+            #expect(it.workspace.arrangement == .grid, "nothing is open")
+        }
+        it.open(1, 2, 3)
+        it.workspace.activate(ref(2))
+        for arrangement in [Arrangement.maximized, .focus, .maximized, .grid, .grid] {
+            it.workspace.arrange(as: arrangement)
+            #expect(it.workspace.arrangement == arrangement && it.workspace.active == ref(2))
+        }
+        it.workspace.presentation = .narrowHome
+        it.workspace.arrange(as: .focus)
+        #expect(it.workspace.arrangement == .grid, "no session is shown")
+    }
+
     @Test func oneWindowIsAllThereIsToSee() throws {
         let it = try Fixture()
         it.open(1)

@@ -408,7 +408,7 @@ import TestSupport
         #expect(before != nil)
         receive(.older(messages(200..<300), earlier: true))
         try await screen.rests()
-#expect(place("Message 301.") == before)
+        #expect(place("Message 301.") == before)
         #expect(asked == ["m300"])
 
         try await screen.scrollToTop()

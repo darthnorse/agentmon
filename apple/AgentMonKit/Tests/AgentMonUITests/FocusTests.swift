@@ -187,6 +187,19 @@
             #expect(panes.terminals[large]?.sent == [])
         }
 
+        @Test func soIsTheOneThatTheGridWasAt() async throws {
+            try await show(size: CGSize(width: 700, height: 700))
+            for ref in later { workspace.openSession(ref) }
+            let last = later.last!
+            try await settled()
+            #expect(!view(last).visibleRect.isEmpty)
+            workspace.show(last, as: .maximized)
+            try await settled()
+            workspace.showGrid()
+            try await settled()
+            #expect(workspace.active == last && !view(last).visibleRect.isEmpty)
+        }
+
         @Test func aSessionThatChangesItsKindKeepsTheKeyboard() async throws {
             try await show()
             try await eventually { hasKeyboard(talk) }
@@ -355,7 +368,7 @@
             try await show(size: CGSize(width: 700, height: 700))
             for ref in later { workspace.openSession(ref) }
             try await eventually { hasKeyboard(later.last!) }
-            window.press(NSPoint(x: 460, y: 690))
+            window.press(NSPoint(x: 370, y: 690))
             try await settled()
             #expect(workspace.active == later.last)
         }

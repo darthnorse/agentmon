@@ -35,9 +35,9 @@ import SwiftUI
         case .nextWaiting: workspace?.nextBlocked.map { workspace?.openSession($0.ref) }
         case .selectTile(let number): workspace?.selectTile(number)
         case .toggleSidebar: sidebar?.wrappedValue.toggle()
-        case .showGrid: workspace?.showGrid()
-        case .focus: workspace?.shown.map { workspace?.show($0, as: .focus) }
-        case .maximize: workspace?.shown.map { workspace?.show($0, as: .maximized) }
+        case .showGrid: workspace?.arrange(as: .grid)
+        case .focus: workspace?.arrange(as: .focus)
+        case .maximize: workspace?.arrange(as: .maximized)
         case .biggerText: resizeText(by: 1)
         case .smallerText: resizeText(by: -1)
         }

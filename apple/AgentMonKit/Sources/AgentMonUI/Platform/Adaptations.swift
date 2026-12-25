@@ -23,10 +23,12 @@ import SwiftUI
     /// Room for the window's own buttons.
     let titleBarHeight: CGFloat = 52
     let trafficLightsWidth: CGFloat = 72
+    let sidebarWidth: CGFloat = 236
 #else
     let controlLength: CGFloat = 44
     let listRowHeight: CGFloat = 44
     let titleBarHeight: CGFloat = 0
+    let sidebarWidth: CGFloat = 280
 #endif
 
 extension View {

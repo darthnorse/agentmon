@@ -1,24 +1,41 @@
 import SwiftUI
 
-/// On a Mac our own buttons stand in the content, as the system has no bar there.
-#if os(macOS)
-    let hasSystemBar = false
-#else
-    let hasSystemBar = true
-#endif
-
 extension View {
-    /// With these in the system's bar, or as it is on a Mac.
+    /// The system's bar. On a Mac our own stands above the content, as the system has none there.
     /// - Parameter title: Large, and on the line of the buttons.
-    func systemBar(_ title: String = "", @ToolbarContentBuilder _ items: () -> some ToolbarContent) -> some View {
+    func topBar<Middle: View>(
+        _ title: String = "", @ViewBuilder leading: () -> some View = { EmptyView() },
+        @ViewBuilder middle: () -> Middle = { EmptyView() }, @ViewBuilder actions: () -> some View
+    ) -> some View {
+        let leading = leading(), middle = middle(), actions = actions()
         #if os(macOS)
-            self
+            return VStack(spacing: 0) {
+                HStack(spacing: 6) {
+                    leading
+                    if !title.isEmpty {
+                        Text(title).textSize(32, weight: .bold, design: .rounded).lineLimit(1).minimumScaleFactor(0.5)
+                        Spacer()
+                    }
+                    middle
+                    actions
+                }
+                .padding(.horizontal, title.isEmpty ? 10 : 18)
+                .padding(.vertical, 7)
+                .background(Palette.background)
+                .zIndex(1)
+                self
+            }
         #else
-            NavigationStack {
+            return NavigationStack {
                 navigationTitle(title)
                     // Without a title the system would still keep a line for a large one.
                     .toolbarTitleDisplayMode(title.isEmpty ? .inline : .inlineLarge)
-                    .toolbar(content: items)
+                    .toolbar {
+                        ToolbarItemGroup(placement: .cancellationAction) { leading }
+                        // An empty one would take the title's place.
+                        if Middle.self != EmptyView.self { ToolbarItem(placement: .principal) { middle } }
+                        ToolbarItemGroup(placement: .primaryAction) { actions }
+                    }
             }
         #endif
     }
@@ -32,7 +49,8 @@ extension View {
         #endif
     }
 
-    func barMenuStyle() -> some View {
+    /// For one whose label has its own look on a Mac.
+    func plainInOurBar() -> some View {
         #if os(macOS)
             buttonStyle(.plain)
         #else
@@ -41,14 +59,42 @@ extension View {
     }
 }
 
-struct BarMenuIcon: View {
-    let symbol: String
+struct BarMenu<Items: View>: View {
+    let title, symbol: String
+    @ViewBuilder let items: Items
+
+    var body: some View {
+        Menu {
+            items
+        } label: {
+            #if os(macOS)
+                Image(systemName: symbol).frame(width: controlLength, height: controlLength).raised(in: .circle)
+            #else
+                Label(title, systemImage: symbol)
+            #endif
+        }
+        .menuIndicator(.hidden)
+        .plainInOurBar()
+        .accessibilityLabel(title)
+    }
+}
+
+/// Leads to a session that needs an answer.
+struct JumpLabel: View {
+    let name: String
 
     var body: some View {
         #if os(macOS)
-            Image(systemName: symbol).frame(width: controlLength, height: controlLength).raised(in: .circle)
+            HStack(spacing: 8) {
+                StatusDot(state: .blocked, size: 8)
+                Text(name).textSize(15).lineLimit(1)
+            }
+            .padding(.horizontal, 15)
+            .frame(height: controlLength)
+            .raised(in: .capsule)
+            .contentShape(.capsule)
         #else
-            Image(systemName: symbol)
+            StatusDot(state: .blocked, size: 12)
         #endif
     }
 }

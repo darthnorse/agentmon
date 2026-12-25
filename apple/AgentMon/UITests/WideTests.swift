@@ -166,6 +166,41 @@ import XCTest
         XCTAssertTrue(waitUntil { !app.showsKeyboard }, "a tap on the messages closes it")
     }
 
+    func testMessagesScrollInAWindowThatFillsTheSpace() throws {
+        continueAfterFailure = false
+        try makeWide()
+        XCUIDevice.shared.orientation = .portrait
+        app.launchSignedIn()
+        let talk = talks[0], latest = app.buttons["Latest"]
+        app.ask("long", in: talk)
+        app.openConversation(talk)
+        let reply = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "Line 100 of a long reply")).firstMatch
+        XCTAssertTrue(reply.waitForExistence(timeout: 20))
+        func dragAndReturn(_ window: String) {
+            func place(_ y: Double) -> XCUICoordinate {
+                app.window(of: talk).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y))
+            }
+            place(0.4).press(forDuration: 0, thenDragTo: place(0.7))
+            XCTAssertTrue(latest.waitForExistence(timeout: 5), "a drag scrolls in a window that is \(window)")
+            latest.tap()
+            XCTAssertTrue(waitUntil { !latest.exists }, window)
+        }
+        dragAndReturn("alone")
+
+        app.openSession()
+        app.buttons["Maximize \(talk)"].tap()
+        XCTAssertTrue(waitUntil { !app.buttons["Close \(talk)"].exists })
+        dragAndReturn("maximized")
+        app.buttons["Layout"].tap()
+        XCTAssertTrue(app.buttons["Grid"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Grid"].isSelected || app.buttons["Focus"].isSelected)
+        app.buttons["Grid"].tap()
+        XCTAssertTrue(app.buttons["Close \(talk)"].waitForExistence(timeout: 5), "back in the grid")
+        app.title(Hub.session).tap()
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(waitUntil { !app.isOpen(Hub.session) && app.isActive(talk) }, "the title's menu closes one of several")
+    }
+
     private var talks: [String] { ["", "b", "c", "d"].map { Hub.conversation + $0 } }
 
     private var terminals: XCUIElementQuery { app.descendants(matching: .any).matching(identifier: "terminal") }
