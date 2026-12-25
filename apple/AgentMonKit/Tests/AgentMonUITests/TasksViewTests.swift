@@ -206,18 +206,20 @@ import TestSupport
             try await screen.rests()
         }
 
-        @Test func theListStaysOpenWhenTheLastTaskEnds() async throws {
+        @Test func theListOpensAboveTheLineAndStaysWhenTheLastTaskEnds() async throws {
             say(.idle, [shell("a")], items: [Item(id: "m", kind: .text, text: "Hello")])
             screen.show(MessageList(session: session, fontSize: 15).environment(InputRouter()))
             screen.orderBack()
             defer { screen.close() }
             try await screen.rests()
+            let line = try #require(screen.button("1 running task")?.accessibilityFrame?())
             press("1 running task")
-            try await eventually { self.screen.hasPopover }
+            try await eventually { self.screen.popover != nil }
+            #expect(try #require(screen.popover).midY > line.maxY)
             say(.idle, [shell("a", .stopped)])
             try await eventually { self.screen.button("1 running task") == nil }
             try await screen.rests()
-            #expect(screen.hasPopover)
+            #expect(screen.popover != nil)
         }
 
         @Test func finishedTasksAreFoldedAtFirst() async throws {

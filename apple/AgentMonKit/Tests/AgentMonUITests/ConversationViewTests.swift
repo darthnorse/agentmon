@@ -545,9 +545,14 @@ private struct AboveABox: View {
         }
 
         /// A popover needs a window that is on screen.
-        func orderBack() { window.orderBack(nil) }
+        func orderBack() {
+            // With room for one above and below.
+            if let screen = NSScreen.main?.visibleFrame { window.setFrameOrigin(NSPoint(x: screen.minX, y: screen.midY)) }
+            window.orderBack(nil)
+        }
         func close() { window.close() }
-        var hasPopover: Bool { window.childWindows?.isEmpty == false }
+        /// On the screen, as an element's `accessibilityFrame` is.
+        var popover: NSRect? { window.childWindows?.first?.frame }
 
         func resize(width: CGFloat = 500, height: CGFloat) { window.setContentSize(NSSize(width: width, height: height)) }
 

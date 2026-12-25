@@ -77,7 +77,7 @@ struct MessageList: View {
         // Behind the line and not on it, as it goes when the last task ends.
         .background(alignment: .bottom) {
             Color.clear.frame(height: Self.margins.bottom + look.height(ofLines: 1))
-                .popover(isPresented: $showsTasks, arrowEdge: .top) {
+                .popover(isPresented: $showsTasks, arrowEdge: popoverAboveEdge) {
                     TasksView(session: session, look: look).onDisappear { router.focusActive() }
                 }
         }
