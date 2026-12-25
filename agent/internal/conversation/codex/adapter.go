@@ -122,8 +122,6 @@ type run struct {
 	c       *conversation.Conversation
 	process *conversation.Process
 
-	delivering sync.Mutex // held while a message is brought to a turn
-
 	mu sync.Mutex
 	*conversation.Run
 	turn     string        // id of the one that runs, or empty
@@ -132,6 +130,7 @@ type run struct {
 	last     string        // id of the turn that ended last
 	stopped  string        // id of the turn that the user stopped last
 	unread   []*said
+	brought  chan struct{} // closed once the message that is last in line has been
 	asked    conversation.Asked[*request]
 	sent     map[string]func(message) // our requests that Codex has not answered
 	calls    int

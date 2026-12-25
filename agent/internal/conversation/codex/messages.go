@@ -109,8 +109,7 @@ func (r *run) deliver(m *said, answered []*request, patience time.Duration, undo
 		enough = 0
 	}
 	r.mu.Unlock()
-	done := make(chan error, 1)
-	go func() { done <- r.bring(m, patience) }()
+	done := r.bring(m, patience)
 	select {
 	case err := <-done:
 		if err != nil {
@@ -138,12 +137,28 @@ func (r *run) unlessTaken(m *said, err error, undo func()) {
 	}
 }
 
-// bring takes a message to the running turn, or else starts one with it. It
+// bring gives a message its place after those before it, as they can wait long for
+// a /clear.
+func (r *run) bring(m *said, patience time.Duration) <-chan error {
+	done, brought := make(chan error, 1), make(chan struct{})
+	r.mu.Lock()
+	before := r.brought
+	r.brought = brought
+	r.mu.Unlock()
+	go func() {
+		if before != nil {
+			<-before
+		}
+		done <- r.bringNow(m, patience)
+		close(brought)
+	}()
+	return done
+}
+
+// bringNow takes a message to the running turn, or else starts one with it. It
 // waits for the answer until Codex has gone. A message without one stays unread,
 // and is sent after a restart.
-func (r *run) bring(m *said, patience time.Duration) error {
-	r.delivering.Lock()
-	defer r.delivering.Unlock()
+func (r *run) bringNow(m *said, patience time.Duration) error {
 	r.mu.Lock()
 	turn := r.turn
 	r.unread = append(r.unread, m)
@@ -290,7 +305,7 @@ func (r *run) sendLost(turn string) {
 	}
 	go func() {
 		for _, m := range lost {
-			r.unlessTaken(m, r.bring(m, 5*time.Second), func() { r.c.Remove(m.id) })
+			r.unlessTaken(m, <-r.bring(m, 5*time.Second), func() { r.c.Remove(m.id) })
 		}
 	}()
 }
