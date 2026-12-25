@@ -1,9 +1,15 @@
 import SwiftUI
 
+struct WindowClick {
+    /// Not if it moved or left text selected. Always so on iPhone and iPad.
+    var isPlain = true
+    /// It pressed a button or a link. Never so on the Mac.
+    var pressesControl = false
+}
+
 extension View {
-    /// Notices a click or tap anywhere in it, which still does what it does there. On the
-    /// Mac it is not a plain one if it moved or left text selected.
-    func onWindowClick(_ action: @escaping (_ isPlain: Bool) -> Void) -> some View {
+    /// Notices a click or tap anywhere in it, which still does what it does there.
+    func onWindowClick(_ action: @escaping (WindowClick) -> Void) -> some View {
         modifier(WindowClicks(action: action))
     }
 }
@@ -23,18 +29,18 @@ extension PlatformView {
     import AppKit
 
     private struct WindowClicks: ViewModifier {
-        let action: (Bool) -> Void
+        let action: (WindowClick) -> Void
         func body(content: Content) -> some View { content.background(ClickArea(action: action)) }
     }
 
     private struct ClickArea: NSViewRepresentable {
-        let action: (Bool) -> Void
+        let action: (WindowClick) -> Void
         func makeNSView(context: Context) -> ClickAreaView { ClickAreaView() }
         func updateNSView(_ view: ClickAreaView, context: Context) { view.action = action }
     }
 
     private final class ClickAreaView: NSView {
-        var action: ((Bool) -> Void)?
+        var action: ((WindowClick) -> Void)?
         private var monitor: Any?
         private var pressed: NSPoint?
 
@@ -59,7 +65,7 @@ extension PlatformView {
                 // What is under it has yet to get the event, and can take the keyboard then.
                 DispatchQueue.main.async { [weak self] in
                     let text = self?.window?.contentView?.hitTest(place) as? SelectableTextView
-                    self?.action?(!hasMoved && text?.hasSelection != true)
+                    self?.action?(WindowClick(isPlain: !hasMoved && text?.hasSelection != true))
                 }
             }
         }
@@ -68,12 +74,12 @@ extension PlatformView {
     import UIKit
 
     private struct WindowClicks: ViewModifier {
-        let action: (Bool) -> Void
+        let action: (WindowClick) -> Void
         func body(content: Content) -> some View { content.gesture(WindowTap(action: action)) }
     }
 
     private struct WindowTap: UIGestureRecognizerRepresentable {
-        let action: (Bool) -> Void
+        let action: (WindowClick) -> Void
 
         func makeCoordinator(converter: CoordinateSpaceConverter) -> Beside { Beside() }
 
@@ -89,10 +95,19 @@ extension PlatformView {
             // This comes before the text's own double tap, so what is selected now is from an
             // earlier one. Without the keyboard it no longer shows.
             _ = tap.view?.window?.selectedText?.resignFirstResponder()
-            action(true)
+            // What a control has of its own for taps, a button of SwiftUI's too, has ended by now.
+            let others = context.coordinator.touch?.gestureRecognizers?.filter { $0 !== tap } ?? []
+            action(WindowClick(pressesControl: others.contains { $0.state == .ended }))
         }
 
         final class Beside: NSObject, UIGestureRecognizerDelegate {
+            weak var touch: UITouch?
+
+            func gestureRecognizer(_: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+                self.touch = touch
+                return true
+            }
+
             func gestureRecognizer(
                 _: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer
             ) -> Bool { true }

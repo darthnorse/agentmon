@@ -129,6 +129,17 @@ func webLink(_ link: String) -> URL? {
         workspace.activate(ref)
     }
 
+    func closeOnScreenKeyboard() {
+        if !hasHardwareKeyboard { session?.host.clearKeyboard() }
+    }
+
+    func send(_ ref: PaneRef) {
+        guard let workspace, workspace.canSend(ref) else { return }
+        // Before it is sent, as the system can correct the last word when the keyboard goes.
+        closeOnScreenKeyboard()
+        workspace.sendDraft(ref)
+    }
+
     func perform(_ command: AppCommand) {
         switch command {
         case .esc: terminal?.press(.esc)

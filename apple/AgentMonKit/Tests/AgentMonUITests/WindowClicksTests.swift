@@ -25,7 +25,7 @@ import Testing
             let window = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 200, height: 200), styleMask: [], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
-            window.contentView = NSHostingView(rootView: Color.red.onWindowClick { isPlain = $0 })
+            window.contentView = NSHostingView(rootView: Color.red.onWindowClick { isPlain = $0.isPlain })
             window.contentView!.layoutSubtreeIfNeeded()
             window.press(start, end)
             try await Task.sleep(for: .milliseconds(50))

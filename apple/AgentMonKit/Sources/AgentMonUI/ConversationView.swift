@@ -9,6 +9,7 @@ struct ConversationView: View {
     let session: ConversationSession
     var progress: String?
     var onClose: (() -> Void)?
+    @Environment(InputRouter.self) private var router
 
     var body: some View {
         VStack(spacing: 0) {
@@ -19,10 +20,18 @@ struct ConversationView: View {
             .overlay { PaneCondition(phase: session.phase, progress: progress, onClose: onClose) }
             .id(ObjectIdentifier(session))
             .overlay(alignment: .bottom) { CommandList(choices: CommandChoices(workspace: workspace, ref: session.ref)) }
+            .onWindowClick { click in
+                let wasActive = workspace.active == session.ref
+                select(click)
+                if wasActive, !click.pressesControl { router.closeOnScreenKeyboard() }
+            }
             Composer(app: app, workspace: workspace, session: session, isSwitching: progress != nil)
+                .onWindowClick(select)
         }
         .onFileDrop { workspace.attach($0, to: session.ref) }
     }
+
+    private func select(_ click: WindowClick) { workspace.activate(session.ref, takesKeyboard: click.isPlain) }
 
     /// Room for eight lines of text above the message box.
     static func minHeight(fontSize: Double) -> CGFloat {

@@ -6,6 +6,7 @@ import XCTest
 
     func testAMessageGetsItsReplyAndDraggingHidesTheKeyboard() {
         continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
         app.launchSignedIn()
         app.openConversation(talk)
         let box = app.messageBox(of: talk)
@@ -20,9 +21,92 @@ import XCTest
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Read ")).firstMatch.exists)
         XCTAssertNotEqual(box.value as? String, "steps")
 
+        box.tap()
+        XCTAssertTrue(waitUntil { app.keyboards.firstMatch.isHittable })
         sent.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             .press(forDuration: 0, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99)))
         XCTAssertTrue(waitUntil { !app.keyboards.firstMatch.exists || !app.keyboards.firstMatch.isHittable })
+    }
+
+    func testTheKeyboardGoesOnceAMessageIsSent() {
+        continueAfterFailure = false
+        app.launchSignedIn()
+        app.openConversation(talk)
+        let box = app.messageBox(of: talk), keyboard = app.keyboards.firstMatch
+        for text in ["one", "teh"] {
+            box.tap()
+            XCTAssertTrue(waitUntil { keyboard.isHittable })
+            box.typeText(text)
+            app.buttons["Send to \(talk)"].tap()
+            XCTAssertTrue(waitUntil { !keyboard.exists || !keyboard.isHittable }, text)
+            // The system can correct the last word when the keyboard goes.
+            XCTAssertTrue(waitUntil { !["one", "teh", "the"].contains(box.value as? String) }, "\(box.value ?? "")")
+        }
+    }
+
+    func testATapOnTheMessagesClosesTheKeyboard() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        app.launchSignedIn()
+        app.ask("steps", in: talk)
+        app.openConversation(talk)
+        let box = app.messageBox(of: talk), keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(app.text("The brief now says").waitForExistence(timeout: 10))
+        // Earlier tests can have asked the same.
+        func last(_ query: XCUIElementQuery) -> XCUIElement { query.element(boundBy: query.count - 1) }
+        let activity = last(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Read ")))
+        let own = last(app.staticTexts.matching(identifier: "You: steps"))
+        let text = last(app.textViews.matching(NSPredicate(format: "value BEGINSWITH %@", "The brief now says")))
+        for place in [own, text] {
+            box.tap()
+            XCTAssertTrue(waitUntil { keyboard.isHittable })
+            place.tap()
+            XCTAssertTrue(waitUntil { !keyboard.exists || !keyboard.isHittable })
+        }
+        box.tap()
+        XCTAssertTrue(waitUntil { keyboard.isHittable })
+        activity.tap()
+        XCTAssertFalse(waitUntil(timeout: 1) { !keyboard.exists || !keyboard.isHittable }, "a button does only its own thing")
+    }
+
+    func testADoubleTapSelectsTheWordWithTheKeyboardOpen() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        app.launchSignedIn()
+        app.ask("steps", in: talk)
+        app.openConversation(talk)
+        let box = app.messageBox(of: talk), text = app.text("The brief now says")
+        XCTAssertTrue(text.waitForExistence(timeout: 10))
+        box.tap()
+        XCTAssertTrue(waitUntil { app.keyboards.firstMatch.isHittable })
+        // On "brief".
+        text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 45, dy: 9)).doubleTap()
+        let copy = app.descendants(matching: .any)["Copy"].firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        copy.tap()
+        box.tap()
+        box.press(forDuration: 1)
+        app.descendants(matching: .any)["Paste"].firstMatch.tap()
+        XCTAssertTrue(waitUntil { box.value as? String == "brief" }, "\(box.value ?? "")")
+    }
+
+    func testATapInAnotherWindowMovesTheKeyboardAndASecondOneClosesIt() throws {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        // Above the keyboard of an unfolded Duo there is only the other window's box.
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
+        app.launchSignedIn()
+        let other = Hub.conversation2, keyboard = app.keyboards.firstMatch
+        for talk in [other, talk] { app.openConversation(talk) }
+        app.messageBox(of: talk).tap()
+        XCTAssertTrue(waitUntil { keyboard.isHittable })
+        let place = app.window(of: other).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+        place.tap()
+        app.typeText("a")
+        XCTAssertTrue(waitUntil { app.messageBox(of: other).value as? String == "a" })
+        XCTAssertTrue(keyboard.isHittable)
+        place.tap()
+        XCTAssertTrue(waitUntil { !keyboard.exists || !keyboard.isHittable })
     }
 
     func testAConversationGoesOnInTheTerminalAndBack() {
