@@ -75,6 +75,8 @@ public enum PaneEvent<Message: Equatable & Sendable>: Equatable, Sendable {
 
     func retryNow() { retry.skip() }
 
+    var isOpen: Bool { socket != nil }
+
     /// Drops the message while disconnected.
     func send(_ message: URLSessionWebSocketTask.Message) {
         socket?.send(message) { _ in }

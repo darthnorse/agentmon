@@ -398,11 +398,11 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
     /// Those that took their size since the last call.
     private func taken(_ it: Fixture) -> [PaneRef] {
         defer { for connection in it.connections.values { connection.log = [] } }
-        return it.workspace.open.filter { it.connections[$0]!.log.contains("reconnect") }
+        return it.workspace.open.filter { it.connections[$0]!.log.contains("hand over") }
     }
 
     private func onlyTaken(_ number: Int, _ it: Fixture) async throws -> Bool {
-        try await eventually { it.connections[ref(number)]!.log.contains("reconnect") }
+        try await eventually { it.connections[ref(number)]!.log.contains("hand over") }
         return taken(it) == [ref(number)]
     }
 

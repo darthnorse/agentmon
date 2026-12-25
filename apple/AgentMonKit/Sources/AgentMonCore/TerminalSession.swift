@@ -50,7 +50,7 @@ import Observation
             if let shownSize { surface?.setGrid(shownSize) }
             if missedOutput, isOpen {
                 missedOutput = false
-                connection.reconnect()
+                reconnect()
             }
         }
     }
@@ -66,8 +66,6 @@ import Observation
     @ObservationIgnored private var paneCount = 1
     @ObservationIgnored private var isSuspended = false
     @ObservationIgnored private var isOpen = false
-    /// What is typed while a new connection takes the size. Nil at other times.
-    @ObservationIgnored private var held: [[UInt8]]?
     /// Set until the first output of a connection, which repeats the whole screen.
     private var needsReset = true
     @ObservationIgnored private var waiting = Data()
@@ -122,9 +120,9 @@ import Observation
     /// Bytes the terminal view has already encoded: hardware keys, composed text
     /// and mouse reports.
     public func write(_ bytes: [UInt8]) {
-        // It names a place in the picture as it is now, so it can't wait for the new size.
+        // A program can ask for one whenever the pointer moves, which is no act of the owner.
         if isMouseReport(bytes) {
-            if role.takesInput, phase != .ended { connection.send([bytes]) }
+            if takesInput { connection.send([bytes]) }
         } else if ctrlArmed, let first = bytes.first, first >= 0x20, let text = String(validating: bytes, as: UTF8.self) {
             type(text)
         } else {
@@ -139,8 +137,8 @@ import Observation
     /// Types the path of a file that was sent to this session, which may be off screen
     /// by now. False without a connection, which would lose it.
     func typePath(_ path: String) -> Bool {
-        guard isConnected || held != nil else { return false }
-        transmit(textFrames(path + " ", bracketedPaste: surface?.bracketedPaste ?? false))
+        guard isConnected else { return false }
+        connection.send(textFrames(path + " ", bracketedPaste: surface?.bracketedPaste ?? false))
         return true
     }
 
@@ -151,14 +149,12 @@ import Observation
     }
 
     private func send(_ frames: [[UInt8]]) {
-        guard role.takesInput, phase != .ended else { return }
+        guard takesInput else { return }
         use()
-        transmit(frames)
+        connection.send(frames)
     }
 
-    private func transmit(_ frames: [[UInt8]]) {
-        if held == nil { connection.send(frames) } else { held? += frames }
-    }
+    private var takesInput: Bool { role.takesInput && phase != .ended }
 
     // MARK: Connection
 
@@ -187,13 +183,19 @@ import Observation
         let shouldBeOpen = role != .closed && !isSuspended && phase != .ended
         guard shouldBeOpen != isOpen else { return }
         isOpen = shouldBeOpen
-        held = nil
         if shouldBeOpen {
             connection.open()
         } else {
             connection.close()
-            sizes.connected(now: Date())
+            sizes.disconnected()
         }
+    }
+
+    private func reconnect() {
+        connection.reconnect()
+        sizes.disconnected()
+        // The connection says so itself only a moment later.
+        handle(.connecting)
     }
 
     private func roleChanged() {
@@ -201,9 +203,7 @@ import Observation
         if role != .active { sizes.unclaim() }
         if isOpen, !role.resizes, sizes.sent != nil {
             // tmux takes a size back only when the connection that sent it ends.
-            connection.reconnect()
-            // The connection says so itself only a moment later.
-            handle(.connecting)
+            reconnect()
         }
         if role == .active { flush() }
         if !role.resizes {
@@ -228,10 +228,7 @@ import Observation
             sizes.connected(now: Date())
             // A listing asked for now could be answered before tmux has applied a
             // size sent in the same moment.
-            let hasResized = updateSize(reported: false)
-            if let held { connection.send(held) }
-            held = nil
-            if !hasResized { refresh() }
+            if !updateSize(reported: false) { refresh() }
         case .message(.output) where surface == nil:
             missedOutput = true
         case .message(.output(let data)):
@@ -240,16 +237,10 @@ import Observation
             if role == .active { flush() } else { flushSoon() }
         case .message(.state(let frame)):
             if role == .active { onState(frame) }
-        case .dropped:
-            held = nil
-            phase = .reconnecting
-        case .tooMany:
-            held = nil
-            phase = .tooMany
-        case .unauthorized:
-            held = nil
-            phase = .reconnecting
-            refresh()
+        case .dropped, .tooMany, .unauthorized:
+            sizes.disconnected()
+            phase = event == .tooMany ? .tooMany : .reconnecting
+            if event == .unauthorized { refresh() }
         }
     }
 
@@ -312,10 +303,7 @@ import Observation
     private func updateSize(reported: Bool) -> Bool {
         sizes.mayResize = role.resizes && paneCount == 1
         if isOpen, sizes.borrows() {
-            held = []
-            connection.reconnect()
-            // The connection says so itself only a moment later.
-            handle(.connecting)
+            connection.handOver { [weak self] in self?.sizes.unclaim() }
         }
         let resize = isConnected ? sizes.takeResize(now: Date()) : nil
         if let resize { connection.resize(resize) }

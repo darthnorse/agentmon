@@ -18,7 +18,10 @@ import XCTest
         XCTAssertTrue(waitUntil(timeout: 10) { other.size == own }, "a tap")
         XCTAssertTrue(waitUntil { app.escapeKey.isHittable })
 
+        // A key counts only once the app has heard of the other device.
+        let fitting = app.terminal.frame.size
         try other.take("200x50")
+        XCTAssertTrue(waitUntil(timeout: 12) { app.terminal.frame.size != fitting })
         let before = Hub.received
         app.typeText("abc")
         XCTAssertTrue(waitUntil(timeout: 10) { other.size == own }, "typing")
@@ -28,6 +31,30 @@ import XCTest
         XCTAssertTrue(waitUntil(timeout: 10) { other.size == "200x50" }, "leaving gives it back")
         app.activate()
         XCTAssertTrue(waitUntil(timeout: 10) { other.size == own }, "coming back")
+    }
+
+    func testAWindowTakesTheSizeHoweverItBecomesActive() throws {
+        continueAfterFailure = false
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
+        app.launchSignedIn()
+        let sessions = [Hub.others[0], Hub.others[1]]
+        for session in sessions { app.openSession(session) }
+        let ways: [(String, (XCUIElement) -> Void)] = [
+            ("beside the terminal", { [app] terminal in
+                app.coordinate(withNormalizedOffset: .zero)
+                    .withOffset(CGVector(dx: terminal.frame.minX - 4, dy: terminal.frame.midY)).tap()
+            }),
+            ("a double tap", { $0.doubleTap() }),
+        ]
+        for (session, (name, tap)) in zip(sessions, ways) {
+            let other = try OtherDevice(session: session)
+            let terminal = app.terminal(of: session)
+            let fitting = terminal.frame.size
+            try other.take("200x50")
+            XCTAssertTrue(waitUntil(timeout: 12) { terminal.frame.size != fitting }, name)
+            tap(terminal)
+            XCTAssertTrue(waitUntil(timeout: 10) { other.size != "200x50" }, name)
+        }
     }
 }
 

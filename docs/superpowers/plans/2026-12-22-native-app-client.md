@@ -224,8 +224,9 @@ public struct SizeNegotiator: Equatable {
     public mutating func reported(pane: GridSize?, sizedBy: Int, requestedAt: Date)
     public mutating func takeResize(now: Date) -> GridSize?   // a size to send now, if any
     public mutating func claim()            // the owner turned to this device
-    public mutating func borrows() -> Bool  // a claim is to be met: reconnect; the next takeResize sends wanted
+    public mutating func borrows() -> Bool  // a claim is to be met: hand over to a new connection; once that is open, takeResize sends wanted
     public mutating func unclaim()
+    public mutating func disconnected()     // forgets that the size is ours
 }
 @MainActor public protocol TerminalSurface: AnyObject {
     func reset(); func feed(_ data: Data); func setGrid(_ size: GridSize)

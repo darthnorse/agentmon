@@ -13,6 +13,8 @@ final class FakeHub: Sendable {
         case accept
         /// Never answers.
         case ignore
+        /// Answers once released: with this status, or by accepting if it is nil.
+        case hold(Int?)
     }
 
     struct Request: Sendable {
@@ -25,6 +27,7 @@ final class FakeHub: Sendable {
     private let listener: NWListener
     private let connections: AsyncStream<FakeConnection>
     private let journal: Journal
+    private let held = Held()
 
     private final class Journal: Sendable {
         private let state: Mutex<(answers: [Answer], requests: [Request])>
@@ -41,8 +44,18 @@ final class FakeHub: Sendable {
         }
     }
 
+    private final class Held: Sendable {
+        private let answers = Mutex<[@Sendable () -> Void]>([])
+        func add(_ answer: @escaping @Sendable () -> Void) { answers.withLock { $0.append(answer) } }
+        func release() { answers.withLock { answers in defer { answers = [] }; return answers }.forEach { $0() } }
+    }
+
+    func releaseHeld() { held.release() }
+
     /// Answers are used in order, then every request is accepted.
-    init(_ answers: Answer...) async throws {
+    convenience init(_ answers: Answer...) async throws { try await self.init(answers: answers) }
+
+    init(answers: [Answer]) async throws {
         let parameters = NWParameters.tcp
         parameters.requiredInterfaceType = .loopback
         let listener = try NWListener(using: parameters)
@@ -55,16 +68,20 @@ final class FakeHub: Sendable {
         self.connections = connections
         let journal = Journal(answers)
         self.journal = journal
+        let hold: @Sendable (@escaping @Sendable () -> Void) -> Void = { [held] answer in held.add(answer) }
         listener.newConnectionHandler = { connection in
             connection.start(queue: queue)
             FakeConnection.readHead(connection) { request in
-                switch journal.answer(request) {
-                case .refuse(let status):
+                @Sendable func refuse(_ status: Int) {
                     let head = "HTTP/1.1 \(status) Refused\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                     connection.send(content: Data(head.utf8), completion: .contentProcessed { _ in connection.cancel() })
+                }
+                @Sendable func accept() { arrived.yield(FakeConnection(connection, request)) }
+                switch journal.answer(request) {
+                case .refuse(let status): refuse(status)
                 case .ignore: break
-                case .accept:
-                    arrived.yield(FakeConnection(connection, request))
+                case .accept: accept()
+                case .hold(let status): hold { if let status { refuse(status) } else { accept() } }
                 }
             }
         }

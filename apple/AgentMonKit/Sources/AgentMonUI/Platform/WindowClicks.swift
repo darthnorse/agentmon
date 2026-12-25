@@ -5,7 +5,7 @@ struct WindowClick {
     var isPlain = true
     /// It pressed a button or a link. Never so on the Mac.
     var pressesControl = false
-    /// Not on iPhone and iPad, where a terminal still waits for a second tap.
+    /// Not on the terminal of an iPhone or iPad, which still waits for a second tap.
     var isOver = true
 }
 
@@ -99,7 +99,10 @@ extension PlatformView {
             _ = tap.view?.window?.selectedText?.resignFirstResponder()
             // What a control has of its own for taps, a button of SwiftUI's too, has ended by now.
             let others = context.coordinator.touch?.gestureRecognizers?.filter { $0 !== tap } ?? []
-            action(WindowClick(pressesControl: others.contains { $0.state == .ended }, isOver: false))
+            let touched = sequence(first: context.coordinator.touch?.view, next: { $0?.superview })
+            action(WindowClick(
+                pressesControl: others.contains { $0.state == .ended },
+                isOver: !touched.contains { $0 is TerminalContainer }))
         }
 
         final class Beside: NSObject, UIGestureRecognizerDelegate {

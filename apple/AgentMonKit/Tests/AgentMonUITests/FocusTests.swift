@@ -169,12 +169,12 @@
             // A window that is not in front keeps the first click from its views.
             window.press(middle) { terminal.mouseDown(with: window.event(.leftMouseDown, middle)) }
             terminal.mouseUp(with: window.event(.leftMouseUp, middle))
-            try await eventually { connection.log.contains("reconnect") }
+            try await eventually { connection.log.contains("hand over") }
             #expect(workspace.active == shell)
             try await settled()
             #expect(connection.log.count { $0.hasPrefix("send") } == 2)
             #expect(isMouseReport(connection.sent))
-            #expect(connection.log.count { $0 == "reconnect" } == 1)
+            #expect(connection.log.count { $0 == "hand over" } == 1)
         }
 
         /// Or the on-screen keyboard would fall and rise again, which the app tests can't see.

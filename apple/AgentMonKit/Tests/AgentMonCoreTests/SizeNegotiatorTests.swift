@@ -115,6 +115,20 @@ private let phone = GridSize(cols: 50, rows: 40)
         #expect(!line.sizes.isBorrowable)
     }
 
+    /// A new connection asked for before, and the one for the size, are not the same.
+    @Test func onlyAClaimThatWasMetTakesTheSizeAtOnce() {
+        var line = Timeline(wanted: phone)
+        line.report(mac, sizedBy: 1)
+        line.claim()
+        line.connect()
+        #expect(line.send() == nil)
+        line.report(mac, sizedBy: 1)
+        #expect(line.borrows() == true)
+        line.sizes.disconnected()
+        line.connect()
+        #expect(line.send() == nil)
+    }
+
     @Test func dropDoesNotSteal() {
         var line = Timeline(wanted: phone)
         line.report(mac, sizedBy: 1)

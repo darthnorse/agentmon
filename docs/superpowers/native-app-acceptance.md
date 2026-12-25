@@ -106,6 +106,7 @@ Found in review and left as they are.
 - A crafted HEIC image with huge dimensions can use gigabytes of memory when attached.
 - On the Mac, ⌘W with the New Session form open closes the tile behind it.
 - For up to a minute after a connection drops without closing, a session whose window changed size meanwhile can stay scaled until it is touched: the hub still counts this device's old connection.
+- A session switched from a conversation to the terminal takes its size only with the next tap or key if the listing right after the switch is late or fails.
 - Changing between front and background while the status stream is still connecting can leave a short gap in status, and a session that appears while an older listing is on its way can lack its status for up to five seconds.
 - Output during a repaint (at most 10 seconds) stays in memory until the next one.
 - Killing a session that another device renamed at that moment closes its tab although it runs on; it stays in the list.

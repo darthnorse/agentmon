@@ -16,7 +16,9 @@
         let scaled = UIView()
         var host: TerminalHost?
         var session: TerminalSession?
-        private let use = UITapGestureRecognizer()
+        private let single = UITapGestureRecognizer()
+        private let double = UITapGestureRecognizer()
+        private var wasActive = false
         private var laidOut: (container: CGSize, content: CGSize) = (.zero, .zero)
 
         override init(frame: CGRect) {
@@ -39,22 +41,34 @@
             tap.delegate = self
             addGestureRecognizer(tap)
 
-            use.addTarget(self, action: #selector(useSession))
-            use.cancelsTouchesInView = false
-            use.delegate = self
-            addGestureRecognizer(use)
+            double.numberOfTapsRequired = 2
+            for use in [single, double] {
+                use.addTarget(self, action: #selector(useSession))
+                use.cancelsTouchesInView = false
+                use.delegate = self
+                addGestureRecognizer(use)
+            }
         }
 
         @objc private func focusTerminal() { host?.focus() }
 
-        @objc private func useSession() { session?.use() }
+        /// Two taps select a word, which a new size would clear, but can also be what made
+        /// the session the active one.
+        @objc private func useSession(_ tap: UITapGestureRecognizer) {
+            if tap === single || !wasActive { session?.use() }
+        }
+
+        func gestureRecognizer(_: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            if touch.tapCount == 1 { wasActive = session?.role == .active }
+            return true
+        }
 
         /// SwiftTerm tells a program of a tap only once it is not the first of two. That
         /// names a place in the old picture, so the size must not change before.
         func gestureRecognizer(
             _ recognizer: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer
         ) -> Bool {
-            recognizer === use && (other as? UITapGestureRecognizer)?.numberOfTapsRequired == 2
+            recognizer === single && (other as? UITapGestureRecognizer)?.numberOfTapsRequired == 2
         }
 
         func gestureRecognizer(

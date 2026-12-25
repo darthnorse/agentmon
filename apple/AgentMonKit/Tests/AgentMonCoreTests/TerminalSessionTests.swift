@@ -167,94 +167,100 @@ private let small = GridSize(cols: 50, rows: 40)
         try await it.openShared()
         it.session.use()
         it.session.use()
-        #expect(it.connection.log == ["reconnect"])
-        it.emit(.connecting)
+        #expect(it.connection.log == ["hand over"])
+        #expect(it.session.phase == .live)
         it.emit(.open)
-        #expect(it.connection.log == ["reconnect", "resize 50x40"])
+        #expect(it.connection.log == ["hand over", "resize 50x40"])
         #expect(it.refreshes == 0)
     }
 
-    @Test func theOldPictureStaysUntilTheNewOneIsThere() async throws {
+    @Test func theOldPictureGoesOnUntilTheNewOneIsThere() async throws {
         let it = Fixture()
         try await it.openShared()
         it.session.use()
-        it.emit(.connecting)
+        it.output("more")
         it.emit(.open)
-        #expect(it.surface.log == [])
+        #expect(it.surface.log == ["more"])
         #expect(it.session.shownSize == big)
         it.output("new")
-        #expect(it.surface.log == ["reset", "grid 50x40", "new"])
+        #expect(it.surface.log == ["more", "reset", "grid 50x40", "new"])
         #expect(it.session.shownSize == small)
     }
 
-    @Test func whatIsTypedWhileTheSizeIsTakenArrivesOnceAndInOrder() async throws {
+    /// The connection keeps what comes after the handover for the new one.
+    @Test func theFirstKeyFollowsTheHandover() async throws {
         let it = Fixture()
         try await it.openShared()
         it.session.type("a")
-        it.emit(.connecting)
-        it.session.press(.enter)
-        it.session.sendText("b")
-        #expect(it.session.typePath("c"))
-        #expect(it.connection.log == ["reconnect"])
-        it.emit(.open)
-        it.session.type("d")
-        it.output("new")
-        it.session.type("e")
-        #expect(it.connection.log == ["reconnect", "resize 50x40"] + ["a", "\r", "b", "c ", "d", "e"].map { "send \(Array($0.utf8))" })
+        #expect(it.session.typePath("b"))
+        #expect(it.connection.log == ["hand over", "send [97]", "send [98, 32]"])
     }
 
-    @Test func whatWasTypedBeforeTheListingStaysOnTheOldConnection() async throws {
+    @Test func aFailedHandoverIsNotRepeatedWithoutTheOwner() async throws {
         let it = Fixture()
-        try await it.openAlone()
-        it.emit(.open)
-        it.session.type("a")
+        try await it.openShared()
+        it.session.use()
+        it.connection.keepOld?()
+        #expect(it.session.phase == .live && it.session.shownSize == big)
         it.session.reported(row(pane: big, sizedBy: 1), requestedAt: Date())
-        it.session.type("b")
-        it.emit(.open)
-        #expect(it.connection.log == ["send [97]", "reconnect", "resize 50x40", "send [98]"])
-        it.session.reported(row(pane: big, sizedBy: 2), requestedAt: Date())
-        #expect(it.connection.log.count == 4)
-    }
-
-    /// Old keys in an agent are worse than lost ones.
-    @Test func whatWasTypedIsNotRepeatedAfterAFailure() async throws {
-        for failure in [ConnectionEvent.dropped, .tooMany] {
-            let it = Fixture()
-            try await it.openShared()
-            it.session.type("a")
-            it.emit(failure)
-            it.emit(.open)
-            #expect(it.connection.log == ["reconnect", "resize 50x40"])
-        }
-        let it = Fixture()
-        try await it.openShared()
-        it.session.type("a")
-        it.session.suspend()
-        it.session.resume()
-        it.emit(.open)
-        #expect(!it.connection.log.contains("send [97]"))
-    }
-
-    @Test func whatIsTypedWithoutAConnectionReconnectsOnce() async throws {
-        let it = Fixture()
-        try await it.openShared()
         it.emit(.dropped)
-        it.session.type("a")
-        it.session.type("b")
-        #expect(it.connection.log.count { $0 == "reconnect" } == 1)
+        it.emit(.open)
+        it.session.reported(row(pane: big, sizedBy: 1), requestedAt: Date())
+        #expect(it.connection.log == ["hand over"])
+        it.session.use()
+        #expect(it.connection.log == ["hand over", "hand over"])
     }
 
-    /// It names a place in the old picture. A click or tap takes the size once it is over.
-    @Test func aMouseReportNeitherTakesTheSizeNorWaitsForIt() async throws {
+    @Test func anUnattendedRetryDoesNotTakeTheSize() async throws {
+        let it = Fixture()
+        try await it.openShared()
+        it.session.use()
+        for failure in [ConnectionEvent.dropped, .tooMany] { it.emit(failure) }
+        it.emit(.open)
+        #expect(it.connection.log == ["hand over"])
+    }
+
+    @Test func anActWhileItsOwnConnectionReopensCounts() async throws {
+        func losesIt(_ it: Fixture) { it.emit(.dropped) }
+        func leaves(_ it: Fixture) {
+            it.session.role = .warm
+            it.session.role = .active
+            it.session.setWanted(small)
+        }
+        for away in [losesIt, leaves] {
+            let it = Fixture()
+            try await it.openAlone()
+            away(it)
+            it.session.use()
+            it.emit(.connecting)
+            it.emit(.open)
+            it.session.reported(row(pane: big, sizedBy: 1), requestedAt: Date())
+            try await eventually { it.connection.log.last == "hand over" }
+        }
+    }
+
+    /// As with tmux's `pane-border-status` and `pane-scrollbars`.
+    @Test(arguments: [(50, 39), (49, 40), (45, 39)]) func aPaneThatNeverFitsIsTakenOnce(cols: Int, rows: Int) async throws {
+        let it = Fixture()
+        try await it.openShared()
+        it.session.use()
+        it.emit(.open)
+        for _ in 1...3 {
+            it.session.reported(row(pane: GridSize(cols: cols, rows: rows), sizedBy: 2), requestedAt: Date())
+            it.session.type("a")
+        }
+        #expect(it.connection.log.count { $0 == "hand over" } == 1)
+        it.session.reported(row(pane: big, sizedBy: 2), requestedAt: Date())
+        it.session.type("a")
+        #expect(it.connection.log.count { $0 == "hand over" } == 2)
+    }
+
+    @Test func aMouseReportDoesNotTakeTheSize() async throws {
         let it = Fixture()
         try await it.openShared()
         let press = Array("\u{1b}[<0;5;5M".utf8)
         it.session.write(press)
         #expect(it.connection.log == ["send \(press)"])
-        it.session.use()
-        it.session.write(press)
-        it.emit(.open)
-        #expect(it.connection.log == ["send \(press)", "reconnect", "send \(press)", "resize 50x40"])
     }
 
     @Test func onlyTheActiveSessionTakesTheSize() async throws {
@@ -285,7 +291,7 @@ private let small = GridSize(cols: 50, rows: 40)
         for _ in 1...2 { it.session.reported(row(pane: big, sizedBy: 2), requestedAt: Date()) }
         #expect(it.connection.log == ["send [97]"])
         it.session.type("b")
-        #expect(it.connection.log == ["send [97]", "reconnect"])
+        #expect(it.connection.log == ["send [97]", "hand over", "send [98]"])
     }
 
     @Test func comingBackTakesASizeThatWasGivenUp() async throws {
@@ -296,7 +302,7 @@ private let small = GridSize(cols: 50, rows: 40)
         it.session.use()
         it.emit(.open)
         it.session.reported(row(pane: big, sizedBy: 1), requestedAt: Date())
-        #expect(it.connection.log == ["close", "open", "reconnect"])
+        #expect(it.connection.log == ["close", "open", "hand over"])
     }
 
     @Test func nothingButTheOwnerTakesTheSize() async throws {

@@ -214,9 +214,9 @@ extension AppModelTests {
             connection.onEvent?(.open)
             it.app.workspace?.terminal(for: testRef)?.setWanted(GridSize(cols: 50, rows: 40))
             await it.app.fleet?.refresh(serverID: "s1")
-            if isSwitchedHere { try await eventually { connection.log == ["open", "reconnect"] } }
+            if isSwitchedHere { try await eventually { connection.log == ["open", "hand over"] } }
             try await Task.sleep(for: .milliseconds(200))
-            #expect(connection.log == (isSwitchedHere ? ["open", "reconnect"] : ["open"]))
+            #expect(connection.log == (isSwitchedHere ? ["open", "hand over"] : ["open"]))
         }
 
         @Test(arguments: [409, 501, 502]) func aRefusedSwitchLeavesTheWindowAndSaysWhy(status: Int) async throws {

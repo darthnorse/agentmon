@@ -181,7 +181,9 @@ Pastes over 200 characters or with line breaks into the terminal ask first. Mess
 
 A tab that leaves the screen therefore closes its connection if it had sent a size, and may reconnect without one to stay warm.
 
-**While the size is taken** the old connection stays open until the new one is, as the host drops keys it has yet to pass on when a connection ends. What is typed meanwhile is held and sent once over the new one, after the size; if that one fails, it is dropped. A click goes out over the old connection, because it names a place in the old picture. That picture stays until the new one is drawn.
+**While the size is taken** the old connection stays, and goes on drawing, until the new one is open. What is typed meanwhile is held, as the host drops keys it has yet to pass on when a connection ends, and sent once over the new one, after the size. If the new one fails, the old one goes on and gets those keys at once; the size is then not taken before the next act. Only if both are lost are the keys dropped. A click goes out over the old connection, because it names a place in the old picture. Leaving a session ends the connection that holds its size at once.
+
+A pane that is up to one row or five columns smaller than the size sent counts as fitting, since tmux takes those for `pane-border-status` and `pane-scrollbars`. Without that, each listing would say that another device has the size.
 
 **Keeping it correct.** The app refreshes sizes (§8.1) every 5 seconds while in the foreground and applies rule 1 or 2 again. This also covers dropped connections: a reconnect sends no size until the refresh shows nobody else is sizing the session. While another device holds the size, this one still sends its own size changes; tmux ignores them until the size is given back, then uses the latest.
 

@@ -13,6 +13,12 @@ import Synchronization
     public func close() { log.append("close") }
     public func retryNow() { log.append("retry") }
     public func reconnect() { log.append("reconnect") }
+    /// Tells of a handover that failed.
+    public private(set) var keepOld: (() -> Void)?
+    public func handOver(orElse keepOld: @escaping () -> Void) {
+        log.append("hand over")
+        self.keepOld = keepOld
+    }
     public func send(_ frames: [[UInt8]]) {
         log += frames.map { "send \($0)" }
         sent += frames.joined()
