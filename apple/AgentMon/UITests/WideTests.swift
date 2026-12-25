@@ -197,6 +197,7 @@ import XCTest
             func place(_ y: Double) -> XCUICoordinate {
                 app.window(of: talk).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y))
             }
+            XCTAssertTrue(waitUntil { !latest.exists }, "at the end at first, \(window)")
             place(0.4).press(forDuration: 0, thenDragTo: place(0.7))
             XCTAssertTrue(latest.waitForExistence(timeout: 5), "a drag scrolls in a window that is \(window)")
             latest.tap()

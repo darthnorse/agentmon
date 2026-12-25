@@ -344,7 +344,7 @@ extension ConversationSession: PaneSession {
     }
 
     /// Back to the grid as it was, with the active tile in sight.
-    public func showGrid() {
+    func showGrid() {
         guard arrangement != .grid else { return }
         arrangement = .grid
         if let activeInGrid, open.contains(activeInGrid) { activate(activeInGrid) } else { update() }

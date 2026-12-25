@@ -152,15 +152,18 @@ public final class StubURLProtocol: URLProtocol, @unchecked Sendable {
 }
 
 /// What a server's list of sessions looks like.
-/// - Parameter mode: The one of a terminal that can be opened as a conversation.
+/// - Parameters:
+///   - mode: The one of a terminal that can be opened as a conversation.
+///   - waiting: The names of those that need an answer.
 public func listing(
     _ sessions: [(name: String, pane: String)], server: String = "s1", command: String = "bash",
-    conversation: String? = nil, mode: String? = nil, delay: TimeInterval = 0
+    conversation: String? = nil, mode: String? = nil, waiting: Set<String> = [], delay: TimeInterval = 0
 ) -> StubURLProtocol.Reply {
     let kind = conversation.map { #","conversation":"\#($0)""# } ?? ""
     let canConverse = mode.map { #""canConverse":true,"mode":"\#($0)","# } ?? ""
     let sessions = sessions.map {
         #"{"name":"\#($0.name)","server":"\#(server)","target":"default","cwd":"/","command":"bash",\#(canConverse)"#
+            + (waiting.contains($0.name) ? #""state":"blocked","# : "")
             + #""windows":[{"id":"@1","index":"0","name":"w","panes":[{"id":"\#($0.pane)","command":"\#(command)","cwd":"/","width":200,"height":50\#(kind)}]}]}"#
     }
     return StubURLProtocol.Reply(body: "[\(sessions.joined(separator: ","))]", delay: delay)

@@ -82,16 +82,11 @@
 
         @Test func theBarLeadsToTheNextSessionThatWaits() async throws {
             let hub = StubHub()
-            func list(_ waiting: Int...) {
-                let sessions = (1...3).map {
-                    #"{"name":"api\#($0)","server":"s1","target":"default","cwd":"/","command":"bash","#
-                        + (waiting.contains($0) ? #""state":"blocked","# : "")
-                        + #""windows":[{"id":"@1","index":"0","name":"w","panes":[{"id":"%\#($0)","command":"bash","cwd":"/","width":80,"height":24}]}]}"#
-                }
-                hub.set("servers/s1/sessions", .json("[" + sessions.joined(separator: ",") + "]"))
+            func list(_ waiting: String...) {
+                hub.set("servers/s1/sessions", listing((1...3).map { ("api\($0)", "%\($0)") }, waiting: Set(waiting)))
             }
             hub.set("servers", .json(#"[{"id":"s1","name":"one","labels":[],"enabled":true}]"#))
-            list(1, 3)
+            list("api1", "api3")
             let refs = (1...3).map { PaneRef(serverID: "s1", target: "default", paneID: "%\($0)") }
             let panes = try OpenPanes(terminals: refs, settings: newSettings(), client: hub.client())
             await panes.fleet.refresh()
@@ -101,7 +96,7 @@
                     .environment(InputRouter()).environment(SessionManager()))
             try await eventually { self.screen.button("Go to api3, needs you") != nil }
             #expect(screen.button("Go to api1, needs you") == nil, "it is the one in use")
-            list(1)
+            list("api1")
             await panes.fleet.refresh()
             try await eventually { self.screen.button("Go to api3, needs you") == nil }
             #expect(screen.button("Go to api1, needs you") == nil)
