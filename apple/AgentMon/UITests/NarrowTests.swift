@@ -2,6 +2,8 @@ import XCTest
 
 @MainActor final class NarrowTests: XCTestCase {
     private let app = XCUIApplication()
+    /// How long the other devices' sessions can be the ones that have waited longest.
+    private static let othersWait = 90.0
 
     private func start() throws {
         continueAfterFailure = false
@@ -22,7 +24,7 @@ import XCTest
         addTeardownBlock { @MainActor in Hub.report("working", for: "asks") }
         let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "asks, Needs you")).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 10))
-        XCTAssertTrue(waitUntil(timeout: 30) { (card.value as? String)?.contains("Push it?") == true }, "\(card.value ?? "")")
+        XCTAssertTrue(waitUntil(timeout: Self.othersWait) { (card.value as? String)?.contains("Push it?") == true }, "\(card.value ?? "")")
         let key = String(Hub.session.last!)
         let before = Hub.received(by: "asks").count { $0 == key.utf8.first }
         XCTAssertTrue(waitUntil { app.buttons[key].isEnabled })
@@ -47,7 +49,7 @@ import XCTest
         try startAlone()
         app.ask(recording, in: talk)
         let first = app.buttons.matching(NSPredicate(format: "label CONTAINS ', Needs you, '")).firstMatch
-        XCTAssertTrue(waitUntil(timeout: 30) { first.exists && first.label.hasPrefix(talk + ",") })
+        XCTAssertTrue(waitUntil(timeout: Self.othersWait) { first.exists && first.label.hasPrefix(talk + ",") })
         let asked = Hub.sent(to: talk).count
 
         app.press(button)
@@ -117,6 +119,23 @@ import XCTest
         app.buttons["Session"].firstMatch.tap()
         app.buttons["Close tab"].firstMatch.tap()
         XCTAssertTrue(waitUntil { !app.isOpen(Hub.longName) })
+    }
+
+    func testTheUsageIsWithTheButtonsAtTheSide() throws {
+        try start()
+        guard let hinge = XCUIDevice.shared.hinge else { throw XCTSkip("no hinge") }
+        addTeardownBlock { @MainActor in hinge.angle = 0 }
+        let talk = Hub.conversation
+        app.openConversation(talk)
+        app.messageBox(of: talk).tap()
+        app.typeText("hello")
+        app.buttons["Send to \(talk)"].tap()
+        let usage = app.buttons.matching(NSPredicate(format: "label CONTAINS 'of this week used'")).firstMatch
+        XCTAssertTrue(usage.waitForExistence(timeout: 10))
+        XCTAssertEqual(usage.frame.midX, app.buttons["Session"].frame.midX, accuracy: 4)
+        hinge.angle = .pi
+        XCTAssertTrue(app.buttons["Layout"].waitForExistence(timeout: 5))
+        XCTAssertTrue(usage.waitForExistence(timeout: 5) && usage.isHittable)
     }
 
     func testFoldingKeepsTheDraftAndTheSession() throws {

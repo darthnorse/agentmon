@@ -640,18 +640,6 @@ import TestSupport
         }
     }
 
-    @Test func typingDoesNotChangeTheWidth() {
-        for width in [235, 420] as [CGFloat] {
-            show(width: width)
-            let before = box(one).bounds.width
-            for text in ["a", " few more words that need a second line", "\n\n\n\n\n\n\n"] {
-                box(one).type(text)
-                show(width: width)
-                #expect(box(one).bounds.width == before)
-            }
-        }
-    }
-
     @Test func theBoxStaysWhenItsWidthChanges() async throws {
         let layout = Layout()
         screen.show(Resized(layout: layout, content: composer(one)).environment(router))

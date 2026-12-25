@@ -48,15 +48,11 @@ private struct UsageRing: View {
         Button { showsText = true } label: {
             // The system moves only pictures to the buttons at a folded Duo's side.
             Image(size: CGSize(width: 26, height: 26)) { context in
-                let circle = Path(ellipseIn: CGRect(x: 1.25, y: 1.25, width: 23.5, height: 23.5))
+                let circle = Circle().rotation(.degrees(-90)).path(in: CGRect(x: 1.25, y: 1.25, width: 23.5, height: 23.5))
                 context.stroke(circle, with: .color(Palette.secondaryText.opacity(0.3)), lineWidth: 2.5)
-                context.rotate(by: .degrees(-90))
-                context.translateBy(x: -26, y: 0)
                 context.stroke(
                     circle.trimmedPath(from: 0, to: Double(week) / 100), with: .color(usageColor(week)),
                     style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                context.translateBy(x: 26, y: 0)
-                context.rotate(by: .degrees(90))
                 context.draw(
                     Text(week, format: .number).font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.text),
                     at: CGPoint(x: 13, y: 13))
