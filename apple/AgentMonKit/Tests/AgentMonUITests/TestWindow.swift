@@ -3,7 +3,6 @@
     import SwiftUI
     import TestSupport
 
-    /// What the tests of hosted views do with a window.
     extension NSWindow {
         static func hosting(_ size: CGSize, styleMask: StyleMask = []) -> NSWindow {
             let window = NSWindow(

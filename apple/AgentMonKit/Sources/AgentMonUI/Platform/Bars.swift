@@ -88,7 +88,6 @@ struct BarMenu<Items: View>: View {
     }
 }
 
-/// Leads to a session that needs an answer.
 struct JumpLabel: View {
     let name: String
 
