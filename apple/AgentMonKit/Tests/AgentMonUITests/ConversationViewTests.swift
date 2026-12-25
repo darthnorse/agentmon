@@ -322,7 +322,7 @@ import TestSupport
     }
 
     private func show(_ items: [Item]) async throws {
-        screen.show(ConversationView(app: app, workspace: workspace, ref: talk).environment(InputRouter()))
+        screen.show(ConversationView(app: app, workspace: workspace, session: workspace.conversation(for: talk)!).environment(InputRouter()))
         try state("idle", items)
         try await screen.rests()
     }

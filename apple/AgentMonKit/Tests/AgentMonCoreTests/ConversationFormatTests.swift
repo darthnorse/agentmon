@@ -9,12 +9,9 @@ import Testing
         }
         #expect(state.agent == "claude")
         #expect(state.id == "ffe0c115-977a-4e9f-b983-b2481f42e9ff")
-        #expect(state.folder == "/work")
         #expect(state.model == "claude-standin")
         #expect(state.mode == "default")
         #expect(state.status == .waiting)
-        #expect(state.since == 1_798_094_962)
-        #expect(!state.endedWorking)
         #expect(state.models[1] == .init(id: "opus", name: "Opus", detail: "For hard work"))
         #expect(state.modes.filter(\.unsafe).map(\.id) == ["bypassPermissions"])
         #expect(state.commands[0] == Command(name: "compact", detail: "Shorten the conversation", hint: "[instructions]"))
@@ -92,8 +89,18 @@ import Testing
         #expect(state.commands.count == 2)
         #expect(items.map(\.kind) == [.user, .step, .request])
         #expect(items[1].step == Item.Step(verb: .other, title: "npm view left-pad version", state: .running))
-        #expect(items[2].request?.ask == .tool)
+        #expect(items[2].request?.ask == .unknown)
+        #expect(items[2].request?.isAnsweredAtOnce == false)
         #expect(items[2].request?.choices.count == 3)
+    }
+
+    @Test func aStateNeedsOnlyWhatTheAppReads() throws {
+        var text = Sample.firstState
+        for field in [#""version":1,"#, #""folder":"/work","#, #""since":1798094962,"#, #""turns":0,"#, #""changes":2,"#] {
+            text = text.replacing(field, with: "")
+        }
+        #expect(text != Sample.firstState)
+        #expect(IncomingMessage(text) == IncomingMessage(Sample.firstState))
     }
 
     @Test func anUnknownOfferIsNone() throws {

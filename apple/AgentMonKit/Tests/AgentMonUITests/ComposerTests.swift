@@ -70,7 +70,7 @@ import TestSupport
     private func box(_ ref: PaneRef) -> MessageTextView { host(ref).textView }
     private func draft(_ ref: PaneRef) -> String { workspace.drafts[ref]?.text ?? "" }
 
-    private func composer(_ ref: PaneRef) -> Composer { Composer(app: app, workspace: workspace, ref: ref) }
+    private func composer(_ ref: PaneRef) -> Composer { Composer(app: app, workspace: workspace, session: workspace.conversation(for: ref)!) }
 
     /// Both windows, one above the other.
     private func showGrid() {
@@ -143,6 +143,7 @@ import TestSupport
         box(one).type("half")
         box(one).press("\u{1b}")
         try report("waiting", one)
+        connections.made[one]?.onEvent?(.message(.item(request("r"))))
         box(one).press("\u{1b}")
         #expect(sent(one) == [])
         try report("working", one)
@@ -152,34 +153,65 @@ import TestSupport
         #expect(draft(one) == "half")
     }
 
+    private func request(_ id: String, outcome: String? = nil) -> Item {
+        Item(id: id, kind: .request, request: .init(ask: .command, title: "", outcome: outcome))
+    }
+
+    @Test func whatWaitsWithoutARequestCanBeStopped() throws {
+        showGrid()
+        try report("waiting", one)
+        #expect(composer(one).stops && composer(one).canPress)
+        composer(one).press()
+        box(one).type("half")
+        #expect(!composer(one).stops)
+        box(one).press("\u{1b}")
+        #expect(sent(one) == ["stop", "stop"])
+        connections.made[one]?.onEvent?(.message(.item(request("r"))))
+        box(one).press("\u{1b}")
+        #expect(sent(one) == ["stop", "stop"])
+    }
+
+    #if os(macOS)
+        @Test func commandPeriodStopsUnlessAWordIsBeingComposed() throws {
+            showGrid()
+            try report("working", one)
+            let keys = HardwareKeys(router: router)
+            let event = MessageTextView.event(".", [.command])
+            box(one).compose("かな")
+            #expect(!keys.take(event, for: box(one)))
+            #expect(sent(one) == [])
+            box(one).finishComposing()
+            #expect(keys.take(event, for: box(one)))
+            #expect(sent(one) == ["stop"])
+        }
+    #endif
+
     // MARK: The button
 
     @Test func theButtonStopsWhileAnAgentWorksAndNothingIsWritten() throws {
         showGrid()
-        let session = try #require(workspace.conversation(for: one))
-        #expect(!composer(one).stops(session))
-        #expect(!composer(one).canPress(session), "nothing to send")
+        #expect(!composer(one).stops)
+        #expect(!composer(one).canPress, "nothing to send")
         try report("working", one)
-        #expect(composer(one).stops(session))
+        #expect(composer(one).stops)
         box(one).type("and then")
-        #expect(!composer(one).stops(session))
-        composer(one).press(session)
+        #expect(!composer(one).stops)
+        composer(one).press()
         #expect(sent(one) == ["and then"])
-        #expect(!composer(one).canPress(session), "still sending")
+        #expect(!composer(one).canPress, "still sending")
         try confirm(one)
-        #expect(composer(one).stops(session))
-        composer(one).press(session)
+        #expect(composer(one).stops)
+        composer(one).press()
         #expect(sent(one) == ["and then", "stop"])
         connections.made[one]?.onEvent?(.dropped)
-        #expect(!composer(one).canPress(session), "not connected")
+        #expect(!composer(one).canPress, "not connected")
         #expect(sent(two) == [])
     }
 
     @Test func aBlankMessageIsNotSent() throws {
         showGrid()
-        let session = try #require(workspace.conversation(for: one))
         box(one).type(" \n ")
-        #expect(!composer(one).canPress(session))
+        #expect(!composer(one).canPress)
         box(one).press("\r")
         #expect(sent(one) == [])
         #expect(draft(one) == " \n ")
@@ -187,9 +219,8 @@ import TestSupport
 
     @Test func theButtonSendsAWordStillBeingComposed() throws {
         showGrid()
-        let session = try #require(workspace.conversation(for: one))
         box(one).compose("かな")
-        composer(one).press(session)
+        composer(one).press()
         #expect(sent(one) == ["かな"])
         try confirm(one)
         host(one).sync()
@@ -199,15 +230,14 @@ import TestSupport
 
     @Test func aNoteSaysWhyNothingWasSent() throws {
         showGrid()
-        let session = try #require(workspace.conversation(for: one))
         box(one).type("look")
-        #expect(composer(one).note(session) == nil)
+        #expect(composer(one).note == nil)
         workspace.sendDraft(one)
         try refuse(one)
-        #expect(composer(one).note(session) == "No.")
+        #expect(composer(one).note == "No.")
         connections.made[one]?.onEvent?(.dropped)
-        #expect(composer(one).note(session) == "Not connected")
-        #expect(composer(two).note(try #require(workspace.conversation(for: two))) == nil)
+        #expect(composer(one).note == "Not connected")
+        #expect(composer(two).note == nil)
     }
 
     // MARK: Whose text it is
@@ -484,6 +514,11 @@ import TestSupport
     // MARK: Look
 
     #if os(iOS)
+        @Test func commandsAndCodeAreTypedAsTheyAre() {
+            #expect(box(one).smartQuotesType == .no)
+            #expect(box(one).smartDashesType == .no)
+        }
+
         @Test func itHasNoKeyRow() {
             showGrid()
             #expect(box(one).inputAccessoryView == nil)
@@ -515,6 +550,9 @@ import TestSupport
         showGrid()
         #expect(box(one).label == "Or tell session what to do")
         #expect(box(two).label == "Message session")
+        connections.made[one]?.onEvent?(.dropped)
+        showGrid()
+        #expect(box(one).label == "Message session")
     }
 }
 
@@ -564,11 +602,15 @@ private struct Moving: View {
     let workspace: Workspace
     let refs: [PaneRef]
 
+    private func composer(_ ref: PaneRef) -> Composer {
+        Composer(app: app, workspace: workspace, session: workspace.conversation(for: ref)!)
+    }
+
     var body: some View {
         if layout.isFocus {
-            HStack { Composer(app: app, workspace: workspace, ref: refs[0]) }
+            HStack { composer(refs[0]) }
         } else {
-            VStack { ForEach(refs, id: \.self) { Composer(app: app, workspace: workspace, ref: $0) } }
+            VStack { ForEach(refs, id: \.self) { composer($0) } }
         }
     }
 }
@@ -606,10 +648,13 @@ private struct Moving: View {
         }
 
         fileprivate func press(_ key: String, _ modifiers: NSEvent.ModifierFlags = [], keyCode: UInt16 = 0) {
-            keyDown(
-                with: NSEvent.keyEvent(
-                    with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: 0, context: nil,
-                    characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: keyCode)!)
+            keyDown(with: Self.event(key, modifiers, keyCode: keyCode))
+        }
+
+        fileprivate static func event(_ key: String, _ modifiers: NSEvent.ModifierFlags, keyCode: UInt16 = 0) -> NSEvent {
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: 0, context: nil,
+                characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: keyCode)!
         }
 
         fileprivate var selection: NSRange {

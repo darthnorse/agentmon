@@ -348,6 +348,7 @@ private func ref(_ number: Int, server: String = "s1") -> PaneRef {
         #expect(it.connections.values.allSatisfy { $0.log == ["open", "close", "open"] })
         it.workspace.closeAll()
         #expect(it.connections.values.allSatisfy { $0.log.last == "close" })
+        #expect(it.workspace.activeSession == nil)
         #expect(it.settings.openPanes == [ref(1), ref(2)])
     }
 

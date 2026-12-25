@@ -18,26 +18,29 @@ func digit(macKeyCode: Int) -> Int? {
             content
                 .onAppear {
                     monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-                        guard
-                            let command = appCommand(
-                                digit: digit(macKeyCode: Int(event.keyCode)),
-                                characters: event.charactersIgnoringModifiers ?? "",
-                                modifiers: event.modifierFlags.swiftUI)
-                        else { return event }
-                        switch event.window?.firstResponder {
-                        case is SessionTerminalView: router.perform(command)
-                        case let box as MessageTextView where command == .esc: box.onEscape?()
-                        // The menus would take it first.
-                        case let field as NSTextView where command == .newline: field.keyDown(with: event)
-                        default: return event
-                        }
-                        return nil
+                        take(event, for: event.window?.firstResponder) ? nil : event
                     }
                 }
                 .onDisappear {
                     monitor.map(NSEvent.removeMonitor)
                     monitor = nil
                 }
+        }
+
+        func take(_ event: NSEvent, for responder: NSResponder?) -> Bool {
+            guard
+                let command = appCommand(
+                    digit: digit(macKeyCode: Int(event.keyCode)), characters: event.charactersIgnoringModifiers ?? "",
+                    modifiers: event.modifierFlags.swiftUI)
+            else { return false }
+            switch responder {
+            case is SessionTerminalView: router.perform(command)
+            case let box as MessageTextView where command == .esc && !box.isComposing: box.onEscape?()
+            // The menus would take it first.
+            case let field as NSTextView where command == .newline: field.keyDown(with: event)
+            default: return false
+            }
+            return true
         }
     }
 

@@ -370,6 +370,9 @@ extension MessageTextView {
             textColor = UIColor(Palette.text)
             backgroundColor = .clear
             keyboardAppearance = .dark
+            // They would change commands and code.
+            smartQuotesType = .no
+            smartDashesType = .no
             // The system's own shortcuts, which a hardware keyboard would bring up here.
             inputAssistantItem.leadingBarButtonGroups = []
             inputAssistantItem.trailingBarButtonGroups = []

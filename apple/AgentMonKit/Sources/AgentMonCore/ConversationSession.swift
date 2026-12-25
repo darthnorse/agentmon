@@ -14,7 +14,10 @@ import Observation
     /// What the host refused last, until the next action.
     public private(set) var refusal: Refusal?
     public private(set) var isSending = false
-    public var isWorking: Bool { state?.status == .working }
+    public var isWorking: Bool { phase == .live && state?.status == .working }
+    public var isWaiting: Bool { phase == .live && state?.status == .waiting }
+    /// A request that is listed is declined in its card or with a message instead.
+    public var canStop: Bool { isWorking || isWaiting && waiting.isEmpty }
     /// Whether `send` would send anything.
     public var takesText: Bool { phase == .live && !isSending }
     /// The requests without an outcome, oldest first.
@@ -24,7 +27,7 @@ import Observation
     /// The one that a key may allow: the oldest, unless it has to be read or was
     /// answered just now.
     public var allowable: Item? {
-        guard let item = waiting.first, let request = item.request, request.isApproval, request.warning == nil,
+        guard let item = waiting.first, let request = item.request, request.isApproval, !request.isTooLong, request.warning == nil,
             request.choices.contains(where: \.isAllow), !answering.contains(item.id)
         else { return nil }
         return item
@@ -99,9 +102,14 @@ import Observation
     public func send(_ text: String, confirmed: @escaping () -> Void, takenBack: @escaping () -> Void = {}) {
         guard takesText else { return }
         let id = if let unconfirmed, unconfirmed.text == text { unconfirmed.id } else { UUID().uuidString.lowercased() }
+        let message = OutgoingMessage(.send, id: id, text: text)
+        guard message.json.utf8.count <= HubClient.maxMessageBytes else {
+            refusal = Refusal(id: id, reason: "This message is too long")
+            return
+        }
         unconfirmed = Message(id: id, text: text, confirmed: confirmed, takenBack: takenBack)
         isSending = true
-        act(OutgoingMessage(.send, id: id, text: text))
+        act(message)
     }
 
     /// Questions get answers and no choice, or the choice "refuse".

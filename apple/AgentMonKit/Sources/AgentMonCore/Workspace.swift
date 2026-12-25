@@ -375,6 +375,7 @@ extension ConversationSession: PaneSession {
     public func closeAll() {
         for ref in sessions.keys { discard(ref) }
         for ref in drafts.keys { dropDraft(ref) }
+        activeSession = nil
     }
 
     private func discard(_ ref: PaneRef) {

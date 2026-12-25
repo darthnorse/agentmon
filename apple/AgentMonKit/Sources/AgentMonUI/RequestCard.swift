@@ -3,8 +3,6 @@ import SwiftUI
 
 /// What the agent waits for: an approval, answers, or a decision about its plan.
 struct RequestCard: View {
-    private static let mostHeight: CGFloat = 240
-
     let session: ConversationSession
     let id: Item.ID
     let request: Item.Request
@@ -16,8 +14,6 @@ struct RequestCard: View {
     /// The requests that waited when the buttons began to work. Once one of them is
     /// answered, the card of another can move under the finger that pressed.
     @State private var armed: [Item.ID]?
-    /// The command or the changes are taller than their box.
-    @State private var isCut = false
     @State private var showsChoices = false
 
     private var waiting: [Item.ID] { session.waiting.map(\.id) }
@@ -29,26 +25,23 @@ struct RequestCard: View {
                 .font(.system(size: look.size, weight: .semibold))
                 .foregroundStyle(Palette.text)
                 .accessibilityAddTraits(.isHeader)
-            if let text = request.text {
+            if let text = request.shown.text {
                 if request.ask == .plan {
                     BlocksView(text: text, look: look).equatable()
                 } else {
                     QuietText(text: text.unhidden(inProse: true), look: look)
                 }
             }
-            if request.command != nil || !request.changes.isEmpty {
-                subject
-                if isCut { QuietText(text: "Scroll to see all of it", look: look) }
+            if request.command != nil || !request.changes.isEmpty { Subject(request: request, look: look).equatable() }
+            if request.isTooLong {
+                QuietText(text: "This is too long to show here in full, so it can’t be allowed here.", look: look)
             }
             if let warning = request.warning {
                 WarningText(program: program, text: warning.unhidden(inProse: true), look: look)
                     .accessibilityElement(children: .contain)
                     .accessibilitySortPriority(1)
             }
-            if hasRightToLeft {
-                QuietText(
-                    text: "Contains right-to-left text. The order on screen can differ from the order it runs in.", look: look)
-            }
+            OrderNote(request: request, look: look).equatable()
             Group {
                 ForEach(Array(request.questions.enumerated()), id: \.offset) { question($1, at: $0) }
                 if !request.choices.isEmpty { choices }
@@ -82,33 +75,9 @@ struct RequestCard: View {
 
     private var program: String { session.state.flatMap { Provider(rawValue: $0.agent) }?.name ?? "The agent" }
 
-    private var hasRightToLeft: Bool {
-        let approved = [request.command ?? ""] + request.changes.flatMap { [$0.path, $0.diff] } + request.choices.map(\.detail)
-        return approved.contains(where: \.hasRightToLeftLetters)
-    }
-
-    /// The command, or the files and their changed lines.
-    private var subject: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
-                if let command = request.command { SelectableText(text: look.command(command)) }
-                ForEach(request.changes, id: \.self) { change in
-                    SelectableText(text: TextLook(size: look.size - 1).plain(change.path.unhidden(), Palette.secondaryText))
-                    if !change.diff.isEmpty {
-                        CodeBox(text: look.diff(change.diff.withoutLastNewline, inFull: true), copied: change.diff, wraps: true)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .onGeometryChange(for: Bool.self) { $0.size.height > Self.mostHeight } action: { isCut = $0 }
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .frame(maxHeight: Self.mostHeight)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
     private var choices: some View {
-        let buttons = ForEach(Array(request.choices.enumerated()), id: \.offset) { _, choice in
+        let choices = request.isTooLong ? request.choices.filter(\.isRefusal) : request.choices
+        let buttons = ForEach(Array(choices.enumerated()), id: \.offset) { _, choice in
             Button { session.answer(id, choice: choice.id, answers: nil) } label: {
                 CardLabel(title: choice.label.unhidden(inProse: true), detail: choice.detail.unhidden(), alignment: .center)
             }
@@ -136,7 +105,7 @@ struct RequestCard: View {
     /// they can only be answered with a message.
     private var canPick: Bool { request.questions.allSatisfy { !$0.options.isEmpty } }
 
-    var hasSend: Bool { request.ask == .question && canPick && !request.isAnsweredAtOnce }
+    var hasSend: Bool { !request.questions.isEmpty && canPick && !request.isAnsweredAtOnce }
 
     var picked: [[String]] { session.picked[id] ?? request.questions.map { _ in [] } }
 
@@ -182,6 +151,62 @@ struct RequestCard: View {
         }
         .buttonStyle(CardButtonStyle(isLeading: true))
         .accessibilityAddTraits(isPicked ? .isSelected : [])
+    }
+}
+
+/// The command, or the files and their changed lines. It is built again only when the
+/// request has changed, as that takes a while for a long one.
+private struct Subject: View, Equatable {
+    private static let mostHeight: CGFloat = 240
+
+    let request: Item.Request
+    let look: TextLook
+    /// It is taller than its box.
+    @State private var isCut = false
+
+    nonisolated static func == (one: Subject, other: Subject) -> Bool {
+        one.request == other.request && one.look == other.look
+    }
+
+    var body: some View {
+        let shown = request.shown
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                if let command = shown.command { SelectableText(text: look.command(command)) }
+                ForEach(shown.changes, id: \.self) { change in
+                    SelectableText(text: TextLook(size: look.size - 1).plain(change.path.unhidden(), Palette.secondaryText))
+                    if !change.diff.isEmpty {
+                        CodeBox(
+                            text: look.diff(change.diff.withoutLastNewline, inFull: true),
+                            copied: request.isTooLong ? nil : change.diff, wraps: true)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: Bool.self) { $0.size.height > Self.mostHeight } action: { isCut = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(maxHeight: Self.mostHeight)
+        .fixedSize(horizontal: false, vertical: true)
+        if isCut { QuietText(text: "Scroll to see all of it", look: look) }
+    }
+}
+
+private struct OrderNote: View, Equatable {
+    let request: Item.Request
+    let look: TextLook
+
+    private var hasRightToLeft: Bool {
+        let request = request.shown
+        let approved = [request.command ?? ""] + request.changes.flatMap { [$0.path, $0.diff] } + request.choices.map(\.detail)
+        return approved.contains(where: \.hasRightToLeftLetters)
+    }
+
+    var body: some View {
+        if hasRightToLeft {
+            QuietText(
+                text: "Contains right-to-left text. The order on screen can differ from the order it runs in.", look: look)
+        }
     }
 }
 

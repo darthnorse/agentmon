@@ -28,6 +28,9 @@ public actor HubClient {
     // Both as in shared/upload.go.
     private static let uploadTimeout: TimeInterval = 300
     private static let maxUploadMB = 50
+    /// As shared.MaxAppMessage: every hop closes the connection on a longer one, and the
+    /// app would send it again and again.
+    static let maxMessageBytes = 1 << 20
 
     public nonisolated let address: HubAddress
     public nonisolated let session: URLSession

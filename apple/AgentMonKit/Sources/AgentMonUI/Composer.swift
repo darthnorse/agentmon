@@ -5,7 +5,7 @@ import SwiftUI
 struct Composer: View {
     let app: AppModel
     let workspace: Workspace
-    let ref: PaneRef
+    let session: ConversationSession
     /// With one line of text.
     static func minHeight(fontSize: CGFloat) -> CGFloat {
         MessageTextView.height(lines: 1, .systemFont(ofSize: fontSize)) + padding.top + padding.bottom + margins.bottom
@@ -15,67 +15,66 @@ struct Composer: View {
     @Environment(InputRouter.self) private var router
     @ScaledMetric private var scale = 1.0
 
+    private var ref: PaneRef { session.ref }
     private var name: String { app.name(of: ref) }
     private var draft: Draft { workspace.drafts[ref] ?? Draft() }
 
     var body: some View {
-        if let session = workspace.conversation(for: ref) {
-            VStack(alignment: .leading, spacing: 0) {
-                AttachmentList(app: app, workspace: workspace, ref: ref)
-                MessageRows {
-                    AttachButton(onPick: attach)
-                    field(session)
-                    ZStack { ModeMenu(session: session, name: name) }
-                    button(session)
-                }
-                .limitsTextSize()
-                note(session).map(MessageNote.init)
+        VStack(alignment: .leading, spacing: 0) {
+            AttachmentList(app: app, workspace: workspace, ref: ref)
+            MessageRows {
+                AttachButton(onPick: attach)
+                field
+                ZStack { ModeMenu(session: session, name: name) }
+                button
             }
-            .padding(Self.padding)
-            .raised(in: .rect(cornerRadius: 24))
-            .padding(Self.margins)
-            .frame(maxWidth: 744)
+            .limitsTextSize()
+            note.map(MessageNote.init)
         }
+        .padding(Self.padding)
+        .raised(in: .rect(cornerRadius: 24))
+        .padding(Self.margins)
+        .frame(maxWidth: 744)
     }
 
-    private func field(_ session: ConversationSession) -> some View {
-        let placeholder = session.state?.status == .waiting ? "Or tell \(name) what to do" : "Message \(name)"
+    private var field: some View {
+        let placeholder = session.isWaiting ? "Or tell \(name) what to do" : "Message \(name)"
         let size = app.settings.conversationFontSize * scale
+        // The session keeps the box, so what the box keeps must not hold the session.
         return ComposerField(
             host: ComposerHost.host(for: session),
-            draft: Binding { draft.text } set: { workspace.drafts[ref, default: Draft()].text = $0 },
+            draft: Binding { [workspace, ref] in workspace.drafts[ref]?.text ?? "" } set: { [workspace, ref] in
+                workspace.drafts[ref, default: Draft()].text = $0
+            },
             label: placeholder, identifier: "message-\(name)", fontSize: size,
-            onFocus: { router.entered(ref) },
-            onSend: { workspace.sendDraft(ref) },
-            onEscape: { [weak session] in if session?.isWorking == true { session?.stop() } },
-            onFiles: attach
+            onFocus: { [router, ref] in router.entered(ref) },
+            onSend: { [workspace, ref] in workspace.sendDraft(ref) },
+            onEscape: { [weak session] in if session?.canStop == true { session?.stop() } },
+            onFiles: { [workspace, ref] in workspace.attach($0, to: ref) }
         )
         .placeholder(draft.text.isEmpty ? placeholder : nil, font: .system(size: size))
     }
 
-    private func button(_ session: ConversationSession) -> some View {
-        let stops = stops(session)
-        return MessageButton(
+    private var button: some View {
+        MessageButton(
             symbol: stops ? "stop.fill" : "arrow.up", label: stops ? "Stop \(name)" : "Send to \(name)", isLight: !stops,
-            action: { press(session) }
+            action: press
         )
-        .disabled(!canPress(session))
+        .disabled(!canPress)
     }
 
     /// What the button does: stop, or send.
-    func stops(_ session: ConversationSession) -> Bool { session.isWorking && draft.isEmpty }
+    var stops: Bool { session.canStop && draft.isEmpty }
 
-    func canPress(_ session: ConversationSession) -> Bool {
-        stops(session) ? session.phase == .live : workspace.canSend(ref)
-    }
+    var canPress: Bool { stops || workspace.canSend(ref) }
 
-    func press(_ session: ConversationSession) {
-        if stops(session) { return session.stop() }
+    func press() {
+        if stops { return session.stop() }
         ComposerHost.host(for: session).textView.finishComposing()
         workspace.sendDraft(ref)
     }
 
-    func note(_ session: ConversationSession) -> String? {
+    var note: String? {
         session.phase == .live ? session.refusal?.reason : draft.isEmpty ? nil : "Not connected"
     }
 

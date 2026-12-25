@@ -93,12 +93,64 @@ import TestSupport
     }
 
     @Test func aLongCommandIsThereInFullAndScrolls() async throws {
-        let long = String(repeating: "x", count: 6000) + "\n" + String(repeating: "echo\n", count: 6000) + "rm -rf /"
+        let long = String(repeating: "x", count: 6000) + "\n" + String(repeating: "echo\n", count: 4900) + "rm -rf /"
         try await show([command("r", long)])
         #expect(screen.allTexts.contains { $0.text == long })
         #expect(screen.contentHeight < 600, "\(screen.contentHeight)")
         try await show([command("r", "ls")])
         #expect(screen.contentHeight < 300, "\(screen.contentHeight)")
+    }
+
+    private func tooLong(_ ask: Item.Request.Ask = .command) -> Item {
+        var item = command("r", "echo first\n" + String(repeating: "echo\n", count: 6000) + "rm -rf /")
+        if ask == .edit {
+            item.request = .init(
+                ask: ask, title: "Claude wants to write files",
+                changes: (0..<200).map { .init(path: "\($0).go", diff: "+first \($0)\n") }, choices: item.request!.choices)
+        }
+        return item
+    }
+
+    /// Nothing is allowed that could not be read in full.
+    @Test(arguments: [Item.Request.Ask.command, .edit]) func whatIsTooLongToShowCanOnlyBeRefused(ask: Item.Request.Ask) async throws {
+        let item = tooLong(ask)
+        try await show([item])
+        #expect(screen.place(ask == .edit ? "+first 0" : "echo first") != nil, "its beginning")
+        #expect(screen.allTexts.map(\.text.count).reduce(0, +) < 10_000)
+        #expect(screen.place("This is too long to show here in full, so it can’t be allowed here.") != nil)
+        #expect(session.waiting == [item])
+        #expect(session.allowable == nil)
+        #if os(macOS)
+            #expect(screen.button("Allow r") == nil && screen.button("Always allow r") == nil)
+            try await eventually { self.works("Don't allow r") }
+            press("Don't allow r")
+            #expect(choices == ["r deny"])
+        #endif
+        #expect(try #require(answered(item, "deny").answer).count < 6000)
+    }
+
+    @Test func aPlanThatIsTooLongCanOnlyBeSentBack() async throws {
+        let choices = ["edits", "ask", "yes", "keep"].map { Item.Choice(id: $0, label: $0, detail: "") }
+        try await show([item("p", .init(ask: .plan, title: "", text: String(repeating: "- step\n", count: 6000), choices: choices))])
+        #expect(screen.place("This is too long to show here in full") != nil)
+        #if os(macOS)
+            #expect(choices.map(\.label).filter { screen.button($0) != nil } == ["keep"])
+        #endif
+    }
+
+    private func answered(_ item: Item, _ outcome: String) -> Item.Request {
+        var request = item.request!
+        request.outcome = outcome
+        return request
+    }
+
+    @Test func aRequestOfAnUnknownKindKeepsItsCard() async throws {
+        let choices = [Item.Choice(id: "allow", label: "Allow", detail: "")]
+        try await show([item("r", .init(ask: .unknown, title: "Claude wants something new", command: "new", choices: choices))])
+        #expect(screen.place("new") != nil)
+        #if os(macOS)
+            #expect(screen.button("Allow") != nil)
+        #endif
     }
 
     @Test func aCommandThatIsCutSaysSo() async throws {

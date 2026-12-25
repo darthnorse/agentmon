@@ -12,8 +12,8 @@ struct SessionWindow: View {
         switch workspace.session(for: ref) {
         case .terminal(let session):
             TerminalPane(workspace: workspace, session: session, settings: app.settings, onClose: onClose)
-        case .conversation:
-            ConversationView(app: app, workspace: workspace, ref: ref, onClose: onClose)
+        case .conversation(let session):
+            ConversationView(app: app, workspace: workspace, session: session, onClose: onClose)
         }
     }
 }

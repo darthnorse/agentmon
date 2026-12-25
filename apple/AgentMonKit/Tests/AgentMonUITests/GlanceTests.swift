@@ -222,6 +222,19 @@ import TestSupport
             }
         }
 
+        /// One of a kind that this version does not know, and one that is too long to read.
+        @Test func whatCannotBeJudgedIsNotAllowedAtHome() async throws {
+            let choices = [Item.Choice(id: "allow", label: "Allow", detail: "")]
+            for item in [
+                command("make\n" + String(repeating: "echo\n", count: 6000)),
+                request(.init(ask: .unknown, title: "Claude wants something new", choices: choices)),
+                request(.init(ask: .unknown, title: "Claude wants something new", questions: [question("Red")])),
+            ] {
+                try await showHome([item])
+                for button in ["Allow make", "Allow", "Red"] { #expect(screen.button(button) == nil) }
+            }
+        }
+
         @Test func aRefusedAnswerSaysWhy() async throws {
             try await showHome([command("make")])
             try await eventually { self.works("Allow make") }

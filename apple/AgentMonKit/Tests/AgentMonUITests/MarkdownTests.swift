@@ -82,6 +82,17 @@ import Testing
         #expect(lines("- a\n  b").map(\.indent) == [1, 1])
     }
 
+    @Test(arguments: ["```\n  make\n  ```", "| a |\n  |---|\n  | b |"])
+    func textAfterABlockThatBeginsAnItemHasNoMarker(block: String) throws {
+        guard case .text(let text) = try #require(blocks("- \(block)\n\n  After it.").last) else {
+            Issue.record("no text")
+            return
+        }
+        #expect(String(text.characters) == "After it.")
+        #expect(text.runs.first?[LineKey.self]?.hasMarker == false)
+        #expect(text.runs.first?[LineKey.self]?.indent == 1)
+    }
+
     @Test func quotes() {
         #expect(shown("> said\n> twice\n\nme") == ["said\ntwice\nme"])
         #expect(lines("> said\n> twice\n\nme").map(\.isQuote) == [true, true, false])

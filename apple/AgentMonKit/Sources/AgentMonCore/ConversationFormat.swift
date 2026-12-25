@@ -44,8 +44,8 @@ public struct Item: Decodable, Hashable, Sendable, Identifiable {
 
     public struct Request: Decodable, Hashable, Sendable {
         public enum Ask: String, Word {
-            case command, edit, tool, question, plan
-            static let other = tool
+            case command, edit, tool, question, plan, unknown
+            static let other = unknown
         }
 
         public let ask: Ask
@@ -68,6 +68,7 @@ public struct Item: Decodable, Hashable, Sendable, Identifiable {
         public let id, label, detail: String
         /// Allows this once, and nothing else.
         public var isAllow: Bool { id == "allow" }
+        public var isRefusal: Bool { id == "deny" || id == "keep" }
     }
 
     public struct Question: Decodable, Hashable, Sendable {
@@ -89,20 +90,12 @@ public struct ConversationState: Decodable, Hashable, Sendable {
         static let other = idle
     }
 
-    public let version: Int
     public let agent: String
     public let id: String
-    public let folder: String
     public let model: String
     public let mode: String
     public let status: Status
-    /// In unix seconds.
-    public let since: Int
-    public let turns: Int
-    public let changes: Int
     public let endedBecause: String
-    /// The program ended while the agent worked.
-    public let endedWorking: Bool
     public let models: [Model]
     public let modes: [Mode]
     public let commands: [Command]

@@ -17,26 +17,35 @@ public enum Entry: Identifiable, Hashable, Sendable {
 public func entries(_ items: [Item]) -> [Entry] {
     let refused = refusedSteps(items)
     var entries: [Entry] = []
+    var steps: [Item] = []
+    func endActivity() {
+        if let first = steps.first { entries.append(.activity(id: first.id, steps)) }
+        steps = []
+    }
     for (index, item) in items.enumerated() where !refused.contains(index) {
-        if case .activity(let id, let steps) = entries.last, item.step != nil || item.request?.isAllowed == true {
-            entries[entries.count - 1] = .activity(id: id, steps + [item])
+        if item.step != nil || !steps.isEmpty && item.request?.isAllowed == true {
+            steps.append(item)
         } else {
-            entries.append(item.step == nil ? .message(item) : .activity(id: item.id, [item]))
+            endActivity()
+            entries.append(.message(item))
         }
     }
+    endActivity()
     return entries
 }
 
 /// The steps that never happened, as the approval for them was not given, or not yet.
 /// The host lists them as failed or running, and does not say which request was about
-/// which step.
+/// which step. One that failed with an exit code did run.
 private func refusedSteps(_ items: [Item]) -> Set<Int> {
     var refused: Set<Int> = []
     for (index, item) in items.enumerated() {
         guard let request = item.request, request.isApproval, !request.isAllowed else { continue }
         for before in (0..<index).reversed() {
-            guard let step = items[before].step, !refused.contains(before), request.isAbout(step),
-                step.state == .running || step.state == .failed && request.outcome != nil
+            guard let step = items[before].step, !refused.contains(before),
+                step.state == .running
+                    || step.state == .failed && request.outcome != nil && step.output?.hasPrefix("Exit code ") != true,
+                request.isAbout(step)
             else { continue }
             refused.insert(before)
             break
@@ -49,13 +58,38 @@ extension Item.Request {
     var isApproval: Bool {
         switch ask {
         case .command, .edit, .tool: true
-        case .question, .plan: false
+        case .question, .plan, .unknown: false
         }
+    }
+
+    /// Drawing it would stop the app for more than half a second on an M-series Mac, and
+    /// 100,000 lines for nine. The host sends up to 32 MB.
+    public var isTooLong: Bool {
+        let texts = [command ?? "", text ?? ""] + changes.map(\.diff)
+        // The path and the box of each file take as long as this many lines.
+        let boxes = 40 * changes.count
+        return texts.reduce(0) { $0 + $1.utf8.count } > 400_000
+            || texts.reduce(boxes) { $0 + $1.utf8.count { $0 == UInt8(ascii: "\n") } } > 5000
+    }
+
+    /// Only the beginning if it is too long.
+    public var shown: Item.Request {
+        guard isTooLong else { return self }
+        func start(_ text: String) -> String {
+            let start = String(text.unicodeScalars.prefix(5000))
+            return start.utf8.count < text.utf8.count ? start + "…" : text
+        }
+        var shown = self
+        shown.command = command.map(start)
+        shown.text = text.map(start)
+        shown.changes = changes.prefix(10).map { Item.Change(path: $0.path, diff: start($0.diff)) }
+        return shown
     }
 
     /// Whether one press is the whole answer, with no plan to read and nothing to write.
     public var isAnsweredAtOnce: Bool {
-        questions.isEmpty ? isApproval : questions.count == 1 && !questions[0].several && !questions[0].options.isEmpty
+        questions.isEmpty
+            ? isApproval && !isTooLong : ask != .unknown && questions.count == 1 && !questions[0].several && !questions[0].options.isEmpty
     }
 
     fileprivate var isAllowed: Bool { isApproval && (outcome == "allow" || outcome == "always") }
@@ -69,7 +103,7 @@ extension Item.Request {
             step.verb == .edit && step.title == changes.map { name($0.path) }.joined(separator: ", ")
         case .tool:
             title.hasSuffix(" " + step.title) || inputs.contains { $0 == step.title || name($0) == step.title }
-        case .question, .plan: false
+        case .question, .plan, .unknown: false
         }
     }
 
@@ -102,10 +136,13 @@ extension Item.Request {
 
     /// What an approval is about.
     private var subject: String {
-        switch ask {
-        case .command where command != nil: command!.unhidden()
-        case .edit where !changes.isEmpty: "changes to " + changes.map { $0.path.unhidden() }.joined(separator: ", ")
-        default: "this: " + [title.unhidden(inProse: true), command?.unhidden()].compactMap(\.self).joined(separator: "\n")
+        let shown = shown
+        return switch ask {
+        case .command where command != nil: shown.command!.unhidden()
+        case .edit where !changes.isEmpty:
+            "changes to " + shown.changes.map { $0.path.unhidden() }.joined(separator: ", ")
+                + (shown.changes.count < changes.count ? " and \(changes.count - shown.changes.count) more" : "")
+        default: "this: " + [title.unhidden(inProse: true), shown.command?.unhidden()].compactMap(\.self).joined(separator: "\n")
         }
     }
 }

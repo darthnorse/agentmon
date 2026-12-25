@@ -92,7 +92,7 @@ private struct AnsweredRequest: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if request.ask == .plan, let plan = request.text { BlocksView(text: plan, look: look).equatable() }
+            if request.ask == .plan, let plan = request.shown.text { BlocksView(text: plan, look: look).equatable() }
             ForEach(Array(request.questions.enumerated()), id: \.offset) {
                 SelectableText(text: look.plain($1.text.unhidden(inProse: true)))
             }

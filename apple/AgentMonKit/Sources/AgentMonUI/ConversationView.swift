@@ -5,19 +5,17 @@ import SwiftUI
 struct ConversationView: View {
     let app: AppModel
     let workspace: Workspace
-    let ref: PaneRef
+    let session: ConversationSession
     var onClose: (() -> Void)?
 
     var body: some View {
-        if let session = workspace.conversation(for: ref) {
-            VStack(spacing: 0) {
-                MessageList(session: session, fontSize: app.settings.conversationFontSize)
-                    .overlay { PaneCondition(phase: session.phase, onClose: onClose) }
-                    .id(ObjectIdentifier(session))
-                Composer(app: app, workspace: workspace, ref: ref)
-            }
-            .onFileDrop { workspace.attach($0, to: ref) }
+        VStack(spacing: 0) {
+            MessageList(session: session, fontSize: app.settings.conversationFontSize)
+                .overlay { PaneCondition(phase: session.phase, onClose: onClose) }
+                .id(ObjectIdentifier(session))
+            Composer(app: app, workspace: workspace, session: session)
         }
+        .onFileDrop { workspace.attach($0, to: session.ref) }
     }
 
     /// Room for eight lines of text above the message box.

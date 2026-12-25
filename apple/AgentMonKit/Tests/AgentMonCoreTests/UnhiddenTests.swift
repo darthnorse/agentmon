@@ -39,7 +39,7 @@ import Testing
         }
     }
 
-    @Test(arguments: ["cat א > ב", "ש/main.go", "ls ا", "\u{FB4B}", "\u{FEFB}", "\u{1E900}"])
+    @Test(arguments: ["cat א > ב", "ש/main.go", "ls ا", "\u{FB4B}", "\u{FEFB}", "\u{1E900}", "٣ > ٤"])
     func rightToLeftLettersAreFound(text: String) { #expect(text.hasRightToLeftLetters) }
 
     @Test(arguments: ["", "ls -la > a", "👩‍💻 ⚠️", "é ж 日本 ไทย", "\u{FEFF}\u{202E}"])

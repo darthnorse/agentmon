@@ -350,6 +350,7 @@ import TestSupport
         #expect(allowable(ask(.command, outcome: "deny"), ask(.edit)) == "1")
         #expect(allowable(ask(.question), ask(.command)) == nil)
         #expect(allowable(ask(.plan), ask(.command)) == nil)
+        #expect(allowable(ask(.unknown), ask(.command)) == nil)
         #expect(allowable(ask(.command, warning: "Dangerous"), ask(.command)) == nil)
         #expect(allowable(ask(.command, choice: "deny")) == nil)
         #expect(allowable(ask(.command), ask(.command)) == "0")
@@ -397,6 +398,46 @@ import TestSupport
         it.session.end()
         await tryAll()
         #expect(it.connection.sent == [])
+    }
+
+    @Test(arguments: [ConversationEvent.dropped, .tooMany])
+    func nothingWorksOrWaitsWithoutAConnection(event: ConversationEvent) {
+        for status in [ConversationState.Status.working, .waiting] {
+            let it = Fixture()
+            it.receive(.state(state(status), items: nil, earlier: false))
+            #expect(it.session.isWorking == (status == .working))
+            #expect(it.session.isWaiting == (status == .waiting))
+            #expect(it.session.canStop)
+            it.emit(event)
+            #expect(!it.session.isWorking && !it.session.isWaiting && !it.session.canStop)
+        }
+        let ended = Fixture()
+        ended.receive(.state(state(.working), items: nil, earlier: false))
+        ended.session.end()
+        #expect(!ended.session.isWorking)
+    }
+
+    /// As in what the host reports when it does not know what is asked.
+    @Test func aWaitWithoutARequestCanBeStopped() {
+        let it = Fixture()
+        it.receive(.state(state(.waiting), items: [Item(id: "n", kind: .notice, text: "?")], earlier: false))
+        #expect(it.session.canStop)
+        it.receive(.item(request("r")))
+        #expect(!it.session.canStop)
+        it.receive(.item(request("r", outcome: "allow")))
+        #expect(it.session.canStop)
+    }
+
+    /// With quotes, which take two bytes each on their way.
+    @Test func aMessageThatNoHopTakesIsRefusedHere() {
+        let it = Fixture()
+        it.send(String(repeating: "\"", count: 1 << 19))
+        #expect(it.connection.sent == [])
+        #expect(it.session.refusal?.reason == "This message is too long")
+        #expect(!it.session.isSending)
+        it.send(String(repeating: "\"", count: 1 << 18))
+        #expect(it.connection.sent.count == 1)
+        #expect(it.session.refusal == nil)
     }
 
     // MARK: Asking
@@ -524,8 +565,8 @@ import TestSupport
 
 private func state(_ status: ConversationState.Status = .idle) -> ConversationState {
     ConversationState(
-        version: 1, agent: "claude", id: "c1", folder: "/work", model: "opus", mode: "default", status: status, since: 0,
-        turns: 0, changes: 0, endedBecause: "", endedWorking: false, models: [], modes: [], commands: [], tasks: [])
+        agent: "claude", id: "c1", model: "opus", mode: "default", status: status, endedBecause: "", models: [], modes: [],
+        commands: [], tasks: [])
 }
 
 private func text(_ id: String) -> Item { Item(id: id, kind: .text, text: id) }

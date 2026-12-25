@@ -101,6 +101,27 @@ private func request(
         #expect(summary([step(.run, "make"), allowed]) == "Ran make")
     }
 
+    /// The host lists what a helper asks for, but not its steps.
+    @Test func whatFailedWithAnExitCodeDidRun() {
+        var own = step(.run, "make", .failed, id: "own")
+        own.step?.output = "Exit code 2\nmake: *** No rule"
+        #expect(shape(own, said("hi"), request("ask", .command, "deny", command: "make")) == ["own: own", "hi", "ask"])
+        own.step?.output = "Exit was refused"
+        #expect(shape(own, said("hi"), request("ask", .command, "deny", command: "make")) == ["hi", "ask"])
+    }
+
+    /// Each took more than ten times as long when it grew with the square of the steps, or
+    /// with the size of what a refused tool was given.
+    @Test func aLongConversationIsFoldedQuickly() {
+        let steps = (0..<10_000).map { step(.run, "make \($0)") }
+        let input = #"{"text":"\#(String(repeating: "x", count: 100_000))"}"#
+        let refused = (0..<5).map { request("Use \($0)", .tool, "deny", command: input) }
+        for items in [steps, steps.suffix(1000) + refused] {
+            let time = ContinuousClock().measure { _ = entries(items) }
+            #expect(time < .seconds(1), "\(time)")
+        }
+    }
+
     @Test func theSameCommandCanBeRefusedTwice() {
         func rm(_ id: String) -> Item { step(.run, "rm", .failed, id: id) }
         func ask(_ id: String) -> Item { request(id, .command, "deny", command: "rm") }
