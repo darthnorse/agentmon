@@ -27,7 +27,6 @@ import SwiftUI
     let controlLength: CGFloat = 44
     let listRowHeight: CGFloat = 44
     let titleBarHeight: CGFloat = 0
-    let trafficLightsWidth: CGFloat = 0
 #endif
 
 extension View {

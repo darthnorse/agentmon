@@ -226,11 +226,11 @@ struct ViewChoices: View {
     var body: some View {
         if let row = app.fleet?.row(for: ref) {
             ForEach(viewChoices(row), id: \.self) { choice in
-                let reason = whyNot(choice, row, app.state(of: ref))
+                let reason = whyNot(choice, row, app.state(of: ref), isSwitching: manager.isSwitching)
                 Button { manager.choose(choice, for: ref, in: app) } label: {
                     MenuLabel(name: choice.name, note: reason, symbol: choice.symbol)
                 }
-                .disabled(manager.isSwitching || reason != nil)
+                .disabled(reason != nil)
             }
         }
     }

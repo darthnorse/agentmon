@@ -191,28 +191,27 @@ import XCTest
         app.openConversation(talk)
         app.goHome()
         app.openSession(shell)
-        let keyboard = app.keyboards.firstMatch
-        XCTAssertFalse(keyboard.exists && keyboard.isHittable, "opening a session opens no keyboard")
+        XCTAssertFalse(app.showsKeyboard, "opening a session opens no keyboard")
         let top = app.terminal.frame.minY
 
         app.header(of: talk).tap()
         app.messageBox(of: talk).tap()
-        XCTAssertTrue(waitUntil { keyboard.isHittable })
+        XCTAssertTrue(waitUntil { app.showsKeyboard })
         type("a", reaches: talk, "tapped")
         app.header(of: shell).tap()
         type("b", reaches: shell, "from a box to a terminal")
-        XCTAssertTrue(keyboard.isHittable)
+        XCTAssertTrue(app.showsKeyboard)
         XCTAssertTrue(waitUntil { app.terminal.frame.minY == top }, "its few lines stay in sight: \(app.terminal.frame.minY), not \(top)")
         app.header(of: talk).tap()
         type("c", reaches: talk, "from a terminal to a box")
-        XCTAssertTrue(keyboard.isHittable)
+        XCTAssertTrue(app.showsKeyboard)
 
         app.header(of: shell).tap()
         XCTAssertTrue(waitUntil { app.escapeKey.isHittable })
         app.hideKeyboard()
         app.header(of: talk).tap()
         XCTAssertTrue(app.messageBox(of: talk).waitForExistence(timeout: 5))
-        XCTAssertFalse(waitUntil(timeout: 1) { keyboard.exists && keyboard.isHittable }, "a closed one stays closed")
+        XCTAssertFalse(waitUntil(timeout: 1) { app.showsKeyboard }, "a closed one stays closed")
     }
 
     func testAnOpenOnScreenKeyboardMovesToANewWindow() throws {
@@ -221,13 +220,13 @@ import XCTest
         app.launchSignedIn()
         app.openConversation(talk)
         app.messageBox(of: talk).tap()
-        XCTAssertTrue(waitUntil { app.keyboards.firstMatch.isHittable })
+        XCTAssertTrue(waitUntil { app.showsKeyboard })
         type("a", reaches: talk, "tapped")
         app.tapRow(shell)
         type("b", reaches: shell, "a new terminal")
         app.tapRow(talk2)
         type("c", reaches: talk2, "a new box")
-        XCTAssertTrue(app.keyboards.firstMatch.isHittable)
+        XCTAssertTrue(app.showsKeyboard)
     }
 
     func testAWindowSelectedUnderASheetIsTypedIntoOnceItHasClosed() throws {

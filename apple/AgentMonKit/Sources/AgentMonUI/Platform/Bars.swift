@@ -9,20 +9,17 @@ import SwiftUI
 
 extension View {
     /// With these in the system's bar, or as it is on a Mac.
-    func systemBar(@ToolbarContentBuilder _ items: () -> some ToolbarContent) -> some View {
+    /// - Parameter title: Large, and on the line of the buttons.
+    func systemBar(_ title: String = "", @ToolbarContentBuilder _ items: () -> some ToolbarContent) -> some View {
         #if os(macOS)
             self
         #else
-            NavigationStack { toolbar(content: items) }
-        #endif
-    }
-
-    /// The title large, and on the line of the buttons.
-    func largeTitle(_ title: String) -> some View {
-        #if os(macOS)
-            self
-        #else
-            navigationTitle(title).toolbarTitleDisplayMode(.inlineLarge)
+            NavigationStack {
+                navigationTitle(title)
+                    // Without a title the system would still keep a line for a large one.
+                    .toolbarTitleDisplayMode(title.isEmpty ? .inline : .inlineLarge)
+                    .toolbar(content: items)
+            }
         #endif
     }
 

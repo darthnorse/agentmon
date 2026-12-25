@@ -11,7 +11,7 @@ import XCTest
         app.openConversation(talk)
         let box = app.messageBox(of: talk)
         box.tap()
-        XCTAssertTrue(waitUntil { app.keyboards.firstMatch.isHittable })
+        XCTAssertTrue(waitUntil { app.showsKeyboard })
         box.typeText("steps")
         app.buttons["Send to \(talk)"].tap()
 
@@ -22,23 +22,23 @@ import XCTest
         XCTAssertNotEqual(box.value as? String, "steps")
 
         box.tap()
-        XCTAssertTrue(waitUntil { app.keyboards.firstMatch.isHittable })
+        XCTAssertTrue(waitUntil { app.showsKeyboard })
         sent.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             .press(forDuration: 0, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99)))
-        XCTAssertTrue(waitUntil { !app.keyboards.firstMatch.exists || !app.keyboards.firstMatch.isHittable })
+        XCTAssertTrue(waitUntil { !app.showsKeyboard })
     }
 
     func testTheKeyboardGoesOnceAMessageIsSent() {
         continueAfterFailure = false
         app.launchSignedIn()
         app.openConversation(talk)
-        let box = app.messageBox(of: talk), keyboard = app.keyboards.firstMatch
+        let box = app.messageBox(of: talk)
         for text in ["one", "teh"] {
             box.tap()
-            XCTAssertTrue(waitUntil { keyboard.isHittable })
+            XCTAssertTrue(waitUntil { app.showsKeyboard })
             box.typeText(text)
             app.buttons["Send to \(talk)"].tap()
-            XCTAssertTrue(waitUntil { !keyboard.exists || !keyboard.isHittable }, text)
+            XCTAssertTrue(waitUntil { !app.showsKeyboard }, text)
             // The system can correct the last word when the keyboard goes.
             XCTAssertTrue(waitUntil { !["one", "teh", "the"].contains(box.value as? String) }, "\(box.value ?? "")")
         }
@@ -50,7 +50,7 @@ import XCTest
         app.launchSignedIn()
         app.ask("steps", in: talk)
         app.openConversation(talk)
-        let box = app.messageBox(of: talk), keyboard = app.keyboards.firstMatch
+        let box = app.messageBox(of: talk)
         XCTAssertTrue(app.text("The brief now says").waitForExistence(timeout: 10))
         // Earlier tests can have asked the same.
         func last(_ query: XCUIElementQuery) -> XCUIElement { query.element(boundBy: query.count - 1) }
@@ -59,14 +59,14 @@ import XCTest
         let text = last(app.textViews.matching(NSPredicate(format: "value BEGINSWITH %@", "The brief now says")))
         for place in [own, text] {
             box.tap()
-            XCTAssertTrue(waitUntil { keyboard.isHittable })
+            XCTAssertTrue(waitUntil { app.showsKeyboard })
             place.tap()
-            XCTAssertTrue(waitUntil { !keyboard.exists || !keyboard.isHittable })
+            XCTAssertTrue(waitUntil { !app.showsKeyboard })
         }
         box.tap()
-        XCTAssertTrue(waitUntil { keyboard.isHittable })
+        XCTAssertTrue(waitUntil { app.showsKeyboard })
         activity.tap()
-        XCTAssertFalse(waitUntil(timeout: 1) { !keyboard.exists || !keyboard.isHittable }, "a button does only its own thing")
+        XCTAssertFalse(waitUntil(timeout: 1) { !app.showsKeyboard }, "a button does only its own thing")
     }
 
     func testADoubleTapSelectsTheWordWithTheKeyboardOpen() {
@@ -78,7 +78,7 @@ import XCTest
         let box = app.messageBox(of: talk), text = app.text("The brief now says")
         XCTAssertTrue(text.waitForExistence(timeout: 10))
         box.tap()
-        XCTAssertTrue(waitUntil { app.keyboards.firstMatch.isHittable })
+        XCTAssertTrue(waitUntil { app.showsKeyboard })
         // On "brief".
         text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 45, dy: 9)).doubleTap()
         let copy = app.descendants(matching: .any)["Copy"].firstMatch
@@ -96,17 +96,17 @@ import XCTest
         // Above the keyboard of an unfolded Duo there is only the other window's box.
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
         app.launchSignedIn()
-        let other = Hub.conversation2, keyboard = app.keyboards.firstMatch
+        let other = Hub.conversation2
         for talk in [other, talk] { app.openConversation(talk) }
         app.messageBox(of: talk).tap()
-        XCTAssertTrue(waitUntil { keyboard.isHittable })
+        XCTAssertTrue(waitUntil { app.showsKeyboard })
         let place = app.window(of: other).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
         place.tap()
         app.typeText("a")
         XCTAssertTrue(waitUntil { app.messageBox(of: other).value as? String == "a" })
-        XCTAssertTrue(keyboard.isHittable)
+        XCTAssertTrue(app.showsKeyboard)
         place.tap()
-        XCTAssertTrue(waitUntil { !keyboard.exists || !keyboard.isHittable })
+        XCTAssertTrue(waitUntil { !app.showsKeyboard })
     }
 
     func testATerminalSaysWhyItCantBeAConversation() {
@@ -285,7 +285,7 @@ import XCTest
     private func select(_ talk: String) {
         let box = app.messageBox(of: talk)
         (box.isHittable ? box : app.header(of: talk)).tap()
-        XCTAssertTrue(waitUntil { box.isHittable && app.keyboards.firstMatch.isHittable }, talk)
+        XCTAssertTrue(waitUntil { box.isHittable && app.showsKeyboard }, talk)
     }
 }
 

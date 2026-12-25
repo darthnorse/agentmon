@@ -115,6 +115,7 @@ struct MessageList: View {
             let hasMoved = hasOpened || top != row.top
             if !hasMoved, new.offset != old.offset {
                 read(at: new.offset)
+                if new.space < lastLine, old.space >= lastLine { rows.end = new.offset + new.space }
             } else {
                 let offset = reading.offset + top - row.top
                 rows.reading = Rows.Reading(offset: offset, rows: rows.tops.all.drop { $0.id != row.id })
@@ -139,11 +140,10 @@ struct MessageList: View {
     private func keepPlace() {
         Task {
             guard let geometry else { return }
-            let showsEnd = geometry.space < lastLine
-            if isTied || showsEnd && !isAtEnd {
+            if isTied { rows.end = geometry.offset + geometry.space }
+            if isTied || geometry.space < lastLine {
                 isAtEnd = true
-                rows.end = geometry.offset + geometry.space
-            } else if !showsEnd, geometry.offset < rows.end - lastLine {
+            } else if geometry.offset < rows.end - lastLine {
                 isAtEnd = false
             }
             if isAtEnd, isTied || !isScrolling { position.scrollTo(edge: .bottom) }

@@ -294,6 +294,19 @@
             #expect(workspace.active == talk2)
         }
 
+        @Test func aClickBesideTheMessageBoxOfAWideWindowSelectsIt() async throws {
+            workspace.close(shell)
+            workspace.close(shell2)
+            try await show(size: CGSize(width: 2400, height: 800))
+            try await settled()
+            for ref in [talk2, talk] {
+                let box = view(ref).convert(view(ref).bounds, to: nil)
+                window.press(NSPoint(x: box.minX - 80, y: box.midY))
+                try await eventually { hasKeyboard(ref) }
+                #expect(workspace.active == ref)
+            }
+        }
+
         @Test func aClickInABoxOrATerminalSelectsItsWindow() async throws {
             try await show()
             for ref in [talk2, shell, talk, shell2] {

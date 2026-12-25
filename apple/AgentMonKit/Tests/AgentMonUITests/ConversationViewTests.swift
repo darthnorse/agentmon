@@ -52,9 +52,8 @@ import TestSupport
         try await screen.rests()
     }
 
-    /// Below the last text can be the working line or a closed activity.
     private func expectTheEnd(_ comment: Comment? = nil, at location: SourceLocation = #_sourceLocation) {
-        #expect((27..<94).contains(screen.endsAbove), comment, sourceLocation: location)
+        #expect(ListScreen.endOrLine.contains(screen.endsAbove), comment, sourceLocation: location)
     }
 
     /// Where a text that starts so is, from the top of the window.
@@ -212,7 +211,7 @@ import TestSupport
             try await screen.rests()
         }
         #expect(place(reading) == before)
-        #expect(screen.contentHeight - screen.offset - screen.height > 1200)
+        #expect(screen.space > 1200)
     }
 
     /// Once at rest, the list would else be laid out again and again.
@@ -290,7 +289,9 @@ import TestSupport
         // The oldest rows go as new ones come, and long ones move the rest far.
         let long = (0..<20).map { Item(id: "m\($0)", kind: .text, text: "Long.\n\nLong.\n\nLong.\n\nLong.\n\nLong.") }
         try await open(long + messages(20..<30))
-        try await screen.drag(up: up) {
+        try await screen.hold {
+            screen.move(up: up)
+            try await screen.rests()
             for number in 30..<33 {
                 receive(.text(id: "m29", "\n\nMore."))
                 try await screen.rests()
@@ -307,13 +308,47 @@ import TestSupport
     @Test(arguments: [100.0, 300], [0.0, 90]) func butNotOnceOneHasScrolledUp(up: Double, bar: Double) async throws {
         try await open(messages(0..<30), bar: bar)
         let before = try #require(place("Message 28."))
-        try await screen.drag(up: up) {
+        try await screen.hold {
+            screen.move(up: up)
+            try await screen.rests()
             receive(.item(message(30)))
             try await screen.rests()
         }
         receive(.item(message(31)))
         try await screen.rests()
         #expect(place("Message 28.").map { abs($0 - before - up) < 1 } == true)
+    }
+
+    @Test func whoGoesUpFromTheNewEndHasLeftIt() async throws {
+        try await open(messages(0..<15))
+        try await screen.hold {
+            receive(.item(Item(id: "long", kind: .text, text: String(repeating: "A line.\n", count: 40))))
+            try await screen.rests()
+            screen.moveToEnd()
+            try await screen.rests()
+            expectTheEnd()
+            screen.move(up: 200)
+            try await screen.rests()
+        }
+        #expect(screen.endsAbove < -100)
+    }
+
+    /// One who follows the text pulls the list past its end, and iOS takes that back when
+    /// the finger is lifted: 52 points in a recording from an iPad.
+    @Test(arguments: [false, true]) func textThatComesInSmallStepsIsFollowed(isPulled: Bool) async throws {
+        try await open(messages(0..<30))
+        try await screen.hold {
+            for _ in 0..<8 {
+                receive(.text(id: "m29", "\n\nMore."))
+                try await screen.rests()
+                if isPulled {
+                    screen.moveToEnd()
+                    try await screen.rests()
+                }
+            }
+            if isPulled { screen.move(up: 52) }
+        }
+        expectTheEnd()
     }
 
     @Test func whoSendsAMessageGoesToTheEnd() async throws {
@@ -480,14 +515,14 @@ import TestSupport
         try await screen.rests()
         #expect(!screen.texts.isEmpty)
         if reader == .atTheEnd || left.lowerBound == 500 {
-            #expect((27..<34).contains(screen.endsAbove))
+            #expect(ListScreen.end.contains(screen.endsAbove))
         }
     }
 
     /// A tile that is taken away and put back meanwhile can lose its place for good.
     @Test(arguments: [0, 1, 5, 20]) func itStaysAtTheEndWhenTheGridGetsASecondRow(before: Int) async throws {
         func expectTheEnd(at location: SourceLocation = #_sourceLocation) {
-            #expect((27..<34).contains(screen.endsAbove), sourceLocation: location)
+            #expect(ListScreen.end.contains(screen.endsAbove), sourceLocation: location)
         }
         func long(_ id: String) -> Item {
             Item(id: id, kind: .text, text: (1...100).map { "Line \($0)" }.joined(separator: "\n"))
@@ -574,7 +609,7 @@ import TestSupport
             screen.press("Latest")
             try await eventually { self.screen.button("Latest") == nil }
             try await screen.rests()
-            #expect((27..<34).contains(screen.endsAbove))
+            #expect(ListScreen.end.contains(screen.endsAbove))
         }
 
         /// Heights that differ make SwiftUI round where the list is, by itself.
@@ -776,34 +811,18 @@ private struct AboveABox: View {
             all(SelectableTextView.self, in: scrollView).first { $0.string.hasPrefix(start) }
         }
 
-        /// - Parameter whileHeld: What happens before the fingers are lifted.
-        func drag(up distance: CGFloat, whileHeld: () async throws -> Void) async throws {
-            let center = NotificationCenter.default
-            let scrollView = scrollView
-            center.post(name: NSScrollView.willStartLiveScrollNotification, object: scrollView)
-            scrollView.contentView.scroll(to: NSPoint(x: 0, y: offset - distance))
-            scrollView.reflectScrolledClipView(scrollView.contentView)
-            center.post(name: NSScrollView.didLiveScrollNotification, object: scrollView)
-            // SwiftUI hears of it a moment later.
-            try await rests()
-            try await whileHeld()
-            center.post(name: NSScrollView.didEndLiveScrollNotification, object: scrollView)
-            try await rests()
+        fileprivate func beginHold() {
+            NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scrollView)
         }
 
-        /// As a trackpad does.
-        func scroll(up distance: CGFloat) async throws {
-            let center = NotificationCenter.default
-            let scrollView = scrollView
-            center.post(name: NSScrollView.willStartLiveScrollNotification, object: scrollView)
-            for _ in 0..<Int(distance / 60) where offset > top {
-                scrollView.contentView.scroll(to: NSPoint(x: 0, y: max(top, offset - 60)))
-                scrollView.reflectScrolledClipView(scrollView.contentView)
-                center.post(name: NSScrollView.didLiveScrollNotification, object: scrollView)
-                try await Task.sleep(for: .milliseconds(1))
-            }
-            center.post(name: NSScrollView.didEndLiveScrollNotification, object: scrollView)
-            try await rests()
+        fileprivate func endHold() {
+            NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scrollView)
+        }
+
+        func move(up distance: CGFloat) {
+            scrollView.contentView.scroll(to: NSPoint(x: 0, y: offset - distance))
+            scrollView.reflectScrolledClipView(scrollView.contentView)
+            NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: scrollView)
         }
     }
 #else
@@ -850,29 +869,11 @@ private struct AboveABox: View {
             all(SelectableTextView.self, in: scrollView).first { $0.text.hasPrefix(start) }
         }
 
-        /// - Parameter whileHeld: What happens before the finger is lifted.
-        func drag(up distance: CGFloat, whileHeld: () async throws -> Void) async throws {
-            let scrollView = scrollView
-            scrollView.delegate?.scrollViewWillBeginDragging?(scrollView)
-            scrollView.contentOffset.y -= distance
-            // SwiftUI hears of it a moment later.
-            try await rests()
-            try await whileHeld()
-            scrollView.delegate?.scrollViewDidEndDragging?(scrollView, willDecelerate: false)
-            try await rests()
-        }
+        fileprivate func beginHold() { scrollView.delegate?.scrollViewWillBeginDragging?(scrollView) }
 
-        /// As a finger does.
-        func scroll(up distance: CGFloat) async throws {
-            let scrollView = scrollView
-            scrollView.delegate?.scrollViewWillBeginDragging?(scrollView)
-            for _ in 0..<Int(distance / 60) where offset > top {
-                scrollView.contentOffset.y = max(top, offset - 60)
-                try await Task.sleep(for: .milliseconds(1))
-            }
-            scrollView.delegate?.scrollViewDidEndDragging?(scrollView, willDecelerate: false)
-            try await rests()
-        }
+        fileprivate func endHold() { scrollView.delegate?.scrollViewDidEndDragging?(scrollView, willDecelerate: false) }
+
+        func move(up distance: CGFloat) { scrollView.contentOffset.y -= distance }
     }
 #endif
 
@@ -893,6 +894,36 @@ extension ListScreen {
     /// How far above the window's lower edge the last text ends. The height SwiftUI gives
     /// for the content is a guess, and can have an empty stretch at its end.
     var endsAbove: CGFloat { height - (allTexts.map(\.bottom).max() ?? -.infinity) }
+
+    static let end = MessageList.margins.bottom - 1..<MessageList.margins.bottom + 6
+    /// Also with the working line or a closed activity below the last text.
+    static let endOrLine = end.lowerBound..<end.upperBound + 60
+
+    /// How far the end is below what can be seen.
+    var space: CGFloat { contentHeight - height - offset }
+
+    /// - Parameter moves: What happens before the finger is lifted.
+    func hold(_ moves: () async throws -> Void) async throws {
+        beginHold()
+        // SwiftUI hears of it only with the first movement, and a moment later.
+        move(up: 0)
+        try await rests()
+        try await moves()
+        endHold()
+        try await rests()
+    }
+
+    func moveToEnd() { move(up: -space) }
+
+    /// As a finger or a trackpad does.
+    func scroll(up distance: CGFloat) async throws {
+        try await hold {
+            for _ in 0..<Int(distance / 60) where offset > top {
+                move(up: min(60, offset - top))
+                try await Task.sleep(for: .milliseconds(1))
+            }
+        }
+    }
 
     func scrollToTop() async throws {
         while offset > top { try await scroll(up: 6000) }

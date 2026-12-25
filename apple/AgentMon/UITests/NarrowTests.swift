@@ -63,9 +63,13 @@ import XCTest
             app.buttons["All sessions"].tap()
         }
         app.openSession(Hub.session)
+        let bar = app.descendants(matching: .any)["Open sessions"].firstMatch.frame
+        XCTAssertTrue((0..<20).contains(app.terminal.frame.minY - bar.maxY), "\(app.terminal.frame) below \(bar)")
         // Each step brings the next tab into view.
         for (index, session) in Hub.others.enumerated() {
-            app.buttons["\(session), Unknown, devhost"].tap()
+            let tab = app.buttons["\(session), Unknown, devhost"]
+            tab.tap()
+            XCTAssertTrue(waitUntil { tab.isSelected && bar.insetBy(dx: -1, dy: -1).contains(tab.frame) }, "\(tab.frame) in \(bar)")
             app.terminal.tap()
             XCTAssertTrue(waitUntil { app.escapeKey.isHittable })
             app.typeText("\(index)")

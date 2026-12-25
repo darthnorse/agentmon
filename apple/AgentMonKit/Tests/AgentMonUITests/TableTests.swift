@@ -32,13 +32,20 @@ private struct ReplyView: View {
         | Total time lost | **0** | about 18 min (16 of them on 03-16) |
         | Longest wait | **none** | 6 min 40 s, on 03-16 at 18:38 |
         | Seen right now | **19.6 ms** | 31.2 ms |
+
         """
     private let screen = ListScreen()
 
     /// Each cell is as wide as its text, up to the limit, and nothing is cut off.
-    private func expectAllOfIt(_ reply: Reply, _ comment: Comment, at location: SourceLocation = #_sourceLocation) throws {
+    private func expectAllOfIt(
+        _ reply: Reply, isComplete: Bool = true, _ comment: Comment, at location: SourceLocation = #_sourceLocation
+    ) throws {
         screen.layOut()
-        guard case .table(let rows) = blocks(reply.text, isBeingWritten: true).last else { return }
+        guard case .table(let rows) = blocks(reply.text, isBeingWritten: true).last else {
+            return #expect(!isComplete, comment, sourceLocation: location)
+        }
+        // Each line is a row, but for the one below the header.
+        if isComplete { #expect(rows.count == reply.text.split(separator: "\n").count - 1, comment, sourceLocation: location) }
         let texts = rows.joined().filter { !$0.characters.isEmpty }
         let table = try #require(screen.view(of: texts.count), comment, sourceLocation: location)
         let look = TextLook(size: reply.size)
@@ -67,6 +74,7 @@ private struct ReplyView: View {
             |---|---|---|---|---|
             | one | \(long) | two | \(long)\(long) | three |
             | a | b | c | d | e |
+
             """)
         screen.resize(width: width, height: 900)
         screen.show(ReplyView(reply: reply))
@@ -80,8 +88,11 @@ private struct ReplyView: View {
         for count in stride(from: 40, through: Self.table.count, by: 9) {
             reply.text = String(Self.table.prefix(count))
             try await Task.sleep(for: .milliseconds(5))
-            try expectAllOfIt(reply, "\(count)")
+            try expectAllOfIt(reply, isComplete: false, "\(count)")
         }
+        reply.text = Self.table
+        try await Task.sleep(for: .milliseconds(5))
+        try expectAllOfIt(reply, "")
     }
 
     @Test func soItIsInAnotherWidthOrSize() async throws {

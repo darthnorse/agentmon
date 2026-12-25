@@ -73,7 +73,7 @@ import XCTest
         app.start(hardwareKeyboard: true)
         app.openSession()
         app.terminal.tap()
-        XCTAssertTrue(waitUntil { app.keyboards.firstMatch.isHittable })
+        XCTAssertTrue(waitUntil { app.showsKeyboard })
         XCTAssertFalse(app.escapeKey.exists)
     }
 
@@ -99,7 +99,7 @@ import XCTest
         // The keyboard covers a part of it on its way up.
         let line = box.frame.height
         box.tap()
-        XCTAssertTrue(waitUntil { app.keyboards.firstMatch.isHittable })
+        XCTAssertTrue(waitUntil { app.showsKeyboard })
         let terminal = app.terminal.frame.size
         box.typeText("one\ntwo\nthree\nfour")
         XCTAssertTrue(waitUntil { box.frame.height > line * 1.5 })

@@ -64,8 +64,7 @@ struct SessionListView: View {
         .swipeActionsContainer()
         .foregroundStyle(Palette.text)
         .background(Palette.background)
-        .largeTitle("Sessions")
-        .systemBar {
+        .systemBar("Sessions") {
             ToolbarItemGroup(placement: .primaryAction) {
                 NewSessionButton()
                 AppMenu(app: app)

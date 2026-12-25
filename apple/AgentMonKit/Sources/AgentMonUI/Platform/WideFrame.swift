@@ -152,6 +152,7 @@ import SwiftUI
                 NavigationSplitView(columnVisibility: columns) {
                     SidebarView(app: app, fleet: fleet, workspace: workspace) { isOverWindows = false }
                         .navigationSplitViewColumnWidth(280)
+                        .toolbar(removing: isBeside ? .sidebarToggle : nil)
                 } detail: {
                     detail
                 }
@@ -174,7 +175,6 @@ import SwiftUI
                             closing: workspace.showsOneWindow ? "Close" : nil)
                     }
                 }
-                .toolbar(removing: isBeside ? .sidebarToggle : nil)
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarLeading) {
                         if isBeside {

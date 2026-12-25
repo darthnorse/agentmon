@@ -57,8 +57,9 @@ final class Rows {
 
     let tops = RowTops()
     var reading: Reading?
-    /// The offset at the end when the reader took hold of the list there, or came back to it.
-    /// They leave it by going up from here, and not when text moves it away.
+    /// The offset at the end when the reader took hold of the list there, or last scrolled to it.
+    /// They leave it by going up from here, and not when text moves it away. Text that they
+    /// follow does not change it: iOS takes a pull past the end back when the finger is lifted.
     var end: CGFloat = 0
     private var known: Set<Entry.ID> = []
     /// The first one, and how many there are.
