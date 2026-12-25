@@ -54,8 +54,6 @@ import Observation
     /// What is picked so far in requests with several questions, one list for each.
     public var picked: [Item.ID: [[String]]] = [:]
 
-    public var commandPick: CommandPick?
-
     /// Items that came with all of their output when it was asked for. The host cuts
     /// them again in each new listing.
     public private(set) var whole: [Item.ID: Item] = [:]

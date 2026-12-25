@@ -10,17 +10,15 @@ struct CommandList: View {
 
     var body: some View {
         let commands = choices.commands
-        if !commands.isEmpty {
-            let selected = choices.selectedIndex
+        if let selected = choices.selected {
             let shape = RoundedRectangle(cornerRadius: 16)
             ScrollViewReader { list in
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        // Two can have the same name.
-                        ForEach(Array(commands.enumerated()), id: \.offset) { row($1, isSelected: $0 == selected) }
+                        ForEach(commands, id: \.self) { row($0, isSelected: $0 == selected) }
                     }
                 }
-                .onChange(of: selected) { list.scrollTo(selected) }
+                .onChange(of: [choices.text, selected, commands] as [AnyHashable]) { list.scrollTo(selected) }
             }
             .scrollBounceBehavior(.basedOnSize)
             .frame(maxHeight: CGFloat(min(commands.count, Self.mostRows)) * Self.rowHeight)

@@ -20,6 +20,10 @@ import Testing
         #expect(found("/RE", "review") == ["review"])
     }
 
+    @Test func twoThatAreTheSameAreListedOnce() {
+        #expect(found("/", "review", "compact", "review") == ["review", "compact"])
+    }
+
     @Test(arguments: ["", "a /re", " /re", "/re ", "/review 12", "/re\n", "re", "//", "/etc/hosts"])
     func nothingElsewhere(text: String) {
         #expect(found(text, "review", "re", "etc") == [])

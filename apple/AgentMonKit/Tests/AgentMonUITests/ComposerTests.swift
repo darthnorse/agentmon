@@ -252,6 +252,68 @@ import TestSupport
         #expect(draft(one) == "/review-pr ")
     }
 
+    /// What was chosen or closed is of no account in a later message.
+    @Test func eachMessageBeginsWithAFreshList() throws {
+        try showCommands()
+        box(one).type("/review")
+        box(one).press(down)
+        box(one).press("\r")
+        box(one).press("\r")
+        #expect(sent(one) == ["/review-pr "])
+        try confirm(one)
+        host(one).sync()
+        box(one).type("/")
+        #expect(CommandChoices(workspace: workspace, ref: one).selected?.name == "compact")
+        box(one).type("review")
+        box(one).press("\r")
+        #expect(sent(one) == ["/review-pr ", "/review"])
+        try confirm(one)
+        host(one).sync()
+
+        box(one).type("/")
+        box(one).press("\u{1b}")
+        #expect(offered(one) == [])
+        box(one).takeBack()
+        #expect(draft(one) == "")
+        box(one).type("/")
+        #expect(offered(one).count == 3)
+        box(one).press(down)
+        box(one).takeBack()
+        box(one).type("/")
+        #expect(CommandChoices(workspace: workspace, ref: one).selected?.name == "compact")
+    }
+
+    @Test func theSelectedCommandStaysWhenOthersComeBeforeIt() throws {
+        try showCommands()
+        box(one).type("/")
+        box(one).press(down)
+        try report("idle", one, commands: ["agents", "clear", "compact", "review-pr", "review"])
+        box(one).press("\r")
+        #expect(draft(one) == "/review-pr ")
+    }
+
+    @Test func noCommandsWhileTheMessageIsOnItsWay() throws {
+        try showCommands("working")
+        box(one).type("/compact")
+        box(one).press("\r")
+        #expect(offered(one) == [])
+        box(one).press("\u{1b}")
+        #expect(sent(one) == ["/compact", "stop"])
+        connections.made[one]?.onEvent?(.dropped)
+        #expect(offered(one) == ["compact"], "it was not sent")
+    }
+
+    @Test func whatReturnWritesIsInSightAfterEachLetter() async throws {
+        try report("idle", one, commands: (0..<20).map { "command\($0)" })
+        workspace.drafts[one] = Draft(text: "/")
+        screen.show(CommandList(choices: CommandChoices(workspace: workspace, ref: one)))
+        try await eventually { screen.listOffset == 0 }
+        screen.listOffset = 400
+        try await eventually { screen.listOffset == 400 }
+        workspace.drafts[one]?.text = "/c"
+        try await eventually { screen.listOffset == 0 }
+    }
+
     @Test func escapeClosesTheListBeforeItStopsTheAgent() throws {
         try showCommands("working")
         box(one).type("/re")
@@ -769,6 +831,20 @@ private struct Moving: View {
         }
 
         func contains(_ view: NSView) -> Bool { view.isDescendant(of: window.contentView!) }
+
+        private func scrollView(in view: NSView) -> NSScrollView? {
+            view as? NSScrollView ?? view.subviews.lazy.compactMap { self.scrollView(in: $0) }.first
+        }
+
+        /// Of the only list on screen.
+        var listOffset: CGFloat {
+            get { scrollView(in: window.contentView!)?.documentVisibleRect.minY ?? -1 }
+            set {
+                guard let list = scrollView(in: window.contentView!) else { return }
+                list.contentView.scroll(to: NSPoint(x: 0, y: newValue))
+                list.reflectScrolledClipView(list.contentView)
+            }
+        }
     }
 
     extension MessageTextView {
@@ -816,6 +892,16 @@ private struct Moving: View {
         }
 
         func contains(_ view: UIView) -> Bool { view.isDescendant(of: window) }
+
+        private func scrollView(in view: UIView) -> UIScrollView? {
+            view as? UIScrollView ?? view.subviews.lazy.compactMap { self.scrollView(in: $0) }.first
+        }
+
+        /// Of the only list on screen.
+        var listOffset: CGFloat {
+            get { scrollView(in: window)?.contentOffset.y ?? -1 }
+            set { scrollView(in: window)?.contentOffset.y = newValue }
+        }
     }
 
     private final class Key: UIKey {

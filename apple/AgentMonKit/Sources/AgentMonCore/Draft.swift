@@ -2,7 +2,11 @@ import Foundation
 
 /// A message being written, kept per session until the app quits.
 @MainActor public struct Draft {
-    public var text = ""
+    public var text = "" {
+        didSet { if text != oldValue { commandPick = nil } }
+    }
+    /// Counts only until the text changes.
+    var commandPick: CommandPick?
     public var attachments: [Attachment] = []
     /// What was sent from here and may still have to come back, oldest first.
     private(set) var sent: [Sent] = []

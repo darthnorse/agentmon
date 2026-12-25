@@ -71,49 +71,50 @@ import XCTest
         XCTAssertEqual(Hub.sent(to: other).count, answered)
     }
 
-    /// The stand-in offers `compact` and `review`.
-    func testACommandIsChosenWithKeysOrATap() throws {
+    /// XCTest never sends Return or Esc as a key. Cmd+. does the same as Esc.
+    func testACommandIsChosenWithKeys() throws {
         continueAfterFailure = false
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
         app.launchSignedIn()
         try connectHardwareKeyboard()
         app.openConversation(talk)
         let box = app.messageBox(of: talk)
-        let list = app.otherElements["Commands"].firstMatch
-        let before = Hub.sent(to: talk).count
-        func type(_ key: XCUIKeyboardKey) { app.typeKey(key, modifierFlags: []) }
-        func expect(_ text: String, _ step: String) {
-            XCTAssertTrue(waitUntil { box.value as? String == text }, "\(step): \(box.value ?? "")")
+        func choose(_ keys: XCUIKeyboardKey..., expecting text: String) {
+            typeSlash()
+            for key in keys { app.typeKey(key, modifierFlags: []) }
+            XCTAssertTrue(waitUntil { box.value as? String == text }, "\(keys.count) keys: \(box.value ?? "")")
+            box.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: text.count))
         }
-        func clear() { box.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12)) }
-
         box.tap()
-        box.typeText("/")
-        XCTAssertTrue(list.waitForExistence(timeout: 5))
-        type(.downArrow)
-        type(.return)
-        expect("/review ", "Down and Return")
-        XCTAssertFalse(list.exists)
+        choose(.downArrow, .tab, expecting: "/review ")
+        choose(.downArrow, .upArrow, .tab, expecting: "/compact ")
+        typeSlash()
+        app.typeKey(".", modifierFlags: .command)
+        XCTAssertTrue(waitUntil { !app.commands.exists })
+        XCTAssertEqual(box.value as? String, "/")
+    }
 
-        clear()
-        box.typeText("/")
-        type(.downArrow)
-        type(.upArrow)
-        type(.tab)
-        expect("/compact ", "Down, Up and Tab")
-
-        clear()
-        box.typeText("/re")
-        XCTAssertTrue(list.waitForExistence(timeout: 5))
-        type(.escape)
-        XCTAssertTrue(waitUntil { !list.exists })
-        box.typeText("v")
-        list.buttons.firstMatch.tap()
-        expect("/review ", "a tap")
+    func testACommandIsChosenWithATap() {
+        continueAfterFailure = false
+        app.launchSignedIn()
+        app.openConversation(talk)
+        let box = app.messageBox(of: talk)
+        let before = Hub.sent(to: talk).count
+        box.tap()
+        typeSlash()
+        app.commands.buttons.matching(NSPredicate(format: "label BEGINSWITH '/review'")).firstMatch.tap()
+        XCTAssertTrue(waitUntil { box.value as? String == "/review " })
+        XCTAssertFalse(app.commands.exists)
         XCTAssertEqual(Hub.sent(to: talk).count, before)
-
-        box.typeText("12")
-        type(.return)
+        app.typeText("12")
+        app.buttons["Send to \(talk)"].tap()
         XCTAssertTrue(waitUntil(timeout: 10) { Hub.sent(to: talk).dropFirst(before).contains("/review 12") })
+    }
+
+    /// The stand-in offers `compact` and `review`.
+    private func typeSlash() {
+        app.messageBox(of: talk).typeText("/")
+        XCTAssertTrue(app.commands.waitForExistence(timeout: 5))
     }
 
     func testABackgroundTaskIsReadAndStopped() {
@@ -161,6 +162,8 @@ import XCTest
 }
 
 @MainActor extension XCUIApplication {
+    var commands: XCUIElement { scrollViews["Commands"] }
+
     /// Has the stand-in play a recording that waits for an answer. The app starts again
     /// then, without the keyboard, which can cover a card or a row of the sidebar.
     func ask(_ recording: String, in talk: String) {

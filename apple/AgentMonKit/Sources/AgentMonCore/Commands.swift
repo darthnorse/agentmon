@@ -1,6 +1,6 @@
 /// The commands that fit a text of only a slash and the start or a part of a name. The
 /// name itself comes first, then those that start with it, those with a word that does,
-/// and the others that contain it.
+/// and the others that contain it. The same command twice is listed once.
 public func matches(_ text: String, in commands: [Command]) -> [Command] {
     guard text.first == "/", !text.contains(where: \.isWhitespace) else { return [] }
     let typed = text.dropFirst().lowercased()
@@ -12,16 +12,13 @@ public func matches(_ text: String, in commands: [Command]) -> [Command] {
         if ends.contains(where: { name[$0...].dropFirst().hasPrefix(typed) }) { return 2 }
         return name.contains(typed) ? 3 : nil
     }
-    let ranked = Dictionary(grouping: commands, by: rank)
+    var seen: Set<Command> = []
+    let ranked = Dictionary(grouping: commands.filter { seen.insert($0).inserted }, by: rank)
     return (0...3).flatMap { ranked[$0] ?? [] }
 }
 
-/// What was done in the list of commands. It counts only for the text it was done at.
-public struct CommandPick: Equatable, Sendable {
-    let text: String
-    /// Nil once the list was closed.
-    let index: Int?
-}
+/// What was done in the list of commands.
+enum CommandPick: Equatable { case selected(Command), closed }
 
 /// The commands offered for what is being written in a window.
 @MainActor public struct CommandChoices {
@@ -33,39 +30,41 @@ public struct CommandPick: Equatable, Sendable {
         self.ref = ref
     }
 
-    private var session: ConversationSession? { workspace.conversation(for: ref) }
-    private var text: String { workspace.drafts[ref]?.text ?? "" }
-    private var pick: CommandPick? { session?.commandPick.flatMap { $0.text == text ? $0 : nil } }
+    private var draft: Draft { workspace.drafts[ref] ?? Draft() }
+    public var text: String { draft.text }
 
-    /// Empty while the list is closed. It never covers the card of a request, which a key
-    /// could then allow unread.
+    /// Empty while the list is closed, as it is over a message on its way. It never covers
+    /// the card of a request, which a key could then allow unread.
     public var commands: [Command] {
-        guard workspace.active == ref else { return [] }
-        if let pick, pick.index == nil { return [] }
-        let found = matches(text, in: session?.state?.commands ?? [])
-        return found.isEmpty || session?.waiting.isEmpty == false ? [] : found
+        guard workspace.active == ref, draft.commandPick != .closed, let session = workspace.conversation(for: ref)
+        else { return [] }
+        let found = matches(text, in: session.state?.commands ?? [])
+        return found.isEmpty || session.isSending || !session.waiting.isEmpty ? [] : found
     }
 
-    /// In a list that is open.
-    public var selectedIndex: Int { min(pick?.index ?? 0, commands.count - 1) }
-    public var selected: Command? { commands.isEmpty ? nil : commands[selectedIndex] }
+    public var selected: Command? {
+        let commands = commands
+        if case .selected(let command) = draft.commandPick, commands.contains(command) { return command }
+        return commands.first
+    }
 
     /// What Return writes. Nil if it sends the text as it is.
     public var completion: Command? {
         guard let selected else { return nil }
-        return pick == nil && text == "/" + selected.name ? nil : selected
+        return draft.commandPick == nil && text == "/" + selected.name ? nil : selected
     }
 
     /// - Returns: False if the list is not open, as for `close`.
     public func move(by offset: Int) -> Bool {
-        guard !commands.isEmpty else { return false }
-        session?.commandPick = CommandPick(text: text, index: min(max(0, selectedIndex + offset), commands.count - 1))
+        let commands = commands
+        guard let selected, let index = commands.firstIndex(of: selected) else { return false }
+        workspace.drafts[ref]?.commandPick = .selected(commands[min(max(0, index + offset), commands.count - 1)])
         return true
     }
 
     public func close() -> Bool {
         guard !commands.isEmpty else { return false }
-        session?.commandPick = CommandPick(text: text, index: nil)
+        workspace.drafts[ref]?.commandPick = .closed
         return true
     }
 
