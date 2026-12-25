@@ -31,7 +31,8 @@ import XCTest
         app.textFields["name"].typeText("x")
         app.buttons["Rename"].firstMatch.tap()
         app.showSidebar()
-        XCTAssertTrue(app.row(name + "x").waitForExistence(timeout: 5))
+        app.scrollToRow(name + "x")
+        XCTAssertTrue(app.row(name + "x").exists)
 
         choose("Kill", for: name + "x", expecting: app.alerts["Kill \(name)x?"])
         app.alerts.buttons["Kill"].tap()
@@ -75,7 +76,7 @@ import XCTest
         let cancel = app.buttons["Cancel"].firstMatch
         for _ in 1...3 {
             app.showSidebar()
-            XCTAssertTrue(app.row(name).waitForExistence(timeout: 5))
+            app.scrollToRow(name)
             app.row(name).press(forDuration: 1)
             app.buttons[action].firstMatch.tap()
             if result.waitForExistence(timeout: 2) { return }

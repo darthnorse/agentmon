@@ -182,7 +182,8 @@ import XCTest
     /// the list and then back up.
     func scrollToRow(_ name: String) {
         let row = row(name)
-        func isShown() -> Bool { waitUntil(timeout: 1) { row.exists && row.isHittable } }
+        // While the list changes, `isHittable` fails the test for a row that is out of sight.
+        func isShown() -> Bool { waitUntil(timeout: 1) { row.exists && frame.intersects(row.frame) && row.isHittable } }
         guard isWide else {
             for goesDown in [true, true, true, false, false, false] where !isShown() {
                 if goesDown { swipeUp() } else { swipeDown() }
