@@ -647,6 +647,21 @@ import TestSupport
         #expect(rows == [true, false])
     }
 
+    /// Beside the text, which would else be a row further up.
+    @Test func modelAndEffortFitBesideTheTextOnAnIPhone() {
+        var state = conversationState(
+            models: [.init(id: "m", name: "Opus", detail: "")], modes: [.init(id: "plan", name: "Works in this folder", unsafe: false)])
+        state.effort = "xhigh"
+        panes.conversations[one]?.say(state)
+        show(width: 402)
+        let text = box(one).bounds.width
+        #expect(text < 300)
+        state.effort = nil
+        panes.conversations[one]?.say(state)
+        show(width: 402)
+        #expect(box(one).bounds.width > text + 40, "only the model")
+    }
+
     @Test func typingDoesNotChangeTheRows() {
         for width in [235, 420] as [CGFloat] {
             show(width: width)

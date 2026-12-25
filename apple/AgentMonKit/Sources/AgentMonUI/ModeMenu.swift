@@ -1,26 +1,17 @@
 import AgentMonCore
 import SwiftUI
 
-/// What a conversation may do by itself, and its model, as the host last said.
+/// What a conversation may do by itself, its model, and the usage of the plan, as the host last said.
 struct ModeMenu: View {
     let session: ConversationSession
     let name: String
     @State private var question: ModeChoices.Question?
 
     var body: some View {
-        if let state = session.state, let mode = state.currentMode {
-            let model = state.currentModel?.name
-            Menu {
-                ModeChoices(session: session, state: state) { question = $0 }
-            } label: {
-                label(mode.name, model: model)
+        if let state = session.state, state.currentMode != nil {
+            TimelineView(.everyMinute) { time in
+                row(state, usage: state.usage(at: max(time.date, .now)))
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .disabled(session.phase != .live)
-            .accessibilityLabel("Mode and model")
-            .accessibilityValue([mode.name, model].compactMap(\.self).joined(separator: ", "))
             .alert(
                 "Skip all permission checks?", isPresented: Binding(showing: $question), presenting: question
             ) { question in
@@ -33,18 +24,44 @@ struct ModeMenu: View {
     }
 
     /// The last of these fills its width, which tells `MessageRows` that it is cut.
-    private func label(_ mode: String, model: String?) -> some View {
-        ViewThatFits(in: .horizontal) {
-            if let model { Text("\(mode) · \(model)") }
-            Text(mode)
-            Text(mode).frame(maxWidth: .infinity, alignment: .trailing)
+    private func row(_ state: ConversationState, usage: [ConversationState.Limit]) -> some View {
+        let labels = state.labels
+        return ViewThatFits(in: .horizontal) {
+            ForEach(labels, id: \.self) { label in
+                if !usage.isEmpty {
+                    HStack(spacing: 0) {
+                        menu(label, state)
+                        UsageRing(usage: usage)
+                    }
+                }
+                menu(label, state, usage: usage)
+            }
+            menu(labels.last!, state, usage: usage, fills: true)
         }
-        .textSize(13)
-        .foregroundStyle(Palette.secondaryText)
-        .lineLimit(1)
-        .padding(EdgeInsets(top: 0, leading: 2, bottom: 0, trailing: 8))
-        .frame(height: MessageButton.length)
-        .contentShape(.rect)
+    }
+
+    /// - Parameter usage: What only the menu says then.
+    private func menu(
+        _ label: String, _ state: ConversationState, usage: [ConversationState.Limit] = [], fills: Bool = false
+    ) -> some View {
+        Menu {
+            ModeChoices(session: session, state: state, usage: usage) { question = $0 }
+        } label: {
+            Text(label)
+                .frame(maxWidth: fills ? .infinity : nil, alignment: .trailing)
+                .textSize(13)
+                .foregroundStyle(Palette.secondaryText)
+                .lineLimit(1)
+                .padding(EdgeInsets(top: 0, leading: 2, bottom: 0, trailing: 8))
+                .frame(height: MessageButton.length)
+                .contentShape(.rect)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .disabled(session.phase != .live)
+        .accessibilityLabel("Mode, model and effort")
+        .accessibilityValue(state.labels[0].replacing(" · ", with: ", "))
     }
 }
 
@@ -59,10 +76,11 @@ struct ModeChoices: View {
 
     let session: ConversationSession
     let state: ConversationState
+    var usage: [ConversationState.Limit] = []
     let ask: (Question) -> Void
 
     var body: some View {
-        if state.appliesLater { Text("Applies from the next turn") }
+        if state.appliesLater == true { Text("Applies from the next turn") }
         Section("Mode") {
             ForEach(state.modes) { mode in
                 choice(mode.name, isOn: mode.id == state.mode) {
@@ -81,6 +99,14 @@ struct ModeChoices: View {
                 }
             }
         }
+        if let efforts = state.currentModel?.efforts, !efforts.isEmpty {
+            Section("Effort") {
+                ForEach(efforts, id: \.self) { effort in
+                    choice(effortName(effort), isOn: effort == state.effort) { session.setEffort(effort) }
+                }
+            }
+        }
+        ForEach(usage, id: \.window) { Text(usageText($0)) }
     }
 
     private func choice(_ name: String, isOn: Bool, choose: @escaping () -> Void) -> some View {
@@ -92,9 +118,24 @@ extension ConversationState {
     var currentMode: Mode? { modes.first { $0.id == mode } }
     var currentModel: Model? { models.first { $0.id == model } }
 
-    /// The host can report the full name of a model, which is not among those to choose.
-    fileprivate var modelTitle: String { currentModel == nil && !model.isEmpty ? "Model: \(model)" : "Model" }
+    /// For the row under the message box, from long to short. An unsafe mode is never left out.
+    var labels: [String] {
+        guard let mode = currentMode else { return [] }
+        let effort = model.isEmpty ? nil : effort.map(effortName)
+        let rest = [currentModel?.name ?? model, effort ?? ""].filter { !$0.isEmpty }
+        let all = [[mode.name] + rest, rest].map { $0.joined(separator: " · ") }
+        return mode.unsafe || rest.isEmpty ? [all[0]] : all
+    }
 
-    /// Codex goes on with the turn as it began, while the host already reports the new mode.
-    fileprivate var appliesLater: Bool { agent == "codex" && (status == .working || status == .waiting) }
+    /// The host can report the full name of a model, which is not among those to choose. The
+    /// effort is here where it can't be chosen.
+    fileprivate var modelTitle: String {
+        let title = currentModel == nil && !model.isEmpty ? "Model: \(model)" : "Model"
+        guard let effort, currentModel?.efforts?.isEmpty != false else { return title }
+        return "\(title) · \(effortName(effort))"
+    }
+}
+
+func effortName(_ effort: String) -> String {
+    effort == "xhigh" ? "Extra high" : effort.prefix(1).uppercased() + effort.dropFirst()
 }
