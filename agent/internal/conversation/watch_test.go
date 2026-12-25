@@ -234,7 +234,7 @@ func TestWhatIsKeptOfAConversationOutlivesTheNextSync(t *testing.T) {
 	kept := state.Known{ID: "one", Mode: "plan", Model: "opus"}
 	m.Keep("dev", "%1", kept)
 	w.Sync("dev", nil)
-	if got, _ := m.Known("dev", "%1"); got != kept {
+	if got := m.Known("dev", "%1"); got != kept {
 		t.Errorf("known: %+v", got)
 	}
 }

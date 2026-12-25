@@ -27,7 +27,6 @@ func (r *run) open(s conversation.Start, resume, shown bool, patience time.Durat
 	if err != nil {
 		return err
 	}
-	r.c.Update(func(state *conversation.State) { state.ID = r.thread })
 	if resume {
 		turns, err := r.history(history == "paginated", patience)
 		if err != nil {
@@ -81,21 +80,21 @@ func (r *run) openThread(s conversation.Start, resume bool, toWrite, toAnswer ti
 		}
 		json.Unmarshal(result, &now)
 		r.thread, history = now.Thread.ID, now.Thread.History
+		mode := r.c.State().Mode // the user may have chosen another one meanwhile
 		before := r.unplanned
 		r.settled(now.reported)
-		if s.Mode == plansOnly {
+		if mode == plansOnly {
 			if before != "" {
 				r.choose(before)
 			}
 			r.choose(plansOnly)
-		} else if s.Mode != "" && r.plans {
+		} else if mode != "" && r.plans {
 			r.plans = false
 			r.showMode()
 		}
 		if resume && now.Folder != "" {
 			r.c.Update(func(state *conversation.State) { state.Folder = now.Folder })
 		}
-		r.recorded = resume
 	})
 	return history, err
 }

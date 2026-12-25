@@ -139,6 +139,20 @@ func (c Conversations) view(ctx context.Context, run tmux.Runner, m *state.Machi
 	if err != nil {
 		return err
 	}
+	if kept := recordOf(found.Known[pane.ID]); kept.Program != "" {
+		running, err := tmux.Foreground(ctx, run, opts.SocketName, pane.ID)
+		if err != nil {
+			return err
+		}
+		if running != kept.Program {
+			// Codex has started again since the last listing. It does not tell that it ends.
+			m.Keep(opts.TargetLabel, pane.ID, state.Known{})
+			if err := tmux.Remember(ctx, run, opts.SocketName, pane.ID, ""); err != nil {
+				return err
+			}
+			return errUnknownID
+		}
+	}
 	s, _ := m.Pane(opts.TargetLabel, pane.ID)
 	if !req.Stop {
 		switch s {
@@ -176,19 +190,19 @@ func (c Conversations) fromTerminal(m *state.Machine, target string, session sha
 		return refuse("Not with more than one pane")
 	}
 	pane := session.Windows[0].Panes[0]
-	if pane.Conversation != "" || !isAgent(pane.Command) {
+	if !runsAgent(pane) {
 		return refuse("Neither Claude nor Codex runs here")
 	}
 	if !slices.Contains(c.Found(), pane.Command) {
 		return refuse(agents[pane.Command].name + " was not found on this server")
 	}
-	known := knownOf(m, target, pane)
-	if known.ID == "" {
+	known := m.Known(target, pane.ID)
+	if known.ID == "" || agents[pane.Command].startIsHeard && !known.Heard {
 		return shared.Pane{}, conversation.Start{}, errUnknownID
 	}
 	if agents[pane.Command].asksFirst == "" {
 		known.Mode = ""
-		if _, heard := m.Known(target, pane.ID); heard {
+		if known.Heard {
 			// Codex has kept both with the message, and only gives back an effort when
 			// it is not told a model. Its hooks don't tell the effort.
 			known.Model, known.Effort = "", ""

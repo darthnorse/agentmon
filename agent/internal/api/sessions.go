@@ -112,12 +112,6 @@ func livePanes(sessions []shared.Session) map[string]bool {
 	return panes
 }
 
-func hasConversation(session shared.Session) bool {
-	return slices.ContainsFunc(session.Windows, func(w shared.Window) bool {
-		return slices.ContainsFunc(w.Panes, func(p shared.Pane) bool { return p.Conversation != "" })
-	})
-}
-
 func sessionPaneIDs(session shared.Session) []string {
 	var panes []string
 	for _, window := range session.Windows {
@@ -446,9 +440,6 @@ func stampState(m *state.Machine, target string, sessions []shared.Session, conv
 	}
 	for i := range sessions {
 		sessions[i].State = m.Rollup(target, sessionPaneIDs(sessions[i]))
-		if hasConversation(sessions[i]) {
-			continue
-		}
 		if _, start, err := conversations.fromTerminal(m, target, sessions[i]); err != nil {
 			sessions[i].WhyNot = err.Error()
 		} else {

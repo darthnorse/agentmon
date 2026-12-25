@@ -40,12 +40,12 @@ type Reported struct {
 type Known struct {
 	ID                  string
 	Mode, Model, Effort string // from the last event with this ID that had them
+	Heard               bool   // from the program that runs, since Keep
 }
 
 type paneState struct {
 	Reported      bool         // by a conversation: hook events do not count
 	Seen          bool         // the program, since Keep: the login shell comes first
-	Heard         bool         // from the program that runs, since Keep
 	State         shared.State // "" until the first hook event after Keep or Restore
 	LastEvent     string
 	Known         Known
@@ -131,9 +131,9 @@ func (m *Machine) Apply(ev Event) (shared.State, bool) {
 	ps.State = next
 	ps.LastEvent = ev.Name
 	if ev.ClaudeSessionID != ps.Known.ID {
-		ps.Known = Known{ID: ev.ClaudeSessionID}
+		ps.Known = Known{ID: ev.ClaudeSessionID, Heard: ps.Known.Heard}
 	}
-	ps.Seen, ps.Heard = true, ps.Heard || ok
+	ps.Seen, ps.Known.Heard = true, ps.Known.Heard || ok
 	ps.Known.Mode, ps.Known.Model = cmp.Or(ev.Mode, ps.Known.Mode), cmp.Or(ev.Model, ps.Known.Model)
 	ps.Known.Effort = cmp.Or(ev.Effort, ps.Known.Effort)
 	ps.Epoch = ev.Epoch
@@ -181,30 +181,38 @@ func (m *Machine) Keep(target, pane string, known Known) {
 	}
 }
 
-// Restore is for a pane whose program an earlier agent has heard, and still runs.
-// What the pane has said to this one counts more.
+// Restore is for a pane whose program an earlier agent knew, and still runs. What
+// the pane has said to this one counts more.
 func (m *Machine) Restore(target, pane string, known Known) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	k := key{target, pane}
-	if _, there := m.panes[k]; !there {
-		m.panes[k] = paneState{Known: known, Seen: true, Heard: true, UpdatedAt: m.now()}
+	ps, there := m.panes[k]
+	switch now := ps.Known; {
+	case !there:
+		m.panes[k] = paneState{Known: known, Seen: true, UpdatedAt: m.now()}
+	case now.ID == known.ID:
+		ps.Known = Known{
+			ID: now.ID, Heard: now.Heard || known.Heard,
+			Mode: cmp.Or(now.Mode, known.Mode), Model: cmp.Or(now.Model, known.Model), Effort: cmp.Or(now.Effort, known.Effort),
+		}
+		m.panes[k] = ps
 	}
 }
 
 // Known is what hooks, Keep or Restore said last about the conversation in a
-// terminal, and whether the program that runs there has been heard. The mode can be
-// out of date, as a change is only told with the next event. Nothing is known of a
-// pane that is a conversation here, and once the program has left: Codex does not
-// tell that it ends, nor before its first message that it runs.
-func (m *Machine) Known(target, pane string) (known Known, heard bool) {
+// terminal. The mode can be out of date, as a change is only told with the next
+// event. Nothing is known of a pane that is a conversation here, and once the
+// program has left: Codex does not tell that it ends, nor before its first message
+// that it runs.
+func (m *Machine) Known(target, pane string) Known {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	ps := m.panes[key{target, pane}]
 	if ps.Reported {
-		return Known{}, false
+		return Known{}
 	}
-	return ps.Known, ps.Heard
+	return ps.Known
 }
 
 // Pane returns the current state for one pane (ok=false if never seen).

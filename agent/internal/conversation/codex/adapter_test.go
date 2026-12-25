@@ -89,20 +89,20 @@ exec cat >/dev/null`)
 	}{
 		{conversation.Start{Folder: "FOLDER"},
 			`{"id":2,"method":"thread/start","params":{"approvalsReviewer":"user","cwd":"FOLDER"}}`,
-			conversation.Start{ID: "t9", Folder: "FOLDER", Model: "big", Mode: "on-request/read-only"}},
+			conversation.Start{Folder: "FOLDER", Model: "big", Mode: "on-request/read-only"}},
 		{conversation.Start{Folder: "FOLDER", Model: "small", Mode: "never/danger-full-access"},
 			`{"id":2,"method":"thread/start","params":{"approvalPolicy":"never","approvalsReviewer":"user","cwd":"FOLDER","model":"small","sandbox":"danger-full-access"}}`,
-			conversation.Start{ID: "t9", Folder: "FOLDER", Model: "big", Mode: "on-request/read-only"}},
+			conversation.Start{Folder: "FOLDER", Model: "big", Mode: "on-request/read-only"}},
 		{conversation.Start{Folder: "FOLDER", Model: "small", Effort: "high"},
 			`{"id":2,"method":"thread/start","params":{"approvalsReviewer":"user","config":{"model_reasoning_effort":"high"},"cwd":"FOLDER","model":"small"}}`,
-			conversation.Start{ID: "t9", Folder: "FOLDER", Model: "big", Mode: "on-request/read-only"}},
+			conversation.Start{Folder: "FOLDER", Model: "big", Mode: "on-request/read-only"}},
 		{conversation.Start{ID: "t9", Folder: "FOLDER", Model: "small", Effort: "high"},
 			`{"id":2,"method":"thread/resume","params":{"approvalsReviewer":"user","config":{"model_reasoning_effort":"high"},"excludeTurns":true,"model":"small","threadId":"t9"}}` +
 				"\n" + `{"id":3,"method":"thread/read","params":{"includeTurns":true,"threadId":"t9"}}`,
 			conversation.Start{ID: "t9", Folder: "/elsewhere", Model: "big", Mode: "on-request/read-only"}},
 		{conversation.Start{Folder: "FOLDER", Mode: "plan"},
 			`{"id":2,"method":"thread/start","params":{"approvalsReviewer":"user","cwd":"FOLDER"}}`,
-			conversation.Start{ID: "t9", Folder: "FOLDER", Model: "big", Mode: "plan"}},
+			conversation.Start{Folder: "FOLDER", Model: "big", Mode: "plan"}},
 		{conversation.Start{ID: "t9", Folder: "FOLDER"},
 			`{"id":2,"method":"thread/resume","params":{"approvalsReviewer":"user","excludeTurns":true,"threadId":"t9"}}` +
 				"\n" + `{"id":3,"method":"thread/read","params":{"includeTurns":true,"threadId":"t9"}}`,
@@ -668,6 +668,27 @@ func TestAChosenEffortAppliesFromTheNextTurn(t *testing.T) {
 	}
 }
 
+func TestAnEffortThatTheNewModelLacksIsDropped(t *testing.T) {
+	a := standinWithLog(t, conversation.Start{Model: "codex-big"})
+	a.Until("the models", func() bool { return len(a.State.Models) > 0 })
+	choose := func(effort, model, left string) {
+		t.Helper()
+		a.Tell(conversation.FromApp{T: "effort", Value: effort})
+		a.Tell(conversation.FromApp{T: "model", Value: model})
+		a.Until("the model", func() bool { return a.State.Model == model })
+		if got := a.Now().Effort; got != left {
+			t.Errorf("effort %q with %s, want %q", got, model, left)
+		}
+		a.Said("hello")
+	}
+	choose("high", "codex-small", "")
+	choose("low", "codex-big", "low")
+	want := []string{`{"model":"codex-small"}`, `{"effort":"low","model":"codex-big"}`}
+	if got := a.overrides(2); !slices.Equal(got, want) {
+		t.Errorf("turns started with %q, want %q", got, want)
+	}
+}
+
 func TestTheHostsOwnModeCanBeChosenAgain(t *testing.T) {
 	own := strings.Replace(begins, `"approvalPolicy":"on-request","sandbox":{"type":"workspaceWrite"}`, `"approvalPolicy":"untrusted","sandbox":{"type":"readOnly","networkAccess":true}`, 1)
 	a := open(t, conversationtest.Script(t, own+"exec cat >log"), conversation.Start{})
@@ -728,11 +749,11 @@ func TestPlanningDoesNotSkipTheChecks(t *testing.T) {
 				a := standinWithLog(t, conversation.Start{Mode: SkipsChecks})
 				turns := 0
 				if earlier {
-					a.said("hello")
+					a.Said("hello")
 					turns++
 				}
 				a.Tell(conversation.FromApp{T: "mode", Value: "plan"})
-				a.said("hello")
+				a.Said("hello")
 				if restart {
 					a.Tell(conversation.FromApp{T: "restart"})
 					a.Until("the restart", func() bool { return a.State.Status == "idle" })
@@ -781,7 +802,7 @@ func TestWhatIsChosenInATurnAppliesLater(t *testing.T) {
 			if a.Now().AppliesLater {
 				t.Error("it still applies later")
 			}
-			a.said("hello")
+			a.Said("hello")
 			a.Lock()
 			defer a.Unlock()
 			if got := a.Received.String(); strings.Contains(got[strings.LastIndex(got, "Stopped"):], `"appliesLater":true`) {

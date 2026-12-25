@@ -51,8 +51,8 @@ type Session struct {
 	SizedBy int `json:"sizedBy,omitempty"`
 	// CanConverse says that this terminal can be opened as a conversation.
 	CanConverse bool `json:"canConverse,omitempty"`
-	// WhyNot is why this terminal cannot, in words for the user. It is empty for a
-	// conversation.
+	// WhyNot is why this terminal cannot, in words for the user. Of a session that is
+	// a conversation already it says nothing of use.
 	WhyNot string `json:"whyNot,omitempty"`
 	// Mode names the mode that Claude would then start in. It is only set beside
 	// CanConverse, and empty while not known and for Codex.

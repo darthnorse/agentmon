@@ -12,13 +12,6 @@ import (
 
 const started = `"method":"thread/start"`
 
-func (a app) said(text string) {
-	a.T.Helper()
-	turns := a.Now().Turns
-	a.Say(text)
-	a.Until("the reply to "+text, func() bool { return a.State.Turns == turns+1 })
-}
-
 func (a app) cleared() {
 	a.T.Helper()
 	a.Say("/clear")
@@ -36,7 +29,7 @@ func (a app) untilShown(last string) {
 func TestAClearGoesOnInANewThread(t *testing.T) {
 	a := standinWithLog(t, conversation.Start{Model: "codex-big", Mode: SkipsChecks, Effort: "high"})
 	first := a.Now()
-	a.said("hello")
+	a.Said("hello")
 	a.cleared()
 	want := []string{"user hello", "text You wrote: hello", "user /clear"}
 	a.Check(want...)
@@ -48,7 +41,7 @@ func TestAClearGoesOnInANewThread(t *testing.T) {
 	if now := a.Now(); now.Model != first.Model || now.Mode != first.Mode || now.Effort != first.Effort || now.Folder != first.Folder || now.Turns != 1 {
 		t.Errorf("state %+v, was %+v", now, first)
 	}
-	a.said("again")
+	a.Said("again")
 	want = append(want, "user again", "text You wrote: again")
 	a.Check(want...)
 	second := a.Now().ID
@@ -65,11 +58,11 @@ func TestAClearGoesOnInANewThread(t *testing.T) {
 
 func TestARestartJustAfterAClear(t *testing.T) {
 	a := standinWithLog(t, conversation.Start{Model: "codex-big"})
-	a.said("hello")
+	a.Said("hello")
 	a.cleared()
 	a.Tell(conversation.FromApp{T: "restart"})
 	a.Told(started, 3)
-	a.said("again")
+	a.Said("again")
 	a.Check("user hello", "text You wrote: hello", "user /clear", "user again", "text You wrote: again")
 	if resumed := a.Told("thread/resume", 0); len(resumed) != 0 || a.Now().Model != "codex-big" {
 		t.Errorf("resumed %q with %s", resumed, a.Now().Model)
@@ -79,13 +72,56 @@ func TestARestartJustAfterAClear(t *testing.T) {
 	a.Until("the answer without an id", func() bool { return strings.Contains(a.Received.String(), `{"t":"quit","id":"",`) })
 }
 
+func TestAConversationWithoutAMessageHasNoID(t *testing.T) {
+	a := standinWithLog(t, conversation.Start{})
+	if id := a.Now().ID; id != "" {
+		t.Errorf("it starts as %q", id)
+	}
+	a.Said("hello")
+	a.cleared()
+	a.Tell(conversation.FromApp{T: "restart"})
+	a.Told(started, 3)
+	a.Until("the restart", func() bool { return a.State.Status == "idle" })
+	a.Tell(conversation.FromApp{T: "quit"})
+	a.Until("the answer", func() bool { return strings.Contains(a.Received.String(), `{"t":"quit",`) })
+	if got := a.Received.String(); !strings.Contains(got, `{"t":"quit","id":"",`) {
+		t.Errorf("answered %s", got[strings.Index(got, `{"t":"quit",`):])
+	}
+}
+
+func TestWhatIsChosenWhileAClearIsUnderWay(t *testing.T) {
+	for before, chosen := range map[string]string{SkipsChecks: plansOnly, plansOnly: SkipsChecks} {
+		a := open(t, conversationtest.Script(t, begins+says(turnBegins)+conversationtest.WaitFor("go")+says(turnEnds("completed"))+
+			`read start; echo "$start" >log; `+conversationtest.WaitFor("chosen")+
+			`echo '{"id":6,"result":{"thread":{"id":"t2"},"model":"big","approvalPolicy":"on-request","sandbox":{"type":"workspaceWrite"}}}'; exec cat >>log`), conversation.Start{})
+		a.UntilStatus("idle", "working")
+		choose := func(mode string) {
+			a.Tell(conversation.FromApp{T: "mode", Value: mode})
+			a.Until("the mode", func() bool { return a.State.Mode == mode })
+		}
+		choose(before)
+		a.Say("/clear")
+		a.Until("the message", func() bool { return len(a.Items) == 1 })
+		a.letGo()
+		a.Told(started, 1)
+		choose(chosen)
+		a.create("chosen")
+		a.untilShown("user /clear")
+		a.Say("after")
+		start := a.Told("turn/start", 1)[0]
+		if now := a.Now().Mode; now != chosen || strings.Contains(start, `"mode":"plan"`) != (chosen == plansOnly) || strings.Contains(start, "never") != (chosen == SkipsChecks) {
+			t.Errorf("from %s to %s: goes on in %s with %s", before, chosen, now, start)
+		}
+	}
+}
+
 func TestAClearKeepsWhatWasChosenForTheNextTurn(t *testing.T) {
 	a := standinWithLog(t, conversation.Start{Mode: SkipsChecks})
-	a.said("hello")
+	a.Said("hello")
 	a.Tell(conversation.FromApp{T: "mode", Value: plansOnly})
 	a.Until("the mode", func() bool { return a.State.Mode == plansOnly })
 	a.cleared()
-	a.said("again")
+	a.Said("again")
 	if got := a.overrides(2)[1]; !strings.Contains(got, `"mode":"plan"`) || a.Now().Mode != plansOnly {
 		t.Errorf("mode %s, turn started with %s", a.Now().Mode, got)
 	}
@@ -126,7 +162,7 @@ func TestAStopLetsTheClearThrough(t *testing.T) {
 	if took := time.Since(from); took > 5*time.Second {
 		t.Errorf("the stop took %s", took)
 	}
-	a.said("again")
+	a.Said("again")
 	if shown := a.Shown(); shown[len(shown)-1] != "text You wrote: again" {
 		t.Errorf("shows %q", shown)
 	}
@@ -137,8 +173,9 @@ func TestAClearThatCodexRefuses(t *testing.T) {
 	a.Say("/clear")
 	a.UntilRefused("not now")
 	a.Check()
-	if id := a.Now().ID; id != "t1" {
-		t.Errorf("goes on as %q", id)
+	a.Say("after")
+	if got := a.Told("turn/start", 1)[0]; !strings.Contains(got, `"threadId":"t1"`) {
+		t.Errorf("goes on with %s", got)
 	}
 }
 

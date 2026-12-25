@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -39,6 +40,7 @@ type viewHost struct {
 	conversations Conversations
 	respawns      atomic.Int32
 	remembered    atomic.Int32 // how often
+	noTerminals   atomic.Bool  // tmux fails to tell the terminal of a pane
 	view, list    http.Handler
 }
 
@@ -120,6 +122,9 @@ func (h *viewHost) run(ctx context.Context, args ...string) ([]byte, error) {
 	if slices.Contains(args, "@agentmon_known") {
 		h.remembered.Add(1)
 	}
+	if slices.Contains(args, "#{pane_tty}") && h.noTerminals.Load() {
+		return nil, errors.New("no terminal")
+	}
 	cmd := exec.CommandContext(ctx, "tmux", args...)
 	cmd.Env = []string{
 		"TMUX_TMPDIR=" + h.home, "HOME=" + h.home, "PATH=/usr/bin:/bin", "SHELL=/bin/bash", "TERM=xterm", "LANG=en_US.UTF-8",
@@ -189,8 +194,7 @@ func (h *viewHost) connect() *conversationtest.App {
 
 func talked(a *conversationtest.App) *conversationtest.App {
 	a.T.Helper()
-	a.Say("hello")
-	a.Until("the reply", func() bool { return a.State.Turns == 1 })
+	a.Said("hello")
 	return a
 }
 
@@ -283,7 +287,7 @@ func TestAConversationBecomesATerminal(t *testing.T) {
 		"claude without a message": {agent: "claude", start: conversation.Start{Model: "opus", Mode: "acceptEdits"}, fresh: true,
 			want: "claude, IS_SANDBOX=, in FOLDER:\n--permission-mode acceptEdits --model opus --effort high"},
 		"codex":                   {agent: "codex", start: conversation.Start{Model: "codex-big", Mode: "never/danger-full-access"}, want: "codex, in FOLDER:\nresume ID -a never -s danger-full-access -m codex-big -c model_reasoning_effort=medium"},
-		"codex that plans":        {agent: "codex", start: conversation.Start{Model: "codex-big", Mode: "plan", Effort: "low"}, want: "codex, in FOLDER:\nresume ID -m codex-big -c model_reasoning_effort=low"},
+		"codex that plans":        {agent: "codex", start: conversation.Start{Model: "codex-big", Mode: "plan", Effort: "low"}, want: "codex, in FOLDER:\nresume ID -a on-request -s read-only -m codex-big -c model_reasoning_effort=low"},
 		"codex without a message": {agent: "codex", start: conversation.Start{Model: "codex-big"}, fresh: true, want: "codex, in FOLDER:\n-a on-request -s workspace-write -m codex-big -c model_reasoning_effort=medium"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -461,16 +465,29 @@ func TestTheModeSurvivesAVisitToTheTerminal(t *testing.T) {
 
 func TestWhatWasChosenForCodexSurvivesAVisitWithoutAMessage(t *testing.T) {
 	t.Parallel()
-	h := newViewHost(t)
-	id := talked(h.converse("codex", conversation.Start{Model: "codex-small"})).Now().ID
-	a := h.connect()
-	a.Tell(conversation.FromApp{T: "effort", Value: "low"})
-	a.Until("the effort", func() bool { return a.State.Effort == "low" })
-	h.switched(toTerminal)
-	h.untilShown("resume " + id)
-	h.switched(stopForAConversation)
-	if now := h.connect().Now(); now.ID != id || now.Model != "codex-small" || now.Effort != "low" {
-		t.Errorf("started %+v", now.Start)
+	for name, meanwhile := range map[string]func(*viewHost){
+		"as it is": func(*viewHost) {},
+		"with a new agent": func(h *viewHost) {
+			h.listed()
+			h.newAgent()
+			h.listed()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newViewHost(t)
+			id := talked(h.converse("codex", conversation.Start{Model: "codex-small"})).Now().ID
+			a := h.connect()
+			a.Tell(conversation.FromApp{T: "effort", Value: "low"})
+			a.Until("the effort", func() bool { return a.State.Effort == "low" })
+			h.switched(toTerminal)
+			h.untilShown("resume " + id)
+			meanwhile(h)
+			h.switched(stopForAConversation)
+			if now := h.connect().Now(); now.ID != id || now.Model != "codex-small" || now.Effort != "low" {
+				t.Errorf("started %+v", now.Start)
+			}
+		})
 	}
 }
 
@@ -562,8 +579,8 @@ func (h *viewHost) hears(e state.Event) {
 func TestATerminalIsStillKnownToANewAgent(t *testing.T) {
 	t.Parallel()
 	for program, want := range map[string]state.Known{
-		"claude": {ID: "one", Mode: "acceptEdits", Model: "opus[1m]", Effort: "max"},
-		"codex":  {ID: "one", Mode: "default", Model: "codex-big"},
+		"claude": {ID: "one", Mode: "acceptEdits", Model: "opus[1m]", Effort: "max", Heard: true},
+		"codex":  {ID: "one", Mode: "default", Model: "codex-big", Heard: true},
 	} {
 		t.Run(program, func(t *testing.T) {
 			t.Parallel()
@@ -577,7 +594,7 @@ func TestATerminalIsStillKnownToANewAgent(t *testing.T) {
 			if now := h.listed(); !now.CanConverse || now.Mode != before.Mode || now.State != shared.StateUnknown {
 				t.Errorf("listed %+v, was %+v", now, before)
 			}
-			if got, _ := h.machine.Known("default", h.pane("pane_id")); got != want {
+			if got := h.machine.Known("default", h.pane("pane_id")); got != want {
 				t.Errorf("known: %+v, want %+v", got, want)
 			}
 			h.refused(toConversation, http.StatusConflict, "AgentMon does not know whether the agent is working.")
@@ -632,6 +649,64 @@ func TestANewAgentDoesNotTakeOneProgramForAnother(t *testing.T) {
 			}
 			h.refused(stopForAConversation, http.StatusConflict, unknownConversation)
 		})
+	}
+}
+
+func TestAProgramThatTookThePlaceOfAnotherIsNotStopped(t *testing.T) {
+	t.Parallel()
+	h := newViewHost(t)
+	h.inTerminal("codex")
+	h.hears(state.Event{Name: "Stop", ClaudeSessionID: "one"})
+	h.listed()
+	h.quits()
+	h.types("codex")
+	for _, body := range []string{toConversation, stopForAConversation} {
+		h.refused(body, http.StatusConflict, unknownConversation)
+	}
+	if now := h.listed(); now.CanConverse || now.WhyNot != unknownConversation {
+		t.Errorf("listed %+v", now)
+	}
+	if left := h.tmux("show-options", "-pqv", "-t", "=s:", "@agentmon_known"); left != "" {
+		t.Errorf("left on the pane: %s", left)
+	}
+	h.hears(state.Event{Name: "Stop", ClaudeSessionID: "two"})
+	if !h.listed().CanConverse {
+		t.Error("it cannot converse after a message")
+	}
+}
+
+func TestAnEventBeforeTheFirstListingDoesNotReplaceWhatWasKnown(t *testing.T) {
+	t.Parallel()
+	h := newViewHost(t)
+	h.inTerminal("claude")
+	h.hears(state.Event{Name: "Stop", ClaudeSessionID: "one", Mode: "acceptEdits", Model: "opus"})
+	h.listed()
+	for range 2 {
+		h.newAgent()
+		h.hears(state.Event{Name: "Notification", ClaudeSessionID: "one"})
+		if now := h.listed(); !now.CanConverse || now.Mode != "Edits freely" {
+			t.Errorf("listed %+v", now)
+		}
+	}
+	h.newAgent()
+	h.hears(state.Event{Name: "SessionStart", ClaudeSessionID: "two"})
+	if now := h.listed(); !now.CanConverse || now.Mode != "" {
+		t.Errorf("another conversation is listed as %+v", now)
+	}
+}
+
+func TestWhatIsKnownOutlivesAFailedReading(t *testing.T) {
+	t.Parallel()
+	h := newViewHost(t)
+	h.inTerminal("claude")
+	h.hears(state.Event{Name: "Stop", ClaudeSessionID: "one"})
+	h.listed()
+	h.newAgent()
+	h.noTerminals.Store(true)
+	h.listed()
+	h.noTerminals.Store(false)
+	if !h.listed().CanConverse {
+		t.Error("it cannot converse")
 	}
 }
 
@@ -699,7 +774,7 @@ func TestNothingIsReportedAfterTheSwitch(t *testing.T) {
 				t.Errorf("the state was %+v, is %+v", before, now)
 			}
 			h.listed()
-			if got, _ := h.machine.Known("default", h.pane("pane_id")); got.ID != kept {
+			if got := h.machine.Known("default", h.pane("pane_id")); got.ID != kept {
 				t.Errorf("known: %+v, want %q", got, kept)
 			}
 		})
@@ -956,7 +1031,10 @@ func TestWhichTerminalsCanConverse(t *testing.T) {
 		"two windows": {change: func(s *shared.Session) {
 			s.Windows = append(s.Windows, shared.Window{Panes: []shared.Pane{{ID: "%2"}}})
 		}, events: []state.Event{{}}, why: "Not with more than one pane"},
-		"already a conversation": {change: func(s *shared.Session) { s.Windows[0].Panes[0].Conversation = "claude" }, events: []state.Event{{}}},
+		"already a conversation": {change: func(s *shared.Session) { s.Windows[0].Panes[0].Conversation = "claude" }, events: []state.Event{{}}, why: "Neither Claude nor Codex runs here"},
+		"beside a conversation": {change: func(s *shared.Session) {
+			s.Windows[0].Panes = append(s.Windows[0].Panes, shared.Pane{ID: "%2", Conversation: "claude"})
+		}, events: []state.Event{{}}, why: "Not with more than one pane"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			session, m := claude(), state.New(nil)

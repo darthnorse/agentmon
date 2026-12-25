@@ -140,7 +140,7 @@ func discoverPanes(ctx context.Context, run Runner, base []string, sessionID str
 	}
 	pos := map[string]int{} // window_id → index in windows
 	for _, line := range nonEmptyLines(out) {
-		f, err := splitFields(line, 13)
+		f, err := splitFields(line, strings.Count(paneFmt, fieldSep)+1)
 		if err != nil {
 			// Skip (but log) a single malformed pane record rather than dropping the
 			// whole session — see the session-loop rationale above.

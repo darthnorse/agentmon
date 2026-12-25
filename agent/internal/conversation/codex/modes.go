@@ -75,7 +75,12 @@ func InTerminal(s conversation.Start) []string {
 	if s.ID != "" {
 		command = append(command, "resume", s.ID)
 	}
-	if policy, sandbox, ok := startMode(s.Mode); ok {
+	mode := s.Mode
+	if mode == plansOnly {
+		// It cannot start in plan mode, and would take the permissions of the last turn.
+		mode = "on-request/read-only"
+	}
+	if policy, sandbox, ok := startMode(mode); ok {
 		command = append(command, "-a", policy, "-s", sandbox)
 	}
 	if s.Model != "" {
@@ -137,14 +142,12 @@ type settings struct {
 	unplanned string                 // the mode to go back to from plan
 	plans     bool                   // the user is in plan mode
 	planning  bool                   // Codex is
-	effort    string                 // that Codex has reported
 }
 
 func (r *run) settled(s reported) {
 	if s.Sandbox == nil {
 		s.Sandbox, s.Effort = s.StartSandbox, s.StartEffort
 	}
-	r.effort = s.Effort
 	follow := r.plans == r.planning
 	r.planning = s.Collaboration.Mode == plansOnly
 	if follow {
@@ -173,15 +176,22 @@ func (r *run) setModel(id string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.chosen.model = id
+	now := r.c.State()
+	if !lists(now.Models, id, now.Effort) {
+		r.chosen.effort, now.Effort = "", ""
+	}
 	r.tellLater()
-	r.c.Update(func(state *conversation.State) { state.Model = id })
+	r.c.Update(func(state *conversation.State) { state.Model, state.Effort = id, now.Effort })
+}
+
+func lists(models []conversation.Model, id, effort string) bool {
+	return slices.ContainsFunc(models, func(m conversation.Model) bool { return m.ID == id && slices.Contains(m.Efforts, effort) })
 }
 
 func (r *run) setEffort(value string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	now := r.c.State()
-	if !slices.ContainsFunc(now.Models, func(m conversation.Model) bool { return m.ID == now.Model && slices.Contains(m.Efforts, value) }) {
+	if now := r.c.State(); !lists(now.Models, now.Model, value) {
 		return conversation.ErrNoChoice
 	}
 	r.chosen.effort = value
@@ -256,11 +266,12 @@ func (r *run) override(turn map[string]any, chosen chosenSettings) {
 	}
 	// This comes before the model and the effort above, so it has to name them too.
 	// An effort that was not chosen belongs to the model.
-	settings := map[string]any{"model": r.c.State().Model, "reasoning_effort": nil, "developer_instructions": nil}
+	now := r.c.State()
+	settings := map[string]any{"model": now.Model, "reasoning_effort": nil, "developer_instructions": nil}
 	if chosen.effort != "" {
 		settings["reasoning_effort"] = chosen.effort
-	} else if chosen.model == "" && r.effort != "" {
-		settings["reasoning_effort"] = r.effort
+	} else if chosen.model == "" && now.Effort != "" {
+		settings["reasoning_effort"] = now.Effort
 	}
 	mode := "default"
 	if r.plans {

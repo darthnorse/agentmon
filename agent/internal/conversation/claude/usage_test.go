@@ -11,8 +11,7 @@ import (
 
 func TestATurnTellsTheUsage(t *testing.T) {
 	a := open(t, conversationtest.Claude, conversation.Start{})
-	a.Say("hello")
-	a.Until("the reply", func() bool { return a.State.Turns == 1 })
+	a.Said("hello")
 	got := a.Now().Limits
 	if len(got) != 2 || got[0].Window != conversation.FiveHours || got[0].Used != 12 || got[1].Window != conversation.Week || got[1].Used != 61 || got[1].Resets <= time.Now().Unix() {
 		t.Errorf("limits %+v", got)
@@ -36,8 +35,7 @@ echo '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day
 echo '{"type":"rate_limit_event","rate_limit_info":`+event+`}'
 echo '{"type":"result","subtype":"success"}'
 exec cat >/dev/null`), conversation.Start{})
-		a.Say("hello")
-		a.Until("the end of the turn", func() bool { return a.State.Turns == 1 })
+		a.Said("hello")
 		if got := a.Now().Limits; !slices.Equal(got, want) {
 			t.Errorf("%s: limits %+v, want %+v", event, got, want)
 		}

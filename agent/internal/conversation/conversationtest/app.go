@@ -256,6 +256,14 @@ func (a *App) Say(text string) (id string) {
 	return id
 }
 
+// Said says something, and waits for the end of the turn.
+func (a *App) Said(text string) {
+	a.T.Helper()
+	turns := a.Now().Turns
+	a.Say(text)
+	a.Until("the reply to "+text, func() bool { return a.State.Turns == turns+1 })
+}
+
 func (a *App) Answer(id, choice string, answers ...[]string) {
 	a.T.Helper()
 	a.Tell(conversation.FromApp{T: "answer", ID: id, Choice: choice, Answers: answers})

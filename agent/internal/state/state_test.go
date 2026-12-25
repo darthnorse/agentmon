@@ -274,7 +274,7 @@ func TestKnownIsWhatHooksSaidLast(t *testing.T) {
 	} {
 		step.event.Target, step.event.Pane = "dev", "%0"
 		m.Apply(step.event)
-		if got, _ := m.Known("dev", "%0"); got != (Known{ID: step.id, Mode: step.mode, Model: step.model}) {
+		if got := m.Known("dev", "%0"); got != (Known{ID: step.id, Mode: step.mode, Model: step.model, Heard: step.id != ""}) {
 			t.Errorf("after %+v: %+v", step.event, got)
 		}
 	}
@@ -285,7 +285,7 @@ func TestAConversationIsNotKnownFromHooks(t *testing.T) {
 	m.Apply(Event{Target: "dev", Pane: "%0", Name: "Stop", ClaudeSessionID: "one", Mode: "plan", Model: "opus"})
 	m.Report("dev", "%0", Reported{State: shared.StateIdle, ID: "one"})
 	m.Apply(Event{Target: "dev", Pane: "%0", Name: "Stop", ClaudeSessionID: "one", Mode: "plan", Model: "opus"})
-	if got, _ := m.Known("dev", "%0"); got != (Known{}) {
+	if got := m.Known("dev", "%0"); got != (Known{}) {
 		t.Errorf("known: %+v", got)
 	}
 }
@@ -322,7 +322,7 @@ func TestKeptIsKnownUntilHooksSayOtherwise(t *testing.T) {
 				c.event.Target, c.event.Pane = "dev", "%0"
 				m.Apply(c.event)
 			}
-			if got, _ := m.Known("dev", "%0"); got != (Known{ID: c.id, Mode: c.mode, Model: c.model}) {
+			if got := m.Known("dev", "%0"); got != (Known{ID: c.id, Mode: c.mode, Model: c.model, Heard: c.id != "" && c.event.Name != ""}) {
 				t.Errorf("known: %+v", got)
 			}
 			if c.event.Name == "SessionStart" {
@@ -380,7 +380,7 @@ func TestNothingIsKnownOnceTheProgramHasLeft(t *testing.T) {
 			for _, step := range c.steps {
 				step(m)
 			}
-			if got, _ := m.Known("dev", "%0"); got.ID != c.id || got.Mode != c.mode {
+			if got := m.Known("dev", "%0"); got.ID != c.id || got.Mode != c.mode {
 				t.Errorf("known: %+v, want %q, %q", got, c.id, c.mode)
 			}
 		})

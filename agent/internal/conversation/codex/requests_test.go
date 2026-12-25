@@ -474,7 +474,7 @@ func TestATurnThatEndsBeforeTheCardThatBeganItIsSettled(t *testing.T) {
 	} {
 		a := open(t, conversationtest.Script(t, begins+says(turnBegins, itemIs("completed", c.item), turnEnds("completed"))+
 			"read message\n"+says(inU2(turnBegins), inU2(turnEnds("completed")), `{"id":6,"result":{"turn":{"id":"u2"}}}`)+
-			"exec cat >log"), conversation.Start{})
+			`read start; echo '{"id":7,"result":{"thread":{"id":"t2"},"model":"big"}}'; exec cat >log`), conversation.Start{})
 		id, _ := a.Request()
 		a.untilTurnEnds()
 		a.CheckTurns(0)
@@ -483,6 +483,11 @@ func TestATurnThatEndsBeforeTheCardThatBeganItIsSettled(t *testing.T) {
 		a.afterThat()
 		if now := a.Now(); now.Status != "done" || now.Turns != 1 {
 			t.Errorf("%s: %s after %d turns", c.name, now.Status, now.Turns)
+		}
+		a.cleared()
+		a.Say("after")
+		if got := a.Told("turn/start", 1); !strings.Contains(got[0], `"threadId":"t2"`) {
+			t.Errorf("%s: after the clear Codex got %s", c.name, got)
 		}
 	}
 }
@@ -620,7 +625,7 @@ func TestInTerminal(t *testing.T) {
 		{conversation.Start{ID: "1", Model: "big", Mode: "on-request/workspace-write"}, "codex resume 1 -a on-request -s workspace-write -m big"},
 		{conversation.Start{Model: "big", Mode: "never/danger-full-access"}, "codex -a never -s danger-full-access -m big"},
 		{conversation.Start{ID: "1", Model: "big", Effort: "high"}, "codex resume 1 -m big -c model_reasoning_effort=high"},
-		{conversation.Start{ID: "1", Mode: "plan"}, "codex resume 1"},
+		{conversation.Start{ID: "1", Mode: "plan"}, "codex resume 1 -a on-request -s read-only"},
 		{conversation.Start{ID: "1", Mode: "granular/workspace-write"}, "codex resume 1"},
 		{conversation.Start{ID: "1", Mode: "never/external-sandbox"}, "codex resume 1"},
 		{conversation.Start{}, "codex"},

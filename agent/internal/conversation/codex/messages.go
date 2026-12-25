@@ -188,8 +188,7 @@ func (r *run) steer(m *said, turn string, patience time.Duration) error {
 }
 
 // clear goes on in a new thread, after the turn that runs. Messages that are sent
-// while it waits come after it. The state has no id until the thread has a message:
-// Codex cannot resume it before.
+// while it waits come after it.
 func (r *run) clear(m *said, patience time.Duration) error {
 	r.mu.Lock()
 	for r.turn != "" {
@@ -233,7 +232,9 @@ func (r *run) begin(m *said, patience time.Duration) error {
 		var p params
 		json.Unmarshal(result, &p)
 		m.turn, m.steered = p.Turn.ID, false
-		r.turn = p.Turn.ID
+		if p.Turn.ID != r.last { // or it has ended before this answer
+			r.turn = p.Turn.ID
+		}
 	})
 	if err != nil {
 		r.mu.Lock()

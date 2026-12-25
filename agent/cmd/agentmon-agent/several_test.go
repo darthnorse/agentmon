@@ -189,7 +189,6 @@ func TestSeveralAtOnce(t *testing.T) {
 	for _, c := range conversations {
 		c.app = hub.connect(c.session)
 		c.app.Until("the start", func() bool { return len(c.app.State.Models) > 0 })
-		c.id = c.app.Now().ID
 	}
 	running := agent.Processes("")
 	if len(running) < 2*len(conversations) {
@@ -198,11 +197,13 @@ func TestSeveralAtOnce(t *testing.T) {
 
 	states := map[string]shared.State{}
 	for _, c := range conversations {
+		states[c.name] = shared.StateWorking
+		c.app.Say("long " + c.name)
+		c.app.Until("some text", func() bool { return len(c.app.Items) == 2 })
+		c.id = c.app.Now().ID
 		if err := os.WriteFile(filepath.Join(home, c.folder, "hold-"+c.id), nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		states[c.name] = shared.StateWorking
-		c.app.Say("long " + c.name)
 	}
 	for _, c := range conversations {
 		c.app.Until("half of the reply", func() bool { return len(c.app.Items) == 2 && strings.Count(c.app.Items[1].Text, "\n") >= 40 })

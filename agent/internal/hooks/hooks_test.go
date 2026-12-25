@@ -71,7 +71,7 @@ func TestHookTellsTheEffort(t *testing.T) {
 		// One of another kind does not lose the event, nor what was known.
 		post(t, handler(m), "127.0.0.1:5000", "Bearer hooktok", "%3", "/tmp/tmux-0/default,123,0",
 			`{"hook_event_name":"UserPromptSubmit","session_id":"abc","effort":"other"}`)
-		if got, _ := m.Known("default", "%3"); got.Effort != want {
+		if got := m.Known("default", "%3"); got.Effort != want {
 			t.Errorf("known: %+v, want %s", got, want)
 		}
 		if s, _ := m.Pane("default", "%3"); s != shared.StateWorking {
@@ -84,7 +84,7 @@ func TestHookTellsModeAndModel(t *testing.T) {
 	m := state.New(nil)
 	post(t, handler(m), "127.0.0.1:5000", "Bearer hooktok", "%3", "/tmp/tmux-0/default,123,0",
 		`{"hook_event_name":"Stop","session_id":"abc","permission_mode":"acceptEdits","model":"opus"}`)
-	if got, _ := m.Known("default", "%3"); got != (state.Known{ID: "abc", Mode: "acceptEdits", Model: "opus"}) {
+	if got := m.Known("default", "%3"); got != (state.Known{ID: "abc", Mode: "acceptEdits", Model: "opus", Heard: true}) {
 		t.Errorf("known: %+v", got)
 	}
 }

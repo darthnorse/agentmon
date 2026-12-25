@@ -22,9 +22,8 @@ type adapter struct {
 	patience time.Duration // for Codex to take a message, to answer, and to end
 	loading  time.Duration // for each answer while it starts
 
-	run   *run   // nil unless the last start succeeded
-	empty string // id of a thread without a message, which Codex cannot resume
-	shown bool   // the conversation has the thread's items
+	run   *run // nil unless the last start succeeded
+	shown bool // the conversation has the thread's items
 
 	// Of the last run, as a start is only told that the mode is plan.
 	unplanned string
@@ -39,10 +38,6 @@ func New(c *conversation.Conversation, command string) conversation.Adapter {
 func (a *adapter) Start(ctx context.Context, s conversation.Start) error {
 	if r := a.run; r != nil {
 		r.mu.Lock()
-		a.empty = r.thread
-		if r.recorded {
-			a.empty = ""
-		}
 		a.unplanned, a.modes = r.unplanned, r.modes
 		r.mu.Unlock()
 	}
@@ -53,7 +48,7 @@ func (a *adapter) Start(ctx context.Context, s conversation.Start) error {
 		state.Modes = offered(s.Mode)
 		state.AppliesLater = false
 	})
-	resumed := s.ID != "" && s.ID != a.empty
+	resumed := s.ID != ""
 	process, err := conversation.StartProcess("Codex", s.Folder, nil, a.command, "app-server")
 	if err != nil {
 		return err
@@ -135,8 +130,8 @@ type run struct {
 	turn     string        // id of the one that runs, or empty
 	over     chan struct{} // unless nil, closed when that has ended
 	clearing bool          // the messages wait for that
+	last     string        // id of the turn that ended last
 	stopped  string        // id of the turn that the user stopped last
-	recorded bool          // the thread has a message
 	unread   []*said
 	asked    conversation.Asked[*request]
 	sent     map[string]func(message) // our requests that Codex has not answered
@@ -252,8 +247,8 @@ func (r *run) reports(method string, p params) {
 		r.settled(p.Settings)
 	}
 	if p.Item.Type == "userMessage" {
-		if !r.recorded {
-			r.recorded = true
+		// Not before: Codex cannot resume a thread without a message.
+		if r.c.State().ID != r.thread {
 			r.c.Update(func(state *conversation.State) { state.ID = r.thread })
 		}
 		r.read(p.Item.ClientID)
@@ -273,7 +268,7 @@ func (r *run) write(id, text string) {
 func (r *run) turnEnded(t turn) {
 	r.listTasks(func(c command) bool { return c.turn == t.ID })
 	r.endTurn(t, t.ID == r.stopped)
-	r.turn = ""
+	r.turn, r.last = "", t.ID
 	r.tellLater()
 	status := conversation.StatusDone
 	if t.Status == "interrupted" {

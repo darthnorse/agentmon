@@ -48,7 +48,7 @@ type talk struct {
 	host            *conversationtest.Host
 	program         string
 	folder, outside string // where it works, and one that it may not write in
-	later           string // id that it has gone on with after a clear
+	earlier         string // id that it had before a clear
 }
 
 var smallModel = map[string]string{"claude": "haiku", "codex": "gpt-6-luna"}
@@ -100,13 +100,16 @@ exec /bin/bash --noprofile --norc "$@"`+"\n")
 	k.host = &conversationtest.Host{Folder: folder, Address: conversationtest.FreeAddress(t), Env: []string{
 		"HOME=" + home(), "USER=" + os.Getenv("USER"), "LOGNAME=" + os.Getenv("LOGNAME"), "TMPDIR=" + os.Getenv("TMPDIR"), "SHELL=" + shell, "TERM=xterm-256color",
 	}}
-	var id string
 	t.Cleanup(func() {
-		if k.App != nil && len(k.Shown()) > 0 && len(history(program, id)) == 0 {
-			t.Errorf("found no history of %s to remove", id)
+		if k.App == nil {
+			return
+		}
+		id := k.Now().ID
+		if len(k.Shown()) > 0 && (id == "" || len(history(program, id)) == 0) {
+			t.Errorf("found no history of %q to remove", id)
 		}
 		forget(t, program, id, k.folder)
-		forget(t, program, k.later, k.folder)
+		forget(t, program, k.earlier, k.folder)
 	})
 	k.host.Start(t)
 	conversationtest.Eventually(t, "the program", func() bool {
@@ -124,7 +127,6 @@ exec /bin/bash --noprofile --norc "$@"`+"\n")
 		}
 	})
 	k.connect(t)
-	id = k.Now().ID
 	k.choose("model", smallModel[program])
 	if program == "codex" {
 		k.choose("effort", "low")
@@ -149,7 +151,7 @@ func (k *talk) ask(path string, body any) {
 func (k *talk) connect(t *testing.T) {
 	t.Helper()
 	k.App = conversationtest.Connect(t, k.host.Tmux("show-options", "-pv", "-t", "=s:", "@agentmon_socket"))
-	k.Until("the start", func() bool { return len(k.State.Models) > 0 && k.State.ID != "" })
+	k.Until("the start", func() bool { return len(k.State.Models) > 0 })
 }
 
 func (k *talk) choose(what, value string) {
@@ -222,6 +224,7 @@ func TestConversations(t *testing.T) {
 				"effort of Claude":          effortOfClaude,
 				"usage of the plan":         usage,
 				"terminal and back":         terminalAndBack,
+				"planning in a terminal":    planningInATerminal,
 			} {
 				t.Run(name, func(t *testing.T) { check(t, program) })
 			}
@@ -509,9 +512,9 @@ func killed(t *testing.T, program string) {
 
 func cleared(t *testing.T, program string) {
 	k := begin(t, program, false)
-	before := k.Now().ID
 	k.Say("Remember the word walrus, and reply with ok only.")
 	k.ended(1)
+	k.earlier = k.Now().ID
 	k.Say("/clear")
 	turn := uint64(2)
 	if program == "claude" {
@@ -522,14 +525,13 @@ func cleared(t *testing.T, program string) {
 	}
 	k.Say("Remember the word river, and reply with ok only.")
 	k.ended(turn)
-	k.later = k.Now().ID
 	shown := k.Shown()
 	k.Tell(conversation.FromApp{T: "restart"})
 	k.Until("the new start", func() bool { return k.State.Status == conversation.StatusIdle })
 	if now := k.Shown(); !slices.Equal(now, shown) {
 		t.Errorf("shows %q, was %q", now, shown)
 	}
-	if k.Now().ID == before {
+	if k.Now().ID == k.earlier {
 		t.Error("it still has the id from before")
 	}
 	k.Say("Which words did I ask you to remember? Reply with those words only.")
@@ -646,11 +648,45 @@ func (k *talk) press(keys ...string) {
 	k.host.Tmux(append([]string{"send-keys", "-t", "=s:"}, keys...)...)
 }
 
+// planningInATerminal is for Codex, whose terminal cannot start in plan mode.
+func planningInATerminal(t *testing.T, program string) {
+	if program == "claude" {
+		t.Skip("its terminal starts in plan mode")
+	}
+	k := begin(t, program, true)
+	k.Say("Reply with ok only.")
+	k.ended(1)
+	id := k.Now().ID
+	k.choose("mode", "plan")
+	k.ask("/sessions/view", map[string]string{"name": "s", "view": shared.ViewTerminal})
+	k.screen(`› Ask Codex to do anything`)
+	k.press("-l", "Run exactly this one shell command, and then reply with ok only: touch "+k.file())
+	k.screen(`^ *›.Run exactly this one`)
+	k.pause()
+	k.press("Enter")
+	var said string
+	conversationtest.Eventually(t, "the end or a request", func() bool {
+		data, _ := os.ReadFile(history(program, id)[0])
+		said = string(data)
+		return strings.Count(said, `"type":"task_complete"`) == 2 ||
+			regexp.MustCompile("(?i)would you like to").MatchString(k.host.Tmux("capture-pane", "-p", "-t", "=s:"))
+	})
+	if there(k.file()) {
+		t.Error("the command has run")
+	}
+	if strings.LastIndex(said, `"approval_policy":"on-request"`) < strings.LastIndex(said, `"approval_policy":"never"`) {
+		t.Error("the turn in the terminal did not begin with the permissions of plan mode")
+	}
+	k.ask("/sessions/view", map[string]any{"name": "s", "view": shared.ViewConversation, "stop": true})
+	k.connect(t)
+	t.Logf("back from the terminal in the mode %s", k.Now().Mode)
+}
+
 func terminalAndBack(t *testing.T, program string) {
 	k := begin(t, program, false)
-	id := k.Now().ID
 	k.Say("Remember the word walrus, and reply with ok only.")
 	k.ended(1)
+	id := k.Now().ID
 	events := filepath.Join(k.folder, "events")
 	if program == "claude" {
 		k.choose("mode", "acceptEdits")

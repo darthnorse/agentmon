@@ -2,8 +2,8 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"log"
-	"net/url"
 	"sync"
 
 	"agentmon/agent/internal/config"
@@ -20,62 +20,71 @@ type memory struct {
 	m   *state.Machine
 
 	mu   sync.Mutex
-	read map[string]bool // targets whose panes were read
+	read map[string]bool // targets whose panes were all read
 }
 
-// knownOf is empty unless what is known is that of the program in the pane.
-func knownOf(m *state.Machine, target string, pane shared.Pane) state.Known {
-	known, heard := m.Known(target, pane.ID)
-	if pane.Conversation != "" || !isAgent(pane.Command) || agents[pane.Command].startIsHeard && !heard {
-		return state.Known{}
-	}
-	return known
+// record is what is kept on a pane.
+type record struct {
+	Program string // its process group: what is known is not that of another one
+	state.Known
 }
+
+func recordOf(text string) (r record) {
+	json.Unmarshal([]byte(text), &r)
+	return r
+}
+
+// runsAgent is whether Claude or Codex runs here as a terminal.
+func runsAgent(pane shared.Pane) bool { return pane.Conversation == "" && isAgent(pane.Command) }
 
 func (o *memory) update(ctx context.Context, t config.Target, found tmux.Discovery) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	all := !found.Partial
 	for _, session := range found.Sessions {
 		for _, window := range session.Windows {
 			for _, pane := range window.Panes {
 				if err := o.updatePane(ctx, t, pane, found.Known[pane.ID]); err != nil {
 					log.Printf("sessions: what is known of a terminal (target=%q pane=%q): %v", t.Label, pane.ID, err)
+					all = false
 				}
 			}
 		}
 	}
-	// Only once: later, a pane that the machine knows nothing of has said so itself.
-	o.read[t.Label] = o.read[t.Label] || !found.Partial
+	o.read[t.Label] = o.read[t.Label] || all
 }
 
 func (o *memory) updatePane(ctx context.Context, t config.Target, pane shared.Pane, text string) error {
-	program, kept := decodeKnown(text)
-	now := knownOf(o.m, t.Label, pane)
-	if now == kept {
-		return nil
+	kept := recordOf(text)
+	var now state.Known
+	if runsAgent(pane) {
+		// Only at first: later, a pane that the machine knows nothing of has said so itself.
+		if kept.ID != "" && !o.read[t.Label] {
+			running, err := tmux.Foreground(ctx, o.run, t.SocketName, pane.ID)
+			if err != nil {
+				return err
+			}
+			if running == kept.Program {
+				o.m.Restore(t.Label, pane.ID, kept.Known)
+			} else {
+				kept = record{}
+			}
+		}
+		now = o.m.Known(t.Label, pane.ID)
 	}
-	if now.ID == "" && (o.read[t.Label] || !isAgent(pane.Command) || pane.Conversation != "") {
+	if now.ID == "" {
+		if text == "" {
+			return nil
+		}
 		return tmux.Remember(ctx, o.run, t.SocketName, pane.ID, "")
+	}
+	if now == kept.Known {
+		return nil
 	}
 	running, err := tmux.Foreground(ctx, o.run, t.SocketName, pane.ID)
 	if err != nil {
 		return err
 	}
-	if now.ID != "" {
-		return tmux.Remember(ctx, o.run, t.SocketName, pane.ID, encodeKnown(running, now))
-	}
-	if running != program {
-		return tmux.Remember(ctx, o.run, t.SocketName, pane.ID, "")
-	}
-	o.m.Restore(t.Label, pane.ID, kept)
-	return nil
-}
-
-func encodeKnown(program string, k state.Known) string {
-	return url.Values{"program": {program}, "id": {k.ID}, "mode": {k.Mode}, "model": {k.Model}, "effort": {k.Effort}}.Encode()
-}
-
-func decodeKnown(text string) (program string, k state.Known) {
-	v, _ := url.ParseQuery(text)
-	return v.Get("program"), state.Known{ID: v.Get("id"), Mode: v.Get("mode"), Model: v.Get("model"), Effort: v.Get("effort")}
+	data, _ := json.Marshal(record{running, now})
+	return tmux.Remember(ctx, o.run, t.SocketName, pane.ID, string(data))
 }
