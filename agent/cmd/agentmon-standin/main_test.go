@@ -125,7 +125,7 @@ func TestClaudeAnswersAndLogs(t *testing.T) {
 			t.Errorf("no session or uuid: %v", m)
 		}
 	}
-	if want := []string{"command_lifecycle queuedm1", "command_lifecycle startedm1", "user", "system", "assistant", "result"}; !slices.Equal(kinds, want) {
+	if want := []string{"command_lifecycle queuedm1", "command_lifecycle startedm1", "user", "system", "rate_limit_event", "assistant", "result"}; !slices.Equal(kinds, want) {
 		t.Errorf("got %v, want %v", kinds, want)
 	}
 	if got := last(got)["result"]; got != `You wrote: say "hi" $session` {
