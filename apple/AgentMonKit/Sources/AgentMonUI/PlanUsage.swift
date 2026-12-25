@@ -1,0 +1,61 @@
+import AgentMonCore
+import SwiftUI
+
+extension ConversationState {
+    /// This week, and after it the five hours if they are known. Empty if the week is unknown
+    /// or over: an idle conversation goes on showing the numbers of its last turn.
+    func usage(at now: Date) -> [Limit] {
+        let current = (limits ?? []).filter { Double($0.resets) > now.timeIntervalSince1970 }
+        guard let week = current.first(where: { $0.window == .week }) else { return [] }
+        return [week] + current.filter { $0.window == .fiveHours }
+    }
+}
+
+/// Such as "71% of this week used · resets Fri 11:00".
+func usageText(_ limit: ConversationState.Limit, locale: Locale = .current, timeZone: TimeZone = .current) -> String {
+    let used = limit.used.formatted(.percent.locale(locale))
+    let resets = Date(timeIntervalSince1970: Double(limit.resets)).formatted(
+        Date.FormatStyle(locale: locale, timeZone: timeZone).weekday().hour().minute())
+    return "\(used) of \(limit.window == .week ? "this week" : "the five hours") used · resets \(resets)"
+}
+
+func usageColor(_ used: Int) -> Color {
+    used >= 95 ? Palette.blocked : used >= 80 ? Palette.working : Palette.secondaryText
+}
+
+/// How much of this week is used. Pressing it says it in words.
+struct UsageRing: View {
+    let usage: [ConversationState.Limit]
+    @State private var showsText = false
+    @Environment(InputRouter.self) private var router
+
+    var body: some View {
+        let week = usage[0].used
+        Button { showsText = true } label: {
+            ZStack {
+                Circle().stroke(Palette.secondaryText.opacity(0.3), lineWidth: 2.5)
+                Circle()
+                    .trim(from: 0, to: Double(week) / 100)
+                    .stroke(usageColor(week), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            .frame(width: 14, height: 14)
+            .frame(width: 30, height: MessageButton.length)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(usage.map { usageText($0) }.joined(separator: ", "))
+        .popover(isPresented: $showsText, arrowEdge: popoverAboveEdge) {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(usage, id: \.window) { Text(usageText($0)) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .textSize(14)
+            .foregroundStyle(Palette.text)
+            .padding(16)
+            .presentationCompactAdaptation(.popover)
+            .preferredColorScheme(.dark)
+            .onDisappear { router.focusActive() }
+        }
+    }
+}

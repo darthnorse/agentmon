@@ -701,6 +701,10 @@ private struct AboveABox: View {
             }
         }
 
+        var menuWidth: CGFloat? {
+            elements.first { $0.accessibilityRole?() == .menuButton }?.accessibilityFrame?().width
+        }
+
         func says(_ text: String) -> Bool { element(saying: text) != nil }
 
         /// Those within the list, such as the one around a long command.
