@@ -63,10 +63,7 @@ import XCTest
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(waitUntil { keyboard.isHittable })
         let last = app.row(talks[3])
-        for _ in 1...3 where !last.isHittable {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.45))
-                .press(forDuration: 0, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.1)))
-        }
+        app.scrollToRow(talks[3])
         XCTAssertTrue(last.isAboveKeyboard(of: app), "\(last.frame)")
     }
 

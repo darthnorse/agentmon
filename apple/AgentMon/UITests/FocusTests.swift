@@ -52,7 +52,7 @@ import XCTest
         }
         app.header(of: talk).tap()
         type("b", reaches: talk, "header")
-        app.row(shell).tap()
+        app.tapRow(shell)
         type("c", reaches: shell, "sidebar")
         app.buttons["Close \(shell)"].tap()
         XCTAssertTrue(waitUntil { !app.buttons["Close \(shell)"].exists })
@@ -108,9 +108,9 @@ import XCTest
     func testATapOnTextTypesIntoItsBox() throws {
         try start(talk, shell)
         app.header(of: talk).tap()
-        app.typeText("steps")
+        app.typeText("a single tap")
         app.buttons["Send to \(talk)"].tap()
-        let text = app.text("I'll read the brief")
+        let text = app.text("You wrote: a single tap")
         XCTAssertTrue(text.waitForExistence(timeout: 10))
         let word = text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 40, dy: 10))
         for press in [{ word.tap() }, { word.tap() }, { word.click() }] {
@@ -123,9 +123,9 @@ import XCTest
 
     func testATapOnSelectedTextTypesIntoItsBox() throws {
         try start(talk)
-        app.typeText("steps")
+        app.typeText("a tap on a selection")
         app.buttons["Send to \(talk)"].tap()
-        let text = app.text("I'll read the brief")
+        let text = app.text("You wrote: a tap on a selection")
         XCTAssertTrue(text.waitForExistence(timeout: 10))
         let word = text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 40, dy: 10))
         word.doubleTap()
@@ -158,14 +158,14 @@ import XCTest
     func testADoubleTapSelectsTextAndTheWindowButNotItsBox() throws {
         try start(talk, shell)
         app.header(of: talk).tap()
-        app.typeText("steps")
+        app.typeText("a double tap")
         app.buttons["Send to \(talk)"].tap()
-        let text = app.text("I'll read the brief")
+        let text = app.text("You wrote: a double tap")
         XCTAssertTrue(text.waitForExistence(timeout: 10))
         app.header(of: shell).tap()
         type("a", reaches: shell, "selected")
 
-        // On "read", in the first line.
+        // On "wrote".
         text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 40, dy: 10)).doubleTap()
         XCTAssertTrue(waitUntil { app.row(talk).isSelected })
         let before = Hub.received(by: shell).count
@@ -177,7 +177,7 @@ import XCTest
         let box = app.messageBox(of: talk)
         box.tap()
         app.typeKey("v", modifierFlags: .command)
-        XCTAssertTrue(waitUntil { box.value as? String == "read" }, "\(box.value ?? "")")
+        XCTAssertTrue(waitUntil { box.value as? String == "wrote" }, "\(box.value ?? "")")
         XCTAssertEqual(Hub.received(by: shell).count, before)
     }
 
@@ -221,9 +221,9 @@ import XCTest
         app.messageBox(of: talk).tap()
         XCTAssertTrue(waitUntil { app.keyboards.firstMatch.isHittable })
         type("a", reaches: talk, "tapped")
-        app.row(shell).tap()
+        app.tapRow(shell)
         type("b", reaches: shell, "a new terminal")
-        app.row(talk2).tap()
+        app.tapRow(talk2)
         type("c", reaches: talk2, "a new box")
         XCTAssertTrue(app.keyboards.firstMatch.isHittable)
     }

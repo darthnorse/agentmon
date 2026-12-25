@@ -82,8 +82,10 @@ import XCTest
         buttons["Sign out"].tap()
     }
 
+    /// In the list of sessions, which in the wide layout is the sidebar.
     func row(_ name: String) -> XCUIElement {
-        buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name + ",")).firstMatch
+        (isWide ? otherElements["Sessions"].firstMatch : self).buttons
+            .matching(NSPredicate(format: "label BEGINSWITH %@", name + ",")).firstMatch
     }
 
     func goHome() {
@@ -105,10 +107,13 @@ import XCTest
         otherElements[session].descendants(matching: .any)["terminal"].firstMatch
     }
 
-    /// The header of a session's window: its tab, or the top of its tile. The first
-    /// in the wide layout is the one in the sidebar.
+    /// A tile of the wide layout.
+    func window(of session: String) -> XCUIElement { otherElements[session].firstMatch }
+
+    /// The header of a session's window: its tab, or the top of its tile.
     func header(of session: String) -> XCUIElement {
-        buttons.matching(NSPredicate(format: "label BEGINSWITH %@", session + ",")).element(boundBy: isWide ? 1 : 0)
+        (isWide ? window(of: session) : self).buttons
+            .matching(NSPredicate(format: "label BEGINSWITH %@", session + ",")).firstMatch
     }
 
     /// Whether there is a window for a session whose name starts so.
@@ -128,12 +133,25 @@ import XCTest
         textViews.matching(NSPredicate(format: "value BEGINSWITH %@", start)).firstMatch
     }
 
-    private func tapRow(_ name: String) {
-        let row = row(name)
+    func tapRow(_ name: String) {
         XCTAssertTrue(buttons.matching(NSPredicate(format: "label CONTAINS ', '")).firstMatch.waitForExistence(timeout: 10))
-        // A row far below the screen does not exist yet.
-        for _ in 1...3 where !waitUntil(timeout: 1, { row.exists && row.isHittable }) { swipeUp() }
-        row.tap()
+        scrollToRow(name)
+        row(name).tap()
+    }
+
+    /// A row far off the screen does not exist yet, and the keyboard can cover one.
+    func scrollToRow(_ name: String) {
+        let row = row(name)
+        func isShown() -> Bool { waitUntil(timeout: 1) { row.exists && row.isHittable } }
+        guard isWide else {
+            for _ in 1...3 where !isShown() { swipeUp() }
+            return
+        }
+        // The sidebar, down and then back up.
+        for (start, end) in [(0.45, 0.1), (0.45, 0.1), (0.45, 0.1), (0.2, 0.55), (0.2, 0.55), (0.2, 0.55)] where !isShown() {
+            coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: start))
+                .press(forDuration: 0, thenDragTo: coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: end)))
+        }
     }
 
     func hideKeyboard() {

@@ -74,8 +74,7 @@ import XCTest
     /// The keyboard can cover the box of one window and the top of another.
     private func select(_ talk: String) {
         let box = app.messageBox(of: talk)
-        let header = app.window(of: talk).buttons.matching(NSPredicate(format: "label BEGINSWITH %@", talk + ",")).firstMatch
-        (box.isHittable ? box : header).tap()
+        (box.isHittable ? box : app.header(of: talk)).tap()
         XCTAssertTrue(waitUntil { box.isHittable && app.keyboards.firstMatch.isHittable }, talk)
     }
 }
@@ -88,9 +87,6 @@ import XCTest
 }
 
 @MainActor extension XCUIApplication {
-    /// A tile of the wide layout.
-    func window(of session: String) -> XCUIElement { otherElements[session].firstMatch }
-
     /// Has the stand-in play a recording that waits for an answer. The app starts again
     /// then, without the keyboard, which can cover a card or a row of the sidebar.
     func ask(_ recording: String, in talk: String) {
