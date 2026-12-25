@@ -24,6 +24,8 @@ struct MessageList: View {
     @Environment(InputRouter.self) private var router
 
     private var look: TextLook { TextLook(size: fontSize * scale) }
+    /// The room it takes at the end, with the margin.
+    private var lastLine: CGFloat { Self.margins.bottom + look.height(ofLines: 1) }
 
     var body: some View {
         // Asked for its ideal size, the list would lay out all of its text.
@@ -40,7 +42,7 @@ struct MessageList: View {
             }
             // Behind the line and not on it, as it goes when the last task ends.
             .background(alignment: .bottom) {
-                Color.clear.frame(height: Self.margins.bottom + look.height(ofLines: 1))
+                Color.clear.frame(height: lastLine)
                     .popover(isPresented: $showsTasks, arrowEdge: popoverAboveEdge) {
                         TasksView(session: session, look: look).onDisappear { router.focusActive() }
                     }
@@ -87,6 +89,7 @@ struct MessageList: View {
             geometryChanged(from: old, to: new)
         }
         .onChange(of: isTied) { keepPlace() }
+        .onChange(of: session.isSending) { if $1 { goToEnd() } }
     }
 
     /// To the end. SwiftUI unties it when the reader scrolls, and never by itself.
@@ -101,6 +104,7 @@ struct MessageList: View {
     private func geometryChanged(from old: ListGeometry, to new: ListGeometry) {
         geometry = new
         let hasOpened = new.opened != old.opened
+        if hasOpened { isAtEnd = new.space < lastLine }
         if isTied, !hasOpened {
             read(at: new.content - new.height)
         } else if let reading = rows.reading, let row = reading.rows.first(where: { rows.tops[$0.id] != nil }),
@@ -112,6 +116,7 @@ struct MessageList: View {
             } else {
                 let offset = reading.offset + top - row.top
                 rows.reading = Rows.Reading(offset: offset, rows: rows.tops.all.drop { $0.id != row.id })
+                rows.end += top - row.top
                 if hasMoved { position.scrollTo(y: offset) }
             }
         } else {
@@ -132,12 +137,14 @@ struct MessageList: View {
     private func keepPlace() {
         Task {
             guard let geometry else { return }
-            if !isTied {
-                isAtEnd = geometry.space < 20
-                if isAtEnd, !isScrolling { goToEnd() }
-            } else {
-                position.scrollTo(edge: .bottom)
+            let showsEnd = geometry.space < lastLine
+            if isTied || showsEnd && !isAtEnd {
+                isAtEnd = true
+                rows.end = geometry.offset + geometry.space
+            } else if !showsEnd, geometry.offset < rows.end - lastLine {
+                isAtEnd = false
             }
+            if isAtEnd, isTied || !isScrolling { position.scrollTo(edge: .bottom) }
             first = isAtEnd ? nil : rows.shown
             showEarlier(geometry)
         }
