@@ -20,15 +20,9 @@ struct GridView: View {
             let spaceBelow = index.map { space.size.height + scrolled - layout.bottom(ofTile: $0) } ?? 0
             ScrollViewReader { grid in
                 ScrollView {
-                    LazyVGrid(
-                        columns: Array(
-                            repeating: GridItem(.fixed(layout.tileSize.width), spacing: TileLayout.gap),
-                            count: layout.columns),
-                        alignment: .leading, spacing: TileLayout.gap
-                    ) {
+                    TileGrid(layout: layout) {
                         ForEach(workspace.open, id: \.self) { ref in
                             SessionTile(app: app, workspace: workspace, ref: ref)
-                                .frame(height: layout.tileSize.height)
                         }
                     }
                     .scrollTargetLayout()
@@ -36,6 +30,8 @@ struct GridView: View {
                 .scrollDisabled(!layout.scrolls)
                 .scrollPosition(id: $workspace.gridPosition, anchor: .top)
                 .scrollIndicators(layout.scrolls ? .automatic : .hidden)
+                // `scrollPosition` is not followed before the first layout.
+                .onAppear { if let ref = workspace.gridPosition { grid.scrollTo(ref, anchor: .top) } }
                 .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { scrolled = $1 }
                 // Moving the grid up doesn't show what its lower edge cuts off.
                 .onChange(of: lift > 0 ? workspace.active : nil) { _, ref in
@@ -56,6 +52,25 @@ struct GridView: View {
             + max(
                 sessions.contains { $0.terminal != nil } ? terminal : 0,
                 sessions.contains { $0.conversation != nil } ? conversation : 0)
+    }
+}
+
+/// Not a `LazyVGrid`: that takes a tile away and puts it back when it changes its row, and
+/// a conversation's list can go blank from it.
+private struct TileGrid: Layout {
+    let layout: TileLayout
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.width ?? 0, height: subviews.isEmpty ? 0 : layout.bottom(ofTile: subviews.count - 1))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (index, tile) in subviews.enumerated() {
+            let left = CGFloat(index % layout.columns) * (layout.tileSize.width + TileLayout.gap)
+            tile.place(
+                at: CGPoint(x: bounds.minX + left, y: bounds.minY + layout.bottom(ofTile: index)), anchor: .bottomLeading,
+                proposal: ProposedViewSize(layout.tileSize))
+        }
     }
 }
 

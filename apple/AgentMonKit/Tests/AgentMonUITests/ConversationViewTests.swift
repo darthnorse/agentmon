@@ -363,6 +363,64 @@ import TestSupport
         }
     }
 
+    /// A tile that is taken away and put back meanwhile can lose its place for good.
+    @Test(arguments: [0, 1, 5, 20]) func itStaysAtTheEndWhenTheGridGetsASecondRow(before: Int) async throws {
+        func expectTheEnd(at location: SourceLocation = #_sourceLocation) {
+            #expect((13..<20).contains(screen.endsAbove), sourceLocation: location)
+        }
+        func long(_ id: String) -> Item {
+            Item(id: id, kind: .text, text: (1...100).map { "Line \($0)" }.joined(separator: "\n"))
+        }
+        workspace.close(shell)
+        screen.resize(width: 1100, height: 680)
+        screen.isInGrid = true
+        screen.show(GridView(app: app, workspace: workspace, lift: 0).environment(InputRouter()))
+        try state("idle", messages(0..<before) + [long("a")])
+        try await screen.rests()
+        expectTheEnd()
+        let wide = screen.height
+        for pane in 2...6 {
+            workspace.openSession(PaneRef(serverID: "s1", target: "default", paneID: "%\(pane)"))
+            await Task.yield()
+        }
+        try await screen.rests()
+        #expect(screen.height < wide / 2)
+        expectTheEnd()
+        connection.onEvent?(.message(.item(long("b"))))
+        try await screen.rests()
+        expectTheEnd()
+    }
+
+    @Test func aGridWithMoreTilesThanFitScrollsToThem() async throws {
+        let panes = (1...9).map { PaneRef(serverID: "s1", target: "default", paneID: "%\($0)") }
+        for pane in panes { workspace.openSession(pane) }
+        let lift = Box()
+        screen.resize(width: 700, height: 700)
+        screen.show(LiftedGrid(app: app, workspace: workspace, lift: lift).environment(InputRouter()))
+        try await screen.rests()
+        let grid = GridView(app: app, workspace: workspace, lift: 0)
+        let layout = tileLayout(
+            count: 9, in: CGSize(width: 700, height: 700), maxColumns: app.settings.maxColumns,
+            minTileHeight: grid.minTileHeight)
+        #expect(layout.scrolls)
+        #expect(screen.contentHeight == layout.bottom(ofTile: 8))
+
+        for index in [8, 0, 4] {
+            workspace.gridPosition = panes[index]
+            try await screen.rests()
+            let top = layout.bottom(ofTile: index) - layout.tileSize.height
+            #expect(abs(screen.offset - min(top, screen.contentHeight - 700)) < 1, "\(index)")
+        }
+        try await screen.scrollToTop()
+        #expect(workspace.gridPosition.map(panes.prefix(layout.columns).contains) == true, "a drag is noticed")
+
+        let cutOff = try #require(panes.indices.first { layout.bottom(ofTile: $0) > 700 })
+        workspace.activate(panes[cutOff])
+        lift.height = 300
+        try await screen.rests()
+        #expect(screen.offset >= layout.bottom(ofTile: cutOff) - 700)
+    }
+
     @Test(arguments: [11.0, 15, 24]) func aTileHasRoomForEightLines(size: Double) async throws {
         app.settings.conversationFontSize = size
         screen.resize(height: ConversationView.minHeight(fontSize: size))
@@ -445,6 +503,14 @@ import TestSupport
 
 @MainActor @Observable private final class Box { var height: CGFloat = 0 }
 
+private struct LiftedGrid: View {
+    let app: AppModel
+    let workspace: Workspace
+    let lift: Box
+
+    var body: some View { GridView(app: app, workspace: workspace, lift: lift.height) }
+}
+
 private struct AboveABox: View {
     let box: Box
     let session: ConversationSession
@@ -463,6 +529,8 @@ private struct AboveABox: View {
     @MainActor final class ListScreen {
         private let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 500, height: 600), styleMask: [], backing: .buffered, defer: false)
+        /// The first tile's list is looked at then, not the grid around it.
+        var isInGrid = false
 
         init() {
             window.isReleasedWhenClosed = false
@@ -476,7 +544,7 @@ private struct AboveABox: View {
             window.contentView!.layoutSubtreeIfNeeded()
         }
 
-        func resize(height: CGFloat) { window.setContentSize(NSSize(width: 500, height: height)) }
+        func resize(width: CGFloat = 500, height: CGFloat) { window.setContentSize(NSSize(width: width, height: height)) }
 
         /// The list keeps hidden ones for later.
         private func all<Kind: NSView>(_ kind: Kind.Type, in view: NSView) -> [Kind] {
@@ -541,7 +609,7 @@ private struct AboveABox: View {
             }
         }
 
-        private var scrollView: NSScrollView { all(NSScrollView.self, in: window.contentView!)[0] }
+        private var scrollView: NSScrollView { all(NSScrollView.self, in: window.contentView!)[isInGrid ? 1 : 0] }
         fileprivate var offset: CGFloat { scrollView.documentVisibleRect.minY }
         fileprivate var sideways: CGFloat { scrollView.documentVisibleRect.minX }
         var height: CGFloat { scrollView.frame.height }
@@ -572,6 +640,8 @@ private struct AboveABox: View {
 #else
     @MainActor final class ListScreen {
         private let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 500, height: 600))
+        /// The first tile's list is looked at then, not the grid around it.
+        var isInGrid = false
 
         func show(_ view: some View) {
             window.rootViewController = UIHostingController(rootView: view.ignoresSafeArea())
@@ -579,13 +649,13 @@ private struct AboveABox: View {
             window.layoutIfNeeded()
         }
 
-        func resize(height: CGFloat) { window.frame.size.height = height }
+        func resize(width: CGFloat = 500, height: CGFloat) { window.frame.size = CGSize(width: width, height: height) }
 
         private func all<Kind: UIView>(_ kind: Kind.Type, in view: UIView) -> [Kind] {
             view.isHidden ? [] : [view as? Kind].compactMap(\.self) + view.subviews.flatMap { all(kind, in: $0) }
         }
 
-        private var scrollView: UIScrollView { all(UIScrollView.self, in: window).first { !($0 is UITextView) }! }
+        private var scrollView: UIScrollView { all(UIScrollView.self, in: window).filter { !($0 is UITextView) }[isInGrid ? 1 : 0] }
         fileprivate var offset: CGFloat { scrollView.contentOffset.y }
         fileprivate var sideways: CGFloat { scrollView.contentOffset.x }
         var height: CGFloat { scrollView.frame.height }

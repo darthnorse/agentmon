@@ -143,7 +143,7 @@
                     try await eventually { hasKeyboard(ref) }
                     workspace.gridPosition = later.last
                     try await settled()
-                    #expect(view(ref).window == nil || view(ref).isHiddenOrHasHiddenAncestor)
+                    #expect(view(ref).visibleRect.isEmpty)
                     if isSearching { window.makeFirstResponder(search) }
                     workspace.gridPosition = ref
                     try await settled()
@@ -185,7 +185,9 @@
             for ref in later { workspace.openSession(ref) }
             let last = later.last!
             try await settled()
+            workspace.show(last, as: .maximized)
             workspace.presentation = .narrowSession
+            try await settled()
             workspace.openSession(talk)
             #expect(view(talk).window == nil && hasKeyboard(last))
             try await settled()
@@ -196,7 +198,7 @@
             try await show(size: CGSize(width: 700, height: 700))
             for ref in later { workspace.openSession(ref) }
             let large = later.last!
-            for ref in [shell, talk] {
+            for ref in [later[7], shell, talk] {
                 workspace.activate(ref)
                 try await settled()
                 workspace.show(large, as: .maximized)
@@ -205,7 +207,7 @@
                 workspace.showGrid()
                 type("b")
                 try await settled()
-                #expect(workspace.active == ref && hasKeyboard(ref))
+                #expect(workspace.active == ref && hasKeyboard(ref) && !view(ref).visibleRect.isEmpty)
                 workspace.openSession(large)
                 try await settled()
             }
