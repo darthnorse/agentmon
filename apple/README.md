@@ -16,7 +16,7 @@ With an older hub or agent the app still works, except:
 
 | Older | Missing |
 |---|---|
-| Agent | Session sizes, so no previews; an exact screen after reconnecting; sending files |
+| Agent | Session sizes, so no previews; an exact screen after reconnecting; sending files; [conversations](../README.md#conversations) |
 | Hub | The same, and a Mac app in the background holds back the web app's push notifications |
 
 The hub must have an `https://` address. Only debug builds accept `http://localhost`. It must also keep the

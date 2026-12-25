@@ -24,6 +24,7 @@ status *is* navigation, and the thing you most need is "which agent needs me, an
 - [Quick start](#quick-start) — stand up the hub and enrol agents
 - [Configuration reference](#configuration-reference)
 - [Using AgentMon](#using-agentmon) — watch and drive live sessions
+- [Conversations](#conversations) — Claude Code and Codex as messages, in the native app
 - [Orchestration — running epics end to end](#orchestration--running-epics-end-to-end) — let it plan / implement / PR issues for you
 - [Updating](#updating)
 - [Security & network posture](#security--network-posture)
@@ -49,6 +50,8 @@ status *is* navigation, and the thing you most need is "which agent needs me, an
   your phone is asleep (install it as a PWA first — required on iOS).
 - **Native app for iPhone, iPad and Mac** — the same sessions with a real keyboard, a grid, previews and
   file sending. See [`apple/README.md`](apple/README.md).
+- **Conversations** — Claude Code and Codex as messages instead of a terminal, in the native app. Several side
+  by side, with approvals and questions answered in place. See [Conversations](#conversations).
 - **Installable PWA** — add it to your home screen for a full-screen mobile terminal and push notifications.
 - **Create, rename + kill sessions from the UI** — spin up a new project session on any server (see
   [`session_dirs`](#agent-agenttoml)), rename one inline from its terminal header or the session list, or
@@ -355,6 +358,48 @@ Claude Code may ask before reading outside its project. To allow just this folde
 
 ---
 
+## Conversations
+
+In the [native app](apple/README.md) a session can be a **conversation**: the agent on the host runs Claude Code
+or Codex in the session's `tmux` pane, and the app shows it as messages with a message box, not as a terminal.
+Conversations and terminals sit side by side in the same grid.
+
+- **Start one** with **New session**: choose Claude or Codex, and a folder within
+  [`session_dirs`](#agent-agenttoml). **Permissions** starts at **Skips all checks**. Choose **As set on the
+  host** to keep the host's own settings.
+- **Approvals and questions** are cards with buttons: allow or refuse a command or an edit, or pick an answer.
+  You can also write one in the message box.
+- **The message box** takes files, lists the program's commands when you type `/`, and has a menu for the
+  permission mode and the model. Its button stops the agent while the box is empty.
+- **Background tasks**, the commands and helpers that go on beside the conversation, are listed with their
+  output, and can be stopped one by one.
+- **Open in terminal** in the session's menu goes on with the same conversation in Claude's or Codex's own
+  terminal. **Open as conversation** does the reverse, also for a session that you started in a terminal
+  yourself. Neither is available while the agent works or waits for an answer.
+
+In the web UI, a conversation is plain text that you can read but not answer.
+
+> **Starting an agent in a folder lets that folder's own settings run**, and those can contain commands. Only
+> start one in a folder you trust.
+
+A host needs:
+
+- **Claude Code or Codex, installed and signed in** as the user the agent runs as, and on the `PATH` of that
+  user's login shell. AgentMon does not handle the sign-in. A newly installed program shows up in the app
+  within about five minutes.
+- **An up-to-date agent**, and a hub [updated](#updating) before it. With an older agent the app offers only
+  terminals on that host.
+- **[Hooks](#6-enable-coding-agent-state-hooks)**, but only for **Open as conversation**: they tell AgentMon
+  which conversation a terminal is running.
+
+A conversation goes on while its agent is updated, on the version it was started with. **Restart
+conversation** in the session's menu moves it to the new one.
+
+`make check-conversations` tries conversations with the `claude` and `codex` installed on the machine you run
+it on. It sends real messages, so it uses your own plan.
+
+---
+
 ## Orchestration — running epics end to end
 
 Beyond watching sessions, AgentMon can **run the work for you**: it turns GitHub issues into *epics* and
@@ -570,6 +615,7 @@ AgentMon is remote shell access — treat it like SSH.
 
 ```bash
 make test                 # Go unit tests across all modules
+make check-conversations  # conversations with the installed claude and codex, on your own plan
 make build                # build the SPA + both Go binaries (CGO_ENABLED=0)
 cd web && npm test        # web (vitest)
 cd web && npm run dev     # SPA dev server, proxies /api + /ws to a local hubd
