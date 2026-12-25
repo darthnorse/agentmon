@@ -37,7 +37,7 @@ func TestAnApprovedCommandLeftRunning(t *testing.T) {
 func TestStopEndsAnApprovedCommand(t *testing.T) {
 	a := open(t, conversationtest.Codex, conversation.Start{})
 	a.approve("approved-waits")
-	pid := a.runningCommand()
+	pid := conversationtest.Command(t, a.adapter.run.process.Pid)
 	a.Tell(conversation.FromApp{T: "stop"})
 	untilGone(t, pid)
 	a.UntilStatus("idle", "working", "waiting", "working", "idle")

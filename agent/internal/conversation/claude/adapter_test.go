@@ -3,7 +3,6 @@ package claude
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -281,15 +280,7 @@ func TestCloseSaysNothing(t *testing.T) {
 func TestCloseEndsTheCommandClaudeRuns(t *testing.T) {
 	a := open(t, conversationtest.Claude, conversation.Start{})
 	a.Say("runs")
-	var command int
-	conversationtest.Eventually(t, "the command", func() bool {
-		out, _ := exec.Command("pgrep", "-P", strconv.Itoa(a.adapter.run.process.Pid)).Output()
-		command, _ = strconv.Atoi(strings.TrimSpace(string(out)))
-		return command != 0
-	})
-	if group, err := syscall.Getpgid(command); err != nil || group != command {
-		t.Errorf("the command %d is in group %d: %v", command, group, err)
-	}
+	command := conversationtest.Command(t, a.adapter.run.process.Pid)
 	start := time.Now()
 	a.adapter.Close()
 	if took := time.Since(start); took > 3*time.Second {

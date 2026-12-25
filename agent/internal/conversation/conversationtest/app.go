@@ -10,8 +10,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -439,4 +441,17 @@ func Contents(t *testing.T, path string) string {
 		return strings.HasSuffix(string(data), "\n")
 	})
 	return string(data)
+}
+
+// Command waits for the command that a program runs, which has a process group of its own.
+func Command(t *testing.T, program int) (pid int) {
+	t.Helper()
+	Eventually(t, "the command", func() bool {
+		// On Linux, Go can have another child for a moment.
+		out, _ := exec.Command("pgrep", "-P", strconv.Itoa(program)).Output()
+		pid, _ = strconv.Atoi(strings.TrimSpace(string(out)))
+		group, err := syscall.Getpgid(pid)
+		return pid != 0 && err == nil && group == pid
+	})
+	return pid
 }

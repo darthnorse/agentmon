@@ -4,11 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -310,16 +308,6 @@ read list; echo '{"id":7,"result":{"data":[{"itemId":"c0","processId":"100"},{"i
 	}
 }
 
-func (a app) runningCommand() (pid int) {
-	a.T.Helper()
-	conversationtest.Eventually(a.T, "the command", func() bool {
-		out, _ := exec.Command("pgrep", "-P", strconv.Itoa(a.adapter.run.process.Pid)).Output()
-		pid, _ = strconv.Atoi(strings.TrimSpace(string(out)))
-		return pid != 0
-	})
-	return pid
-}
-
 func untilGone(t *testing.T, pid int) {
 	t.Helper()
 	conversationtest.Eventually(t, "the command to go", func() bool { return syscall.Kill(pid, 0) == syscall.ESRCH })
@@ -328,14 +316,14 @@ func untilGone(t *testing.T, pid int) {
 func TestStopAndCloseEndARunningCommand(t *testing.T) {
 	a := open(t, conversationtest.Codex, conversation.Start{})
 	a.Say("runs")
-	pid := a.runningCommand()
+	pid := conversationtest.Command(t, a.adapter.run.process.Pid)
 	a.Tell(conversation.FromApp{T: "stop"})
 	untilGone(t, pid)
 	a.UntilStatus("idle", "working", "idle")
 	a.Until("the step to end", func() bool { return a.Items[1].Step.State == "failed" })
 
 	a.Say("runs")
-	pid = a.runningCommand()
+	pid = conversationtest.Command(t, a.adapter.run.process.Pid)
 	start := time.Now()
 	a.adapter.Close()
 	a.adapter.Close()
