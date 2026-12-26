@@ -194,11 +194,6 @@ private struct GrowingText: View {
     }
 
     @Test func aLongTableIsOneText() throws {
-        host(BlocksView(text: table(rows: 3), look: TextLook(size: 15)))
-        #expect(texts.isEmpty)
-        let wide = "| A | B | C | D |\n|---|---|---|---|\n" + String(repeating: "| a | b | c | d |\n", count: 16)
-        host(BlocksView(text: wide, look: TextLook(size: 15)))
-        #expect(texts.isEmpty)
         host(BlocksView(text: table(rows: 300), look: TextLook(size: 15)))
         let text = try #require(texts.first)
         #expect(texts.count == 1)

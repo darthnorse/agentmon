@@ -13,12 +13,16 @@ import Testing
     }
 }
 
+/// As on iPhone and iPad. On a Mac a table is part of the text.
 private struct ReplyView: View {
     let reply: Reply
 
     var body: some View {
-        ScrollView { BlocksView(text: reply.text, isBeingWritten: true, look: TextLook(size: reply.size)) }
-            .environment(InputRouter())
+        let blocks = blocks(reply.text, isBeingWritten: true)
+        ScrollView {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { BlockView(block: $1, look: TextLook(size: reply.size)) }
+        }
+        .environment(InputRouter())
     }
 }
 

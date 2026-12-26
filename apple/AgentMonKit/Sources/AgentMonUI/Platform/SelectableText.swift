@@ -70,6 +70,27 @@ struct SelectableText {
             textContainer?.size = CGSize(width: size.width, height: .greatestFiniteMagnitude)
         }
 
+        /// Tables are drawn only by the older of the two layouts. Asking for it changes to that.
+        fileprivate func prepare(for text: NSAttributedString) {
+            guard textLayoutManager != nil else { return }
+            text.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: text.length)) { style, _, stop in
+                guard (style as? NSParagraphStyle)?.textBlocks.isEmpty == false else { return }
+                _ = layoutManager
+                stop.pointee = true
+            }
+        }
+
+        fileprivate var used: CGRect {
+            if let layout = textLayoutManager { return layout.used }
+            layoutManager!.ensureLayout(for: container)
+            return layoutManager!.usedRect(for: container)
+        }
+
+        override func writeSelection(to board: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+            super.writeSelection(to: board, types: types)
+                && board.setString(storage.attributedSubstring(from: selection).withTabsInTables, forType: .string)
+        }
+
         /// Every way to open a link leads here.
         override func clicked(onLink link: Any, at index: Int) {
             onLink?((link as? URL)?.absoluteString ?? "\(link)")
@@ -131,6 +152,8 @@ struct SelectableText {
 
         fileprivate var storage: NSTextStorage { textStorage }
         fileprivate var container: NSTextContainer { textContainer }
+        fileprivate var used: CGRect { textLayoutManager?.used ?? .zero }
+        fileprivate func prepare(for text: NSAttributedString) {}
 
         fileprivate var selection: NSRange {
             get { selectedRange }
@@ -154,10 +177,8 @@ extension SelectableTextView {
 
     func size(within width: CGFloat) -> CGSize {
         if let size = measured[width] { return size }
-        guard let layout = textLayoutManager else { return .zero }
         container.size = CGSize(width: min(width, 1e7), height: .greatestFiniteMagnitude)
-        layout.ensureLayout(for: layout.documentRange)
-        let used = layout.usageBoundsForTextContainer
+        let used = used
         if frame.width > 0 { container.size.width = frame.width }
         let size = CGSize(width: used.maxX.rounded(.up), height: used.maxY.rounded(.up))
         measured[width] = size
@@ -167,6 +188,7 @@ extension SelectableTextView {
     /// Changes only what follows the part that stays, so that a selection there stays.
     func show(_ new: NSAttributedString) {
         guard !new.isEqual(to: shown) else { return }
+        prepare(for: new)
         let words = (shown.string as NSString).commonPrefix(with: new.string, options: .literal).utf16.count
         let kept = shown.lengthAlike(new, upTo: words)
         let before = selection
@@ -176,6 +198,13 @@ extension SelectableTextView {
         shown = new
         measured = [:]
         if before.upperBound <= words, selection != before { selection = before }
+    }
+}
+
+extension NSTextLayoutManager {
+    fileprivate var used: CGRect {
+        ensureLayout(for: documentRange)
+        return usageBoundsForTextContainer
     }
 }
 

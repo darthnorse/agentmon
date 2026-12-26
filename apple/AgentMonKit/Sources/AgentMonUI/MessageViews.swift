@@ -222,27 +222,40 @@ struct BlocksView: View, Equatable {
     let look: TextLook
 
     var body: some View {
-        let blocks = blocks(text, isBeingWritten: isBeingWritten, isQuoted: isQuoted)
+        let parts = blocks(text, isBeingWritten: isBeingWritten, isQuoted: isQuoted).parts
         VStack(alignment: .leading, spacing: (look.size * 0.7).rounded()) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-                switch block {
-                case .text(let text): SelectableText(text: look.text(text), fills: true)
-                case .code(let language, let code):
-                    CodeBox(text: look.code(code.unhidden(inProse: true)), copied: code)
-                        .accessibilityElement(children: .contain)
-                        .accessibilityLabel(["Code", language].compactMap(\.self).joined(separator: ", "))
-                case .table(let rows): TableView(rows: rows, look: look).equatable()
-                case .quote(let markdown):
-                    CopyBox(copied: markdown) {
-                        AnyView(BlocksView(text: markdown, isQuoted: true, look: look).equatable())
-                            .padding(.vertical, 10)
-                    }
-                    .accessibilityElement(children: .contain)
-                    .accessibilityLabel("Quote")
+            ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                if part[0].isInText {
+                    SelectableText(text: look.joined(part), fills: true)
+                } else {
+                    BlockView(block: part[0], look: look)
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct BlockView: View {
+    let block: Block
+    let look: TextLook
+
+    var body: some View {
+        switch block {
+        case .text(let text): SelectableText(text: look.text(text), fills: true)
+        case .code(let language, let code):
+            CodeBox(text: look.code(code.unhidden(inProse: true)), copied: code)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(["Code", language].compactMap(\.self).joined(separator: ", "))
+        case .table(let rows): TableView(rows: rows, look: look).equatable()
+        case .quote(let markdown):
+            CopyBox(copied: markdown) {
+                AnyView(BlocksView(text: markdown, isQuoted: true, look: look).equatable())
+                    .padding(.vertical, 10)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Quote")
+        }
     }
 }
 
@@ -311,7 +324,7 @@ private struct CopyButton: View {
 
 /// Laying out a grid takes longer the more cells it has, and happens for each row
 /// that arrives. One text view for each cell takes longer still.
-private struct TableView: View, Equatable {
+struct TableView: View, Equatable {
     /// With these, one more row takes 30 ms on an M-series Mac if every cell wraps.
     static let mostCells = 300
 
