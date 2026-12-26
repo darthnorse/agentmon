@@ -1,7 +1,8 @@
 import SwiftUI
 
 struct WindowClick {
-    /// Not if it moved or left text selected. Always so on iPhone and iPad.
+    /// Not if it moved or left text selected. On iPhone and iPad, not if it held on text,
+    /// which selects a word.
     var isPlain = true
     /// It pressed a button or a link. Never so on the Mac.
     var pressesControl = false
@@ -130,13 +131,15 @@ extension PlatformView {
 
         func handleUIGestureRecognizerAction(_ tap: UITapGestureRecognizer, context: Context) {
             guard tap.state == .ended else { return }
+            let touched = sequence(first: context.coordinator.view, next: { $0?.superview })
+            let isHold = context.coordinator.isHeld && touched.contains { $0 is SelectableTextView }
             // This comes before the text's own double tap, so what is selected now is from an
             // earlier one. Without the keyboard it no longer shows.
-            _ = tap.view?.window?.selectedText?.resignFirstResponder()
+            if !isHold { _ = tap.view?.window?.selectedText?.resignFirstResponder() }
             // What a control has of its own for taps, a button of SwiftUI's too, has ended by now.
             let others = context.coordinator.touch?.gestureRecognizers?.filter { $0 !== tap } ?? []
-            let touched = sequence(first: context.coordinator.touch?.view, next: { $0?.superview })
             action(WindowClick(
+                isPlain: !isHold,
                 pressesControl: others.contains { $0.state == .ended },
                 isOver: !touched.contains { $0 is TerminalContainer }))
         }
@@ -144,9 +147,16 @@ extension PlatformView {
         final class Beside: NSObject, UIGestureRecognizerDelegate {
             var isWanted: () -> Bool = { true }
             weak var touch: UITouch?
+            /// Where it began. After a hold the touch itself no longer knows.
+            weak var view: UIView?
+            private var start: TimeInterval = 0
+            /// As long as the system's text waits before it selects a word.
+            var isHeld: Bool { touch.map { $0.timestamp - start >= 0.5 } ?? false }
 
             func gestureRecognizer(_: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
                 self.touch = touch
+                view = touch.view
+                start = touch.timestamp
                 return isWanted()
             }
 

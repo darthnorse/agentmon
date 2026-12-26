@@ -10,6 +10,7 @@ import Testing
             switch $0 {
             case .text(let text): marked(text)
             case .code(let language, let code): "[\(language ?? "")]\n\(code)"
+            case .quote(let markdown): "> \(markdown)"
             case .table(let rows): rows.map { "| " + $0.map(marked).joined(separator: " | ") + " |" }.joined(separator: "\n")
             }
         }
@@ -94,9 +95,13 @@ import Testing
     }
 
     @Test func quotes() {
-        #expect(shown("> said\n> twice\n\nme") == ["said\ntwice\nme"])
-        #expect(lines("> said\n> twice\n\nme").map(\.isQuote) == [true, true, false])
-        #expect(lines("> said\n> twice\n\nme").map(\.indent) == [1, 1, 0])
+        #expect(shown("I:\n\n> said\n> twice\n\nme") == ["I:", "> said\ntwice", "me"])
+        #expect(shown("> one\n>\n>two\nstill two") == ["> one\n\ntwo\nstill two"])
+        #expect(shown("> **now** `make`\n>\n> ```\n>   a\n> ```") == ["> **now** `make`\n\n```\n  a\n```"])
+        #expect(shown("1. Say:\n   > yes\n   > no\n2. Go") == ["1.\tSay:", "> yes\nno", "2.\tGo"])
+        #expect(shown("- > yes\n  > no") == ["•\t", "> yes\nno"])
+        #expect(shown("> said\n> > before") == ["> said\n> before"])
+        #expect(shown(">") == [])
     }
 
     @Test func wordsInALine() {
@@ -273,8 +278,8 @@ import Testing
         let code = String(repeating: "x[0] = *p + *q;\n", count: 60)
         #expect(shown("**b**\n```c\n\(code)```") == ["<b b>", "[c]\n\(code.dropLast())"])
         #expect(shown(String(repeating: "**b** ", count: 100)) == [String(repeating: "<b b> ", count: 100).dropLast() + ""])
-        #expect(shown(">>> a") == ["a"])
-        #expect(lines(String(repeating: ">", count: 40) + " a").map(\.indent) == [40])
+        #expect(shown(">>> a") == ["> >> a"])
+        #expect(shown(String(repeating: ">", count: 40) + " a") == ["> " + String(repeating: ">", count: 39) + " a"])
     }
 
     private func table(_ columns: Int, _ rows: Int) -> String {

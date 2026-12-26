@@ -100,6 +100,40 @@ import XCTest
         XCTAssertTrue(waitUntil { box.value as? String == "brief" }, "\(box.value ?? "")")
     }
 
+    func testAHoldSelectsTheWordAndOffersToCopyIt() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        app.launchSignedIn()
+        app.ask("steps", in: talk)
+        app.openConversation(talk)
+        let box = app.messageBox(of: talk), text = app.text("The brief now says")
+        XCTAssertTrue(text.waitForExistence(timeout: 10))
+        // On "brief".
+        text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 45, dy: 9)).press(forDuration: 1)
+        let copy = app.descendants(matching: .any)["Copy"].firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        copy.tap()
+        box.tap()
+        box.press(forDuration: 1)
+        app.descendants(matching: .any)["Paste"].firstMatch.tap()
+        XCTAssertTrue(waitUntil { box.value as? String == "brief" }, "\(box.value ?? "")")
+    }
+
+    func testAHoldInAnotherWindowSelectsTheWordToo() throws {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
+        app.launchSignedIn()
+        app.ask("steps", in: talk)
+        for talk in [talk, Hub.conversation2] { app.openConversation(talk) }
+        app.messageBox(of: Hub.conversation2).tap()
+        XCTAssertTrue(waitUntil { app.showsKeyboard })
+        let text = app.text("The brief now says")
+        XCTAssertTrue(text.waitForExistence(timeout: 10))
+        text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 45, dy: 9)).press(forDuration: 1)
+        XCTAssertTrue(app.descendants(matching: .any)["Copy"].firstMatch.waitForExistence(timeout: 5))
+    }
+
     func testATapInAnotherWindowMovesTheKeyboardAndASecondOneClosesIt() throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait

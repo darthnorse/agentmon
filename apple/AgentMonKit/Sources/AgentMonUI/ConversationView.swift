@@ -25,7 +25,7 @@ struct ConversationView: View {
             .onWindowClick { click in
                 let wasActive = workspace.active == session.ref
                 select(click)
-                if wasActive, !click.pressesControl { router.closeOnScreenKeyboard() }
+                if wasActive, click.isPlain, !click.pressesControl { router.closeOnScreenKeyboard() }
             }
             if isOutOfDate {
                 Later {

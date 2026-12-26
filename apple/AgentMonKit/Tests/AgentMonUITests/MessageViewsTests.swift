@@ -208,6 +208,13 @@ private struct GrowingText: View {
         #expect(text.textStorage!.attribute(.link, at: 7, effectiveRange: nil) as? URL == URL(string: "https://b.example"))
     }
 
+    @Test func aQuoteIsReadWithoutItsMarksAndHasACopyButton() throws {
+        host(BlocksView(text: "Say:\n\n> Go on with **Task 6**\n> > as before", look: TextLook(size: 15)))
+        #expect(texts.map(\.string) == ["Say:", "Go on with Task 6\nas before"])
+        let quote = try #require(texts.last)
+        #expect(quote.convert(quote.bounds, to: nil).maxX <= 500 - 40)
+    }
+
     @Test func itsColumnsAreAsWideAsTheirWidestCell() throws {
         let look = TextLook(size: 15)
         let table = look.table([["a", "b"], ["a much longer cell", "b"]].map { $0.map { AttributedString($0) } })

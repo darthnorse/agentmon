@@ -218,11 +218,13 @@ struct AgentText: View {
 struct BlocksView: View, Equatable {
     let text: String
     var isBeingWritten = false
+    var isQuoted = false
     let look: TextLook
 
     var body: some View {
+        let blocks = blocks(text, isBeingWritten: isBeingWritten, isQuoted: isQuoted)
         VStack(alignment: .leading, spacing: (look.size * 0.7).rounded()) {
-            ForEach(Array(blocks(text, isBeingWritten: isBeingWritten).enumerated()), id: \.offset) { _, block in
+            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                 switch block {
                 case .text(let text): SelectableText(text: look.text(text), fills: true)
                 case .code(let language, let code):
@@ -230,6 +232,13 @@ struct BlocksView: View, Equatable {
                         .accessibilityElement(children: .contain)
                         .accessibilityLabel(["Code", language].compactMap(\.self).joined(separator: ", "))
                 case .table(let rows): TableView(rows: rows, look: look).equatable()
+                case .quote(let markdown):
+                    CopyBox(copied: markdown) {
+                        AnyView(BlocksView(text: markdown, isQuoted: true, look: look).equatable())
+                            .padding(.vertical, 10)
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("Quote")
                 }
             }
         }
@@ -245,7 +254,7 @@ struct CodeBox: View {
     var wraps = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
+        CopyBox(copied: copied) {
             if wraps {
                 SelectableText(text: text, fills: true).padding(.vertical, 11)
             } else {
@@ -254,6 +263,17 @@ struct CodeBox: View {
                 }
                 .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             }
+        }
+    }
+}
+
+private struct CopyBox<Content: View>: View {
+    let copied: String?
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            content
             if let copied { CopyButton(text: copied) }
         }
         .padding(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: copied == nil ? 14 : 2))

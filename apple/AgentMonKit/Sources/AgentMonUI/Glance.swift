@@ -31,12 +31,13 @@ private func shortened(_ text: String) -> String {
     return start.endIndex < text.endIndex ? start + "…" : text
 }
 
-private func withoutMarkdown(_ text: String) -> String {
-    blocks(text).map { block in
+private func withoutMarkdown(_ text: String, isQuoted: Bool = false) -> String {
+    blocks(text, isQuoted: isQuoted).map { block in
         switch block {
         case .text(let text): String(text.characters)
         case .code(_, let code): code.unhidden(inProse: true)
         case .table(let rows): rows.map { $0.map { String($0.characters) }.joined(separator: "  ") }.joined(separator: "\n")
+        case .quote(let markdown): withoutMarkdown(markdown, isQuoted: true)
         }
     }.joined(separator: "\n")
 }

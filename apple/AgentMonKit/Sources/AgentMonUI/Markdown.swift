@@ -10,6 +10,8 @@ enum Block: Equatable {
     case code(language: String?, String)
     /// The first row is the head.
     case table([[AttributedString]])
+    /// Its Markdown, as agents also quote what is meant to be copied.
+    case quote(String)
 }
 
 /// How a line of a text stands on the page.
@@ -33,8 +35,10 @@ enum LineKey: AttributedStringKey {
 
 /// While it is being written, its last table shows whole rows, and does so from its
 /// first line on.
-func blocks(_ markdown: String, isBeingWritten: Bool = false) -> [Block] {
-    var writer = Writer(source: markdown)
+/// - Parameter isQuoted: It is a quote's own text. A quote in that is part of the text, as
+///   SwiftUI takes much longer for every box around another.
+func blocks(_ markdown: String, isBeingWritten: Bool = false, isQuoted: Bool = false) -> [Block] {
+    var writer = Writer(source: markdown, isQuoted: isQuoted)
     guard var document = parse(markdown) else {
         writer.write(markdown)
         writer.endText()
@@ -127,6 +131,7 @@ private struct Writer {
     private static let mostCells = 5000
 
     var source = ""
+    var isQuoted = false
     var blocks: [Block] = []
     private var text = AttributedString()
     /// Words that look alike, not yet in the text: every change to that takes a while.
@@ -134,6 +139,7 @@ private struct Writer {
     private var look = Look()
     private var line = Line()
     private var isAfterMarker = false
+    private lazy var sourceLines = source.split(omittingEmptySubsequences: false) { ["\n", "\r", "\r\n"].contains($0) }
 
     mutating func add(_ block: any Markup) {
         switch block {
@@ -149,6 +155,10 @@ private struct Writer {
             for item in list.listItems { add(item, marker: "•") }
         case let list as OrderedList:
             for (index, item) in list.listItems.enumerated() { add(item, marker: "\(list.startIndex + UInt(index)).") }
+        case let quote as BlockQuote where !isQuoted:
+            endText()
+            let markdown = inside(quote)
+            if !markdown.isEmpty { blocks.append(.quote(markdown)) }
         case let quote as BlockQuote:
             let outside = line
             line.isQuote = true
@@ -180,10 +190,22 @@ private struct Writer {
 
     /// As they were written: `format()` would fill up the rows. Counted from the last one,
     /// as the range of a table begins with a text right above it.
-    private func lines(of table: Table) -> String {
+    private mutating func lines(of table: Table) -> String {
         guard let end = table.range?.upperBound.line else { return "" }
-        let lines = source.split(omittingEmptySubsequences: false) { ["\n", "\r", "\r\n"].contains($0) }
-        return lines.prefix(end).dropFirst(end - table.body.childCount - 2).joined(separator: "\n")
+        return sourceLines.prefix(end).dropFirst(end - table.body.childCount - 2).joined(separator: "\n")
+    }
+
+    private mutating func inside(_ quote: BlockQuote) -> String {
+        guard let range = quote.range else { return "" }
+        var lines = sourceLines.prefix(range.upperBound.line).dropFirst(range.lowerBound.line - 1).map(String.init)
+        // A list's marker can stand before it.
+        lines[0] = String(decoding: lines[0].utf8.dropFirst(range.lowerBound.column - 1), as: UTF8.self)
+        return lines.map { line in
+            let line = line.drop { $0 == " " }
+            guard line.first == ">" else { return line }
+            let text = line.dropFirst()
+            return text.first == " " ? text.dropFirst() : text
+        }.joined(separator: "\n").trimmingCharacters(in: .newlines)
     }
 
     mutating func endText() {
