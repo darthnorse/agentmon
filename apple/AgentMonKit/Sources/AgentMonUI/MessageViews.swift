@@ -231,12 +231,7 @@ struct BlocksView: View, Equatable {
                     CodeBox(text: look.code(code.unhidden(inProse: true)), copied: code)
                         .accessibilityElement(children: .contain)
                         .accessibilityLabel(["Code", language].compactMap(\.self).joined(separator: ", "))
-                case .table(let rows, let markdown):
-                    CopyBox(copied: markdown) {
-                        TableView(rows: rows, look: look).equatable().padding(.vertical, 11)
-                    }
-                    .accessibilityElement(children: .contain)
-                    .accessibilityLabel("Table")
+                case .table(let rows): TableView(rows: rows, look: look).equatable()
                 case .quote(let markdown):
                     CopyBox(copied: markdown) {
                         AnyView(BlocksView(text: markdown, isQuoted: true, look: look).equatable())

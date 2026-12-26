@@ -36,7 +36,7 @@ private func withoutMarkdown(_ text: String, isQuoted: Bool = false) -> String {
         switch block {
         case .text(let text): String(text.characters)
         case .code(_, let code): code.unhidden(inProse: true)
-        case .table(let rows, _): rows.map { $0.map { String($0.characters) }.joined(separator: "  ") }.joined(separator: "\n")
+        case .table(let rows): rows.map { $0.map { String($0.characters) }.joined(separator: "  ") }.joined(separator: "\n")
         case .quote(let markdown): withoutMarkdown(markdown, isQuoted: true)
         }
     }.joined(separator: "\n")

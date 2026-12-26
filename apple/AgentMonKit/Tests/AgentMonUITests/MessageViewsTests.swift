@@ -215,11 +215,6 @@ private struct GrowingText: View {
         #expect(quote.convert(quote.bounds, to: nil).maxX <= 500 - 40)
     }
 
-    @Test func aTableLeavesRoomForItsCopyButton() throws {
-        host(BlocksView(text: table(rows: 300), look: TextLook(size: 15)))
-        #expect(try #require(texts.first?.enclosingScrollView).frame.width == 436)
-    }
-
     @Test func itsColumnsAreAsWideAsTheirWidestCell() throws {
         let look = TextLook(size: 15)
         let table = look.table([["a", "b"], ["a much longer cell", "b"]].map { $0.map { AttributedString($0) } })
