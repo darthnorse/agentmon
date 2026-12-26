@@ -11,7 +11,7 @@ import Testing
             case .text(let text): marked(text)
             case .code(let language, let code): "[\(language ?? "")]\n\(code)"
             case .quote(let markdown): "> \(markdown)"
-            case .table(let rows): rows.map { "| " + $0.map(marked).joined(separator: " | ") + " |" }.joined(separator: "\n")
+            case .table(let rows, _): rows.map { "| " + $0.map(marked).joined(separator: " | ") + " |" }.joined(separator: "\n")
             }
         }
     }
@@ -152,6 +152,15 @@ import Testing
                 == ["| Name | Use |\n| <b a> | <c x> |\n| <→https://b.example b> |  |"])
     }
 
+    @Test(arguments: [("", "\n\nend"), ("So:\n", ""), ("- one\n\n", "\n- two")])
+    func aTableIsCopiedAsItWasWritten(before: String, after: String) {
+        let written = "| Name | Use |\n|:--|---|\n| **a** | `x` |\n| [b](https://b.example) | |"
+        let indent = before.hasPrefix("-") ? "  " : ""
+        let source = written.split(separator: "\n").map { indent + $0 }.joined(separator: "\n")
+        let copied = blocks(before + source + after).compactMap { if case .table(_, let copied) = $0 { copied } else { nil } }
+        #expect(copied == [written])
+    }
+
     @Test(arguments: [
         ("```", "[]\n"), ("```sw", "[sw]\n"), ("```swift\nlet a", "[swift]\nlet a"), ("```\na\n\nb\n", "[]\na\n\nb"),
     ])
@@ -289,7 +298,7 @@ import Testing
 
     /// A row can leave out its cells, so a short text can have very many.
     @Test func aTableOfTooManyCellsIsShownAsItsSource() {
-        guard case .table(let rows) = blocks(table(50, 100)).first else {
+        guard case .table(let rows, _) = blocks(table(50, 100)).first else {
             Issue.record("5,000 are a table")
             return
         }

@@ -41,7 +41,7 @@ private struct ReplyView: View {
         _ reply: Reply, isComplete: Bool = true, _ comment: Comment, at location: SourceLocation = #_sourceLocation
     ) throws {
         screen.layOut()
-        guard case .table(let rows) = blocks(reply.text, isBeingWritten: true).last else {
+        guard case .table(let rows, _) = blocks(reply.text, isBeingWritten: true).last else {
             return #expect(!isComplete, comment, sourceLocation: location)
         }
         // Each line is a row, but for the one below the header.

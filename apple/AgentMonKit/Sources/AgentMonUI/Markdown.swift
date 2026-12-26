@@ -9,7 +9,7 @@ enum Block: Equatable {
     case text(AttributedString)
     case code(language: String?, String)
     /// The first row is the head.
-    case table([[AttributedString]])
+    case table([[AttributedString]], copied: String)
     /// Its Markdown, as agents also quote what is meant to be copied.
     case quote(String)
 }
@@ -51,8 +51,8 @@ func blocks(_ markdown: String, isBeingWritten: Bool = false, isQuoted: Bool = f
     }
     for child in document.children { writer.add(child) }
     writer.endText()
-    if isBeingWritten, markdown.last?.isNewline == false, case .table(let rows) = writer.blocks.last, rows.count > 1 {
-        writer.blocks[writer.blocks.count - 1] = .table(rows.dropLast())
+    if isBeingWritten, markdown.last?.isNewline == false, case .table(let rows, let copied) = writer.blocks.last, rows.count > 1 {
+        writer.blocks[writer.blocks.count - 1] = .table(rows.dropLast(), copied: copied)
     }
     return writer.blocks
 }
@@ -176,7 +176,7 @@ private struct Writer {
                 return
             }
             let rows = [Array(table.head.cells)] + table.body.rows.map { Array($0.cells) }
-            blocks.append(.table(rows.map { $0.map(inline) }))
+            blocks.append(.table(rows.map { $0.map(inline) }, copied: lines(of: table)))
         case let html as HTMLBlock:
             begin(.paragraph)
             write(html.rawHTML.trimmingCharacters(in: .newlines))
@@ -192,7 +192,8 @@ private struct Writer {
     /// as the range of a table begins with a text right above it.
     private mutating func lines(of table: Table) -> String {
         guard let end = table.range?.upperBound.line else { return "" }
-        return sourceLines.prefix(end).dropFirst(end - table.body.childCount - 2).joined(separator: "\n")
+        return sourceLines.prefix(end).dropFirst(end - table.body.childCount - 2)
+            .map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: "\n")
     }
 
     private mutating func inside(_ quote: BlockQuote) -> String {
